@@ -71,6 +71,111 @@ function pushUnavailableReason(): string | null {
  */
 const pushDiagLogged = new Set<string>()
 
+/**
+ * 取 cid 的超时时间（毫秒）。
+ *
+ * 10 秒足够覆盖「SDK 首次向个推注册 → 返回 cid」的正常耗时；
+ * 超时后按「取不到 cid」处理并留日志，绝不无限等待。
+ */
+const PUSH_CID_TIMEOUT_MS = 10000
+
+/**
+ * 前台是否自建通知栏消息。
+ *
+ * 与服务端 `force_notification` **互斥**：服务端一旦强制建通知栏，
+ * 客户端就监听不到消息内容（uni-push 2.0 官方语义），
+ * 消息中心列表与角标都不会自动刷新。
+ * ⇒ 我们的取舍是：**服务端保持 false，通知栏由 App 端 createPushMessage 建**，
+ * 这样「有提示」与「列表刷新」同时成立。
+ * 若将来要改成服务端强制，改这里为 false 并让服务端开 force_notification。
+ */
+const PUSH_FOREGROUND_NOTIFICATION = true
+
+/**
+ * Android 8+ 通知渠道 id。
+ *
+ * ⚠️ **这是 App 与服务端/厂商侧的一个硬契约**：
+ *   Android 8 起，通知必须归属某个已创建的渠道；若厂商通道通知携带的
+ *   channelId 在 App 里没创建过，系统会归到默认渠道（并可能按「营销」分类限量）。
+ *   ⇒ 将来申请到小米「消息分类」通知类别 id 后，**这里必须与云函数的
+ *     `UNIPUSH_XM_CHANNEL_ID` 取同一个值**，否则小米侧登记与 App 侧渠道对不上。
+ */
+const PUSH_CHANNEL_ID = 'idoltrail_push'
+
+/**
+ * 创建 Android 通知渠道。
+ *
+ * 只在 Android 执行：iOS 无渠道概念。
+ * 幂等：Android 侧重复 setPushChannel 不会重建渠道（官方说明渠道一旦建立不可改配置），
+ * 所以每次启动调用是安全的。
+ */
+function ensurePushChannel() {
+  // #ifdef APP-PLUS
+  // #ifdef ANDROID
+  try {
+    const manager = (uni as any).getChannelManager()
+    if (!manager || typeof manager.setPushChannel !== 'function') return
+    manager.setPushChannel({
+      channelId: PUSH_CHANNEL_ID,
+      channelDesc: '活动通知',
+      importance: 4,
+    })
+  } catch (e) {
+    console.warn('[push] 创建通知渠道失败', e)
+  }
+  // #endif
+  // #endif
+}
+
+/**
+ * 本地缓存的 cid（登录前「预注册」阶段写入）。
+ *
+ * 为什么要有这个缓存：
+ *   uni-push 的 SDK 注册与「用户是否登录」无关，但它需要时间
+ *   （厂商通道注册 + 向个推换取 cid，通常几秒，弱网更久）。
+ *   以前只在登录后才去取 cid，于是「登录那一刻 SDK 还没注册完」→
+ *   取不到 → 不上报 → 要等下一次冷启动才补上 ⇒ 用户登录后一段时间内收不到推送。
+ *   现在改成：**启动即注册（登录前）→ cid 落缓存 → 登录后绑定上报**。
+ *
+ * ⚠️ cid 是**设备级**凭据（不是账号级），所以换账号/登出都不该清缓存；
+ *   需要清的是「绑定关系」，由 unbindPushToken 走后端解绑。
+ */
+const KEY_PUSH_CID = 'fans:push:cid:v1'
+
+/** 读取本地缓存的 cid；无缓存返回空串 */
+function readCachedCid(): string {
+  try {
+    const v = uni.getStorageSync(KEY_PUSH_CID)
+    return typeof v === 'string' ? v : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 进行中的取 cid 请求（single-flight）。
+ *
+ * 为什么需要：initPush 的预注册与 syncPushToken 的取 cid 若各调一次 SDK，
+ * 会拿到两个不同的回调时机，个别机型上只回调一次 ⇒ 另一个 Promise 永远挂到超时。
+ * 共享同一个 Promise ⇒ 本次启动只有一份「注册结果」。
+ *
+ * 空结果（失败 / 超时）会把这里置回 null，允许下次重试。
+ */
+let pendingCid: Promise<string> | null = null
+
+/** 本次启动已上报给后台的 cid（避免同一 cid 反复请求） */
+let reportedCid = ''
+
+/** 写入本地缓存的 cid */
+function writeCachedCid(cid: string): void {
+  if (!cid) return
+  try {
+    uni.setStorageSync(KEY_PUSH_CID, cid)
+  } catch {
+    // 存储失败不影响主流程
+  }
+}
+
 function pushDiagOnce(key: string, message: string, ...args: unknown[]) {
   if (pushDiagLogged.has(key)) return
   pushDiagLogged.add(key)
@@ -158,24 +263,68 @@ export function navigateByPush(payload: PushPayload) {
 }
 
 /**
- * 前台收到推送：**刻意不弹系统通知**，只回查一次通知接口刷新角标 / 列表。
+ * 前台收到推送：**弹一条本地通知**（`uni.createPushMessage`）+ 回查一次通知接口刷新角标 / 列表。
  *
- * 背景：manifest 配了 sdkConfigs.push.unipush.offline = true（厂商通道，
- * iOS 只能靠 APNs），而该模式下 @dcloudio/uni-push 的入口会执行
- * plus.push.setAutoNotification(false)，前台收到消息本就不会自动弹通知。
- * 产品决策是前台不打扰用户，只让角标变化，用户自行进入通知面板查看；
- * 因此这里**不要**再补 plus.push.create()，那是刻意省略而非遗漏。
+ * 为什么要自己弹：
+ *   Getui 的语义是「**当应用在线时，不会创建通知栏消息**，此时客户端会立即监听到消息内容」
+ *   （uni-push 2.0 官方文档）。也就是说**在线（个推长连接）通道天然没有系统通知**，
+ *   只有离线走厂商通道时才会由厂商 SDK 建通知栏。
+ *   ⇒ 用户「App 开着的时候收不到任何推送提示」，体感就是「订阅了却什么都没收到」。
  *
- * 原先这里只有 WS 通道兜底时才会实时刷新；WebSocket 下线后，
- * uni-push 的前台回调就是**唯一**的站内消息实时更新时机，必须刷列表而不只是未读数。
+ *   官方给的正解是「方案一」：监听到消息内容后自己判断要不要创建通知栏消息，
+ *   用 `uni.createPushMessage` 手动创建。
+ *   这里采用该方案，好处是**通知栏有提示的同时回调不丢**
+ *   （消息中心列表、角标仍会刷新）——
+ *   而服务端开 `force_notification` 是**互斥**的：一旦强制建通知栏，
+ *   客户端就监听不到消息内容，列表与角标都不会刷新。
+ *   ⇒ 因此服务端保持 `force_notification=false`，前台提示由 App 端负责。
+ *
+ * 后台（厂商通道）到达时无需本函数：厂商 SDK 自己会建通知栏。
  */
 function handleForeground(raw: RawPushMessage) {
   console.log('[push] 前台收到消息', raw?.type)
+  if (PUSH_FOREGROUND_NOTIFICATION) {
+    try {
+      createLocalNotification(raw)
+    } catch (e) {
+      console.warn('[push] 前台创建本地通知失败', e)
+    }
+  }
   try {
     useNotificationStore().refreshAfterPush()
   } catch (e) {
     console.warn('[push] 刷新通知失败', e)
   }
+}
+
+/**
+ * 前台自建一条本地通知。
+ *
+ * payload 统一传 JSON 字符串：uni.createPushMessage 的 payload 支持
+ * string | Object，但点击本地通知时 plus.push 的 click 回调里拿到的是字符串，
+ * 传字符串可与 parsePushPayload 的解析口径保持一致（点击后能正常跳转）。
+ *
+ * channelId 只在 Android 传：iOS 不支持该参数（官方文档标注 iOS 不支持设置）。
+ */
+function createLocalNotification(raw: RawPushMessage) {
+  const title = String(raw?.title || '').trim()
+  const content = String(raw?.content || '').trim()
+  if (!title && !content) return
+  const payload = raw?.payload
+  const payloadText =
+    typeof payload === 'string' ? payload : JSON.stringify(payload || {})
+  const options: Record<string, unknown> = {
+    title: title || '活动提醒',
+    content: content || '你有新的活动消息',
+    payload: payloadText,
+    sound: 'system',
+    cover: false,
+    delay: 0,
+  }
+  // #ifdef ANDROID
+  options.channelId = PUSH_CHANNEL_ID
+  // #endif
+  ;(uni as any).createPushMessage(options)
 }
 
 /** 点击系统通知：跳转 + 刷新未读数与列表 */
@@ -330,6 +479,36 @@ export function initPush() {
   } catch (e) {
     console.warn('[push] plus.push 事件注册失败', e)
   }
+
+  // 通知渠道（Android 8+）：必须先建好渠道，厂商通道通知才不会落到默认渠道。
+  ensurePushChannel()
+
+  // ── 注册前置：登录之前就把 uni-push 的 SDK 注册跑起来 ──────────────
+  //
+  // uni.getPushClientId() 会触发 uni-push 2.0 的 SDK 注册流程
+  // （厂商通道注册 → 向个推换取 cid），这与「用户是否登录」无关。
+  // 以前只在登录后取 cid，于是「登录那一刻 SDK 还没注册完」就会取空，
+  // 导致登录后一段时间内既拿不到 cid 也上报不了后台，
+  // 表现为「刚登录的用户收不到任何订阅通知」。
+  //
+  // 现在拆成两段：
+  //   登录前（这里）：注册 + 把 cid 落本地缓存
+  //   登录后（syncPushToken）：读缓存绑定上报
+  //
+  // ⚠️ 预注册拿到 cid 后要**补一次绑定上报**：
+  //   冷启动时 onShow 的 syncPushToken 可能跑在 SDK 注册完成之前
+  //   （那时缓存还是空的，上报不了）⇒ 注册完成后必须自己补报，
+  //   否则「本次启动拿到的 cid」要等到下一次回前台才上报。
+  //
+  // 合规：initPush 在隐私政策同意之后才调用（App.vue afterPrivacyConsent），
+  // 取 cid 会读设备标识，不能挪到同意之前。
+  void getPushClientId().then((cid) => {
+    if (!cid) return
+    console.log('[push] 预注册完成，cid 已缓存')
+    // 已登录时立即绑定；未登录则等登录成功后由 notifyLoginSuccess 补报。
+    // syncPushToken 内部会判登录态，未登录时是 no-op。
+    void syncPushToken()
+  })
   // #endif
 }
 
@@ -341,8 +520,34 @@ export function flushPendingPushClick() {
   navigateByPush(payload)
 }
 
-/** 取本机 cid（uni-push 客户端 ID）。插件缺失时返回空串。 */
+/**
+ * 取本机 cid（uni-push 客户端 ID）。插件缺失时返回空串。
+ *
+ * ⚠️ 必须带超时：uni-push 2.0 在厂商通道注册未完成时，SDK 可能**既不调 success
+ * 也不调 fail**（2026-11-13 真机实测：Getui 2.0 注册从未成功 → getPushClientId
+ * 永久无回调）。没有超时的话这个 Promise 永不 resolve，
+ * syncPushToken() 会一直挂着 → cid 静默不上报 → 后端查不到设备 →
+ * 厂商通道无「cid ↔ 小米 token」映射 → 离线推送彻底不通，
+ * 而现场**一行错误日志都没有**。超时的作用就是把这种静默失效变成可观测的失败。
+ *
+ * ⚠️ 单例（single-flight）：initPush 的预注册与 syncPushToken 的取 cid
+ *   若是各调一次 SDK，会拿到两个不同的回调时机，甚至只有一个回调
+ *   （另一个 Promise 永远挂到超时）。⇒ 共享同一个 Promise，
+ *   保证「本次启动的注册结果」只有一个来源。
+ */
 export function getPushClientId(): Promise<string> {
+  if (pendingCid) return pendingCid
+  pendingCid = requestPushClientId().then((cid) => {
+    // 空结果（失败 / 超时）不缓存，允许下次重试；
+    // 有结果则一直复用（同一次安装内 cid 稳定）。
+    if (!cid) pendingCid = null
+    return cid
+  })
+  return pendingCid
+}
+
+/** 真正发起一次 SDK 取 cid（带超时保护） */
+function requestPushClientId(): Promise<string> {
   return new Promise((resolve) => {
     const reason = pushUnavailableReason()
     if (reason) {
@@ -350,36 +555,72 @@ export function getPushClientId(): Promise<string> {
       resolve('')
       return
     }
+    let settled = false
+    const finish = (cid: string) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(cid)
+    }
+    const timer = setTimeout(() => {
+      if (settled) return
+      pushDiagOnce(
+        'cidTimeout',
+        `[push] getPushClientId 超时（${PUSH_CID_TIMEOUT_MS}ms 无回调）：uni-push SDK 未完成注册` +
+          '（厂商通道注册未成功时 SDK 不回调）。此时拿不到 cid，App 无法上报推送通道',
+      )
+      finish('')
+    }, PUSH_CID_TIMEOUT_MS)
     try {
       ;(uni as any).getPushClientId({
         success: (res: any) => {
-          // 只打字段名和 type，不打 cid 本身（cid 是设备凭据，会进 logcat）
           console.log('[push] getPushClientId 成功', {
             keys: Object.keys(res || {}),
             type: (res as any)?.type,
+            // 仅开发构建输出完整 cid：cid 是设备凭据，会进 logcat，发布包不打印。
+            ...(import.meta.env.DEV ? { cid: res?.cid } : {}),
           })
           if (!res?.cid) {
             pushDiagOnce('cidEmpty', '[push] getPushClientId 返回空 cid：SDK 可能未完成注册')
-            resolve('')
+            finish('')
             return
           }
-          resolve(res.cid)
+          // 落缓存：登录前取到的 cid 也要留着，等登录后直接绑定上报
+          writeCachedCid(res.cid)
+          finish(res.cid)
         },
         fail: (e: any) => {
           console.warn('[push] getPushClientId 失败', e)
-          resolve('')
+          finish('')
         },
       })
     } catch (e) {
       console.warn('[push] getPushClientId 异常', e)
-      resolve('')
+      finish('')
     }
   })
 }
 
 /**
- * 拉取 cid 并上报后端。必须在**已登录**状态下调用，否则 401。
- * 幂等：后端按 (device_id, push_token) upsert，重复上报不会产生脏数据。
+ * 把 cid 绑定到当前账号（上报后端）。必须在**已登录**状态下调用，否则 401。
+ *
+ * cid 来源：优先用本地缓存（上一��启动取到的），缓存为空才现场取。
+ *
+ * ⚠️ **每次启动都会上报**（这正是「登录后是否每次启动都上报 cid」的答案）：
+ *   App.vue onLaunch → initPush（预注册，落缓存）
+ *   App.vue onShow   → syncPushToken（回前台就补报）
+ *   登录成功 / 协议补签 → syncPushToken
+ *   bootstrapSession（冷启动带 token 进来）→ syncPushToken
+ *   ⇒ 冷启动、登录、回前台、订阅成功，四条路径都会走到这里。
+ *
+ * ⚠️ **缓存里的 cid 可能是旧的**：
+ *   cid 由厂商 SDK 在注册时分配，换机/重装/重新注册都会变。
+ *   若只上报缓存里的旧 cid，后台就一直持有一个失效通道 ⇒ 通知永远到不了。
+ *   ⇒ 这里的做法是：**先读缓存快速上报（保证有通道）**，
+ *     再等 SDK 的本次注册结果，**若与缓存不同则再上报一次**覆盖。
+ *     后台按 (user_id, device_id) 覆盖写，不需要 App 传 prev_cid。
+ *
+ * 幂等：后台按 (user_id, device_id) 覆盖同一行，重复上报不会产生脏数据。
  */
 export async function syncPushToken(): Promise<boolean> {
   if (!pushEnabled()) return false
@@ -389,22 +630,50 @@ export async function syncPushToken(): Promise<boolean> {
   const { useUserStore } = await import('@/stores/user')
   const userStore = useUserStore()
   if (!userStore.isLoggedIn) {
-    // 未登录是正常状态（游客浏览），但要留痕：登录后会自动补报一次。
-    pushDiagOnce('anon', '[push] 跳过 cid 上报：当前未登录')
+    // 未登录是正常状态（游客浏览）。注册已在 initPush 时前置完成，
+    // 这里只是「不绑定」—— 等用户登录成功后会自动补一次绑定。
+    pushDiagOnce('anon', '[push] 跳过 cid 绑定：当前未登录')
     return false
   }
 
-  const cid = await getPushClientId()
-  if (!cid) {
-    pushDiagOnce('noCid', '[push] cid 上报跳过：未取到 cid')
-    return false
+  // 先用缓存快速上报：保证后台**马上**有一个通道可用。
+  const cached = readCachedCid()
+  let ok = false
+  if (cached) {
+    ok = await reportCid(cached)
   }
+
+  // 再取一次本次启动的真实 cid（single-flight，与 initPush 预注册共享同一个 Promise）。
+  // 缓存为空时这一步就是唯一来源；缓存非空时这一步用于发现「cid 已变」。
+  const fresh = await getPushClientId()
+  if (fresh && fresh !== cached) {
+    console.log('[push] cid 已变化，重新上报绑定')
+    ok = (await reportCid(fresh)) || ok
+  } else if (!cached && fresh) {
+    ok = (await reportCid(fresh)) || ok
+  }
+  if (!ok && !cached && !fresh) {
+    pushDiagOnce('noCid', '[push] cid 绑定跳过：未取到 cid')
+  }
+  return ok
+}
+
+/**
+ * 上报一次 cid 绑定。
+ *
+ * 同一 cid 已经上报成功过就跳过：避免每次 onShow 都打一次网络请求
+ * （onShow 在切后台/回前台时高频触发）。
+ */
+async function reportCid(cid: string): Promise<boolean> {
+  if (!cid) return false
+  if (reportedCid === cid) return true
   try {
     await pushApi.reportPushToken(cid, getDeviceId(), getPushPlatform())
-    console.log('[push] cid 上报成功', { deviceId: getDeviceId(), platform: getPushPlatform() })
+    reportedCid = cid
+    console.log('[push] cid 绑定成功', { deviceId: getDeviceId(), platform: getPushPlatform() })
     return true
   } catch (e) {
-    console.warn('[push] cid 上报失败', e)
+    console.warn('[push] cid 绑定失败', e)
     return false
   }
 }

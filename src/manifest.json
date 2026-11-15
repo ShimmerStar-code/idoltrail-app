@@ -147,6 +147,7 @@
                                 "ldpi" : "unpackage/resources/__UNI__F1F9279/www/static/icons/app/18x18.png"
                             }
                         },
+                        "hms" : {},
                         "mi" : {},
                         "honor" : {}
                     }
@@ -261,7 +262,8 @@
                 "ios" : {},
                 /* 启动时系统导航栏背景色：配了启动图后导航栏区域容易闪白，
                    官方说明该字段用于解决此问题。取启动图底部主色 #FCA8B3。 */
-                "androidNavigationBarColor" : "#FCA8B3"
+                "androidNavigationBarColor" : "#FCA8B3",
+                "useOriginalMsgbox" : true
             }
         },
         /* uni-push 2.0 厂商通道：需要 DCloud 后台为各厂商开通后填入，
@@ -283,5 +285,10 @@
         "enable" : false
     },
     "vueVersion" : "3",
-    "locale" : "zh-Hans"
+    "locale" : "zh-Hans",
+    "app-harmony" : {
+        "distribute" : {
+            "bundleName" : "com.idoltrail.app"
+        }
+    }
 }

@@ -1,0 +1,93 @@
+/**
+ * 小米订阅授权（requestSubscribeChannel）封装。
+ *
+ * 背景（小米 2026 消息分类新规 + DCloud 公告 42695）：
+ *   小米的「订阅类」消息（如「活动预约」）必须由**用户主动订阅**后才可下发，
+ *   订阅动作要调小米 SDK 的原生 API：
+ *
+ *     MiPushClient.requestSubscribeChannel(Context, ArrayList<String>, SubscribeRemindManager.Callback)
+ *
+ *   DCloud 的 uni-push 2.0 **没有**暴露这个 API（igexin 适配层不封装），
+ *   所以只能自己写 UTS 插件调。
+ *
+ * ⚠️ SDK 版本要求：
+ *   该接口需要 com.getui.opt:xmp ≥ 3.3.7（小米官方 SDK 7.12.4-C）。
+ *   DCloud 云打包默认注入的是 xmp 3.3.3（小米 6.0.1-C），**不含**该接口。
+ *   本插件通过 app-android/config.json 的 dependencies 显式声明 xmp:3.3.7，
+ *   由 Gradle 依赖仲裁（同坐标取高版本）把内置版本顶上去。
+ *
+ * ⚠️ 为什么用**反射**而不是直接 import 小米类：
+ *   1. requestSubscribeChannel 只在 3.3.7 存在，静态 import 会让**标准基座**
+ *      （内置 xmp 3.3.3）在编译期就 unresolved reference → 整个 App 跑不起来；
+ *   2. 官方明确「引入/变更三方 sdk 需提交云打包才生效」，本地基座永远是旧版；
+ *   3. 反射让编译期零三方依赖，运行时按能力探测优雅降级。
+ *
+ * 小米官方文档：
+ *   https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2320
+ */
+
+/** 单个 channel 的订阅结果 */
+export type XiaomiSubscribeChannelResult = {
+  /** 小米的 channel id */
+  channelId: string
+  /**
+   * 单 channel 结果码（小米官方定义）：
+   *   100  channel 有效，创建成功
+   *  -100  channel 有效，创建失败
+   *  -200  channel 有效，用户拒绝打开
+   *  -300  channel 有效，本地已创建过，开关状态为开
+   *  -400  channel 有效，本地已创建过，开关状态为关
+   *  -500  channel 无效
+   */
+  code: number
+}
+
+/** 订阅请求的整体结果 */
+export type XiaomiSubscribeResult = {
+  /**
+   * 弹窗操作结果码（小米 onResult 的 code）：
+   *   0      订阅弹窗正常弹出，用户操作结果正常返回
+   *  -100    弹窗未弹出，xmsf 版本过低，设备本身不支持
+   *  -200    弹窗未弹出，鉴权失败
+   *  -300    弹窗未弹出，三方应用 activity 不在顶部或设备非亮屏
+   *  -400    弹窗未弹出，该设备处于订阅流程中
+   *  -500    弹窗未弹出，处于频控状态
+   *  -600    弹窗未弹出，参数异常
+   *  -700    弹窗未弹出，用户取消
+   *  -800    弹窗未弹出，无通知权限
+   *  -900    订阅/取消订阅失败（错误或网络原因）
+   * -10000   弹窗未弹出，应用未启用 Push
+   * -10001   弹窗未弹出，版本不支持
+   * -10002   弹窗未弹出，所有 channelId 无效
+   * -10003   弹窗未弹出，获取 channel 信息失败
+   *
+   * ⚠️ 以下是本插件自定义的**非小米**码，用于「插件自身无法发起调用」：
+   *   -20001  非 Android 平台
+   *   -20002  包内没有小米推送 SDK（未集成 uni-push 厂商通道）
+   *   -20003  SDK 版本过低（xmp < 3.3.7，无 requestSubscribeChannel）
+   *   -20004  内部异常（反射失败等）
+   */
+  code: number
+  /** 逐 channel 的结果（code=0 时才有意义） */
+  channels: XiaomiSubscribeChannelResult[]
+  /** 本地是否已是「开关为开」的状态（-300 或 100 视为已订阅） */
+  alreadySubscribed: boolean
+  /** 人类可读的原因（排查用） */
+  message: string
+}
+
+/** 发起小米订阅请求 */
+export type RequestSubscribeChannel = (
+  channelIds: string[],
+  onDone: (result: XiaomiSubscribeResult) => void
+) => void
+
+/**
+ * 当前安装包是否具备调用小米订阅 API 的能力。
+ *
+ * 三个维度都要查：
+ *   1. 包内有没有小米推送 SDK（com.xiaomi.mipush.sdk.MiPushClient）
+ *   2. 该 SDK 有没有 requestSubscribeChannel 方法（xmp ≥ 3.3.7）
+ *   3. checkSubscribeChannelSupport(context) —— 小米侧能力（xmsf 版本、设备是否支持）
+ */
+export type HasSubscribeChannelSupport = () => boolean

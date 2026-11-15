@@ -9,10 +9,27 @@
 | 第二轮 | 2026-10-30 | **在线（长连接）通道确认打通**；**离线（厂商通道）仍不通**，卡在厂商 token 未上报 |
 | 第三轮 | 2026-10-30 | DCloud 侧「指纹」已更新后复测：**离线仍不通**，`-20102` 依旧；定位到真正原因是**小米厂商配置未在开发者中心填 + 未重新云打包**，且**指纹本来就不是小米通道要的** |
 | 第四轮 | 2026-10-30 | **在线 + 离线（小米厂商通道）全部打通**；定稿「通知栏只做聚合提示、点击只打开 App」（`click_type=startapp`）；服务端落地「每用户每天最多 2 条」限流 |
+| 第五轮 | 2026-11-13 | **用正式云打包包复测离线通道：成功，51 秒送达**。真凶是**把 gyuid（`gtc_` 前缀）当成 cid 去查/去发** + **查错了账号**，厂商通道本身一直是好的（见 §9） |
 
 > ⚠️ 第一轮 §5.3 的「APK 里没有 uni-push 2.0」是**错误结论**，第二轮已用反证推翻。
 > ⚠️ 第三轮的「离线仍不通」也已被第四轮推翻 —— 详见 `docs/unipush-offline.md` §6.3。
-> 读本文前先看 §0.2 与 §0.1。
+> ⚠️ 第四轮记录的「~11 分钟才送达」是**厂商通道未生效时的观测**；第五轮通道正常时实测 **51 秒**。
+> 读本文前先看 §0.3 与 §0.2。
+
+---
+
+## 0.3 第五轮结论摘要（2026-11-13，正式包复测）
+
+| # | 结论 | 证据 |
+|---|------|------|
+| 1 | **正式云打包包离线送达正常** | `__UNI__F1F9279_xiaomi_20261113143252.apk`（versionCode 102），`am kill` 后下发 → **51 秒**通知栏出现 |
+| 2 | **判据是厂商通道直达** | `dumpsys notification` → `pkg=com.idoltrail.app ... Notification(channel=Default ...)`；logcat → `com.xiaomi.mipush.RECEIVE_MESSAGE` + `[processing a message, action=] Notification` |
+| 3 | **cid 一直是好的** | `probe`：`client_app_id=8LSaaD9EOF85iM46pa3mM`、`phone_model=22041216UC`、`brand=xm` |
+| 4 | **头号坑：`gtc_` 是 gyuid 不是 cid** | 拿 gyuid 去 probe 得 `appid not match`、去下发得 `20001 target user is invalid`，两个错误码都会把人带偏（详见 `docs/unipush-offline.md` §7.2） |
+| 5 | **第二个坑：查错账号** | `/user/devices` 按 user_id 过滤；真机登录的是 `用户_5335`，查审核号当然查不到 |
+| 6 | **验收必须用正式包** | release 包无 console 输出；基座（debug）只能用于诊断，验收回到云打包包 |
+
+> 第五轮完整过程与踩坑清单见 [`docs/unipush-offline.md`](./unipush-offline.md) §7。
 
 ---
 
@@ -570,3 +587,91 @@ admin 入口独立限流（20 rps）、批量删除场次时间只发一条合�
 
 > 结论对客户端的意义：**服务端不修的话，App 消息页会被几百条通知刷屏**，
 > 看起来像客户端重复推送。客户端本身无需改动。
+
+---
+
+## 9. 第五轮（2026-11-13）：用正式云打包包复测离线推送
+
+### 9.1 目标与被测对象
+
+| 项 | 值 |
+|----|-----|
+| 被测包 | `dist/release/apk/__UNI__F1F9279_xiaomi_20261113143252.apk`（MD5 `B1C6B8D62F5F27F5A30BAE0562CAAA53`，versionCode 102 / versionName 0.1.2） |
+| 包名 | `com.idoltrail.app`（**正式 App**，不是 HBuilderX 基座、不是 debug 包） |
+| 设备 | Redmi `22041216UC` / Android 14 / MIUI，serial `HMEUPN8XLJT8XWXS` |
+| 登录账号 | `用户_5335`（`user_id 903299051093774336`，手机号尾号 5335） |
+| cid | `db9b757265d815c35cd3f79397ec2803`（device_id `c8f6847e35a6425fbf3f1f63403e55f3`） |
+
+⚠️ **本轮开始前设备上同时装着 `io.dcloud.HBuilder`（项目自定义基座 1533）**，
+它会连个推长连接、干扰「在线 / 离线」判定 ⇒ 测前 `am force-stop io.dcloud.HBuilder`。
+
+### 9.2 可复现的完整命令序列
+
+```powershell
+$adb = "C:\Users\trunk\Downloads\HBuilder\HBuilderX\plugins\launcher-tools\tools\adbs\adb.exe"
+$node = "C:\Users\trunk\Downloads\HBuilder\HBuilderX\plugins\node\node.exe"
+
+# ① 停掉基座，只留正式 App
+& $adb shell am force-stop io.dcloud.HBuilder
+
+# ② 放开 MIUI 后台限制（重装后会被重置）
+& $adb shell appops set com.idoltrail.app RUN_ANY_IN_BACKGROUND allow
+& $adb shell appops get com.idoltrail.app RUN_ANY_IN_BACKGROUND     # → allow
+
+# ③ 取真 cid：查该账号的设备记录（push_token 字段）
+#    ⚠️ 先确认账号！/user/devices 按 user_id 过滤
+
+# ④ 查 cid 在个推侧的状态（走云函数 probe，需 HMAC 签名）
+& $node "$env:TEMP\uni-agent\probe.js" "db9b757265d815c35cd3f79397ec2803"
+#   → client_app_id=8LSaaD9EOF85iM46pa3mM / phone_model=22041216UC / brand=xm
+
+# ⑤ 制造真离线：切后台 + am kill（⚠️ 禁用 force-stop，会置 stopped=true 导致厂商通道拉不起来）
+& $adb shell input keyevent KEYCODE_HOME
+& $adb shell am kill com.idoltrail.app
+& $adb shell pidof com.idoltrail.app                                # → 空
+& $adb shell dumpsys package com.idoltrail.app | Select-String "stopped="   # → stopped=false
+
+# ⑥ 下发
+& $node "$env:TEMP\uni-agent\push-direct-realcid.js" "db9b757265d815c35cd3f79397ec2803" "标题" "正文"
+
+# ⑦ 验收（本次 51 秒）
+& $adb shell dumpsys notification --noredact | Select-String "com.idoltrail.app"
+& $adb logcat -d | Select-String "mipush.RECEIVE_MESSAGE"
+```
+
+### 9.3 证据摘录（本次实测）
+
+```
+15:12:00  下发 → code 0 / sent 1 / taskId RASL_1113_f3144ddc66734e3fb0d153401b873a92
+15:12:51  XMPush: [CRcv] receive a msg broadcast: com.xiaomi.mipush.RECEIVE_MESSAGE
+15:12:51  XMPush: [processing a message, action=] Notification
+          dumpsys notification → NotificationRecord(pkg=com.idoltrail.app ...
+            Notification(channel=Default shortcut=null contentView=null ...))
+          pidof com.idoltrail.app → 22053（被厂商通道唤起）
+```
+
+⇒ **51 秒送达**（第四轮记录的 ~11 分钟是通道未生效时的观测值）。
+
+### 9.4 本轮踩的坑（完整版见 `docs/unipush-offline.md` §7）
+
+| # | 坑 | 教训 |
+|---|-----|------|
+| 1 | 把 logcat 的 `gtc_xxx`（**gyuid**）当成 cid 去 probe / 去下发 | cid 只有两个来源：`uni.getPushClientId()` 的 `res.cid`、后端 `user_devices.push_token` |
+| 2 | `appid not match` 误读成「DCloud appid 配错」 | 它只说明「这个 cid 在个推侧有记录、但不在你查的 appid 下」 |
+| 3 | `target user is invalid` 误读成「厂商通道没配」 | 它只说明「这个 cid 在那个 appid 下不存在」 |
+| 4 | 一直查审核账号 `13800138000`，真机登的是 `用户_5335` | 先核对账号，再看「App 有没有上报 cid」 |
+| 5 | 用 `pm clear` 当「重装」 | Getui 见过安装记录就跳过注册 ⇒ 必须 `uninstall` + `install` |
+| 6 | 拿基座（debug）的结论当正式包结论 | release 包无 console，验收必须用云打包包 |
+| 7 | `am force-stop` 做离线测试 | 会置 `stopped=true`，厂商通道永远拉不起来 ⇒ 判失败 |
+| 8 | 怀疑 `manifest.json` 的 `hms` 导致 unipush module 缺失 | module 一直都在；`hms` 与本问题无关 |
+
+### 9.5 本轮遗留项
+
+| 项 | 状态 |
+|----|------|
+| `usePush.ts` 的 cid 打印 | 临时诊断用，**发布前必须撤掉**（cid 是设备凭据）；已改为仅 DEV 打印 |
+| `getPushClientId()` 10 秒超时 | 已改，待随下一版发包生效（原实现无限等待 ⇒ cid 静默不上报且零日志） |
+| 在线通道端到端 | 下发成功，但**前台无可见信号**：release 包无 console + 直连个推不落库 `notifications` 表；需 api2 侧 `GET /notifications/unread` 请求佐证 |
+| MIUI 点击通知拉起 App | 需设备侧「自启动 / 后台弹出界面」开启，未在真机点按验证 |
+| 云函数 `probe` / `legacy_probe` | 已部署在生产（alipay / `env-00jy6y3evl1t`），可保留为长期诊断入口 |
+| `docs/unipush-offline.md` §6.3 的「~11 分钟」 | 已补注「通道正常时 51 秒」 |

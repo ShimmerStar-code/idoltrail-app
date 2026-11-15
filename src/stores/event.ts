@@ -229,7 +229,7 @@ export const useEventStore = defineStore('event', () => {
           _syncLikeState(data)
         }
       } catch (e) {
-        if (seq === _detailSeq) console.warn('[eventStore.fetchDetail] failed:', e)
+        if (seq === _detailSeq) console.warn('[eventStore.fetchDetail] failed:', id, e)
       } finally {
         if (seq === _detailSeq) loading.value = false
       }

@@ -37,7 +37,7 @@ jobs:
           cache: npm
 
       # 统一 npm，走 package-lock.json 可复现安装。
-      # 注意：vue / @vue/runtime-core 必须锁死 3.4.21、pinia 锁 2.2.4，
+      # 注意：vue / @vue/runtime-core 必须锁死 3.5.14、pinia 锁 2.2.8，
       # 原因见 CLAUDE.md「依赖版本锁定」，不要用 ^ 放宽。
       - name: 安装依赖
         run: npm ci

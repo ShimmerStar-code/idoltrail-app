@@ -1,0 +1,117 @@
+import { XiaomiSubscribeResult, XiaomiSubscribeChannelResult, RequestSubscribeChannel, HasSubscribeChannelSupport } from '../interface.uts'
+import { XiaomiSubscribeNative } from 'uts.sdk.modules.utsXiaomiSubscribe'
+
+/**
+ * 小米订阅授权（requestSubscribeChannel）。
+ *
+ * ⚠️ 本插件只对 **Android + 小米** 有效：
+ *   - 其他平台（iOS / HarmonyOS / H5）小米无对应 API，返回 ERR_NOT_ANDROID；
+ *   - 非小米 ROM 也能发起调用，但小米侧会返回 -100（设备不支持）。
+ *
+ * ⚠️ 频控由**小米系统**强制（30s 最多 1 次、单 channel 每月最多 2 次），
+ *   超出时回调 code = -500。App 侧应先本地限流，避免用户反复点击。
+ */
+
+/** 解析小米回传的 open_channel_result JSON */
+function parseChannels(json : string) : XiaomiSubscribeChannelResult[] {
+	const result : XiaomiSubscribeChannelResult[] = []
+	if (json.length == 0) {
+		return result
+	}
+	try {
+		const arr = JSON.parse(json) as Array<UTSJSONObject>
+		for (let i = 0; i < arr.length; i++) {
+			const item = arr[i]
+			if (item == null) {
+				continue
+			}
+			const channelId = item.getString('channelId') ?? ''
+			const code = item.getNumber('code') ?? 0
+			result.push({ channelId: channelId, code: code } as XiaomiSubscribeChannelResult)
+		}
+	} catch (e : Exception) {
+		console.error('[uts-xiaomi-subscribe] 解析 open_channel_result 失败：' + e.message)
+	}
+	return result
+}
+
+/**
+ * 是否已处于「开关为开」的状态。
+ *
+ * 小米逐 channel 结果码：
+ *   100  创建成功
+ *  -300  本地已创建过，开关状态为开
+ *  -400  本地已创建过，开关状态为关
+ *  -200  用户拒绝打开
+ */
+function isAlreadySubscribed(channels : XiaomiSubscribeChannelResult[]) : boolean {
+	for (let i = 0; i < channels.length; i++) {
+		const code = channels[i].code
+		if (code == 100 || code == -300) {
+			return true
+		}
+	}
+	return false
+}
+
+export const requestSubscribeChannel : RequestSubscribeChannel = function (channelIds : string[], onDone : (result : XiaomiSubscribeResult) => void) {
+	const empty : XiaomiSubscribeChannelResult[] = []
+	if (channelIds.length == 0) {
+		onDone({
+			code: -600,
+			channels: empty,
+			alreadySubscribed: false,
+			message: 'channel id 为空'
+		} as XiaomiSubscribeResult)
+		return
+	}
+
+	// 小米单次最多展示 3 个 channel，超出部分会被丢弃
+	const ids : string[] = []
+	for (let i = 0; i < channelIds.length && i < 3; i++) {
+		ids.push(channelIds[i])
+	}
+
+	XiaomiSubscribeNative.requestSubscribeChannel(ids, function (code : Int, json : string) {
+		const channels = parseChannels(json)
+		let message = ''
+		if (code == 0) {
+			message = channels.length > 0 ? '订阅请求已返回' : '订阅请求已返回（无逐 channel 结果）'
+		} else {
+			message = describeCode(code)
+		}
+		onDone({
+			code: code,
+			channels: channels,
+			alreadySubscribed: isAlreadySubscribed(channels),
+			message: message
+		} as XiaomiSubscribeResult)
+	})
+}
+
+export const hasSubscribeChannelSupport : HasSubscribeChannelSupport = function () : boolean {
+	return XiaomiSubscribeNative.hasSupport()
+}
+
+/** 小米弹窗结果码 → 人话（排查用） */
+function describeCode(code : Int) : string {
+	if (code == 0) return '成功'
+	if (code == -100) return '设备不支持该订阅功能（xmsf 版本过低）'
+	if (code == -200) return '鉴权失败'
+	if (code == -300) return '应用不在前台或设备非亮屏'
+	if (code == -400) return '设备正处于订阅流程中'
+	if (code == -500) return '触发小米频控（30 秒内最多 1 次，单 channel 每月最多 2 次）'
+	if (code == -600) return '参数异常'
+	if (code == -700) return '用户取消'
+	if (code == -800) return '无通知权限'
+	if (code == -900) return '订阅失败（网络或内部错误）'
+	if (code == -10000) return '应用未启用 Push'
+	if (code == -10001) return 'SDK 版本不支持'
+	if (code == -10002) return '所有 channelId 无效'
+	if (code == -10003) return '获取 channel 信息失败'
+	if (code == -20001) return '非 Android 平台，不支持小米订阅'
+	if (code == -20002) return '包内没有小米推送 SDK'
+	if (code == -20003) return '小米 SDK 版本过低（需要 xmp 3.3.7 及以上）'
+	if (code == -20004) return '插件内部异常'
+	return '未知错误码：' + code.toString()
+}

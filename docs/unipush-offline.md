@@ -21,7 +21,7 @@
 | 云函数 `unipush-send` 中转 | ✅ 已通 | `uniCloud-alipay/cloudfunctions/unipush-send/index.js` |
 | **包内确实含 uni-push 2.0 SDK** | ✅ 已确认（2026-10-30） | 解包 `0.1.2` 云打包包：`dcloud_properties.xml` = `io.dcloud.feature.aps.APSFeatureImpl`；classes2.dex 含 `aps/{PushManager, PushChannelManager, AbsPushService}` |
 | **在线（长连接）通道送达** | ✅ 已确认（2026-10-30） | A/B 对照实验：下发后 2s 内出现 2 次 `GET /api/v1/notifications/unread`；不下发则 40s 内为 0 |
-| **离线（厂商通道）送达** | ✅ 已确认（2026-10-30） | `am kill` 后下发，回执 `successed_offline`，**约 11 分钟后**通知栏出现且 App 进程被厂商通道唤起（见 §6.3） |
+| **离线（厂商通道）送达** | ✅ 已确认（2026-10-30 首次；**2026-11-13 复测通过**） | `am kill` 后下发，回执 `successed_offline`；**通道正常时 51 秒送达**（2026-11-13 实测），通道未生效时才需等 ~11 分钟（见 §6.3、§7.1） |
 | **通知栏点击只打开 App** | ✅ 已定稿（`click_type=startapp`） | 云函数 `unipush-send`；点击不再依赖厂商透传 intent（见 §6.6） |
 | **每日推送限流（每用户每天 2 条）** | ⚠️ 已实现但**默认关闭**（2026-11-10 起） | Go 后端 `UNIPUSH_DAILY_LIMIT`（默认 **0 = 不限**）；限流按用户计数，会把用户最关心的偶像改期一并丢掉，确需限流时用环境变量显式开启（见 §6.6） |
 | **DCloud 后台离线推送配置（小米/华为凭据）** | ✅ 已配（小米可用，华为未验证） | DCloud 开发者中心 → uni-push → 离线推送 |
@@ -29,6 +29,7 @@
 | **重新云打包**（厂商凭据是打包期注入） | ✅ 已完成 | HBuilderX 发行 → 云打包（含 Push 模块） |
 | **小米通知类别 id（`channel_id`）** | ⬜ 待申请（不阻塞送达） | 实测不传也能送达；拿到后填 `UNIPUSH_XM_CHANNEL_ID`（见 §6.5） |
 | 隐私政策披露 | ✅ 已补 | 《隐私政策》「六、第三方服务与 SDK 清单」 |
+| **离线通道端到端复测（2026-11-13）** | ✅ **通过**：下发 → **51 秒**送达通知栏 | 见 §7.1 |
 
 > ⚠️ 离线通道**必须用含 Push 模块的自定义基座或云打包包**安装，标准 HBuilder 运行基座
 > 不含厂商通道，推送会静默失败。
@@ -297,7 +298,7 @@ from user_devices order by id desc limit 5;
    > 详见 §6.3 的实测数据与 §6.4 的判据（`channel=Default` + 真实 `when` +
    > `deleteIntent=startService` 才是厂商通道送达的特征）。
    > 同理，App 在前台时**不弹系统通知是产品刻意设计**（见 `usePush.ts` 注释），
-   > 前台应改看 `/notifications` 请求是否出现（判据见 §7 末）。
+    > 前台应改看 `/notifications` 请求是否出现（判据见 §8 末）。
 
 5. **在线通道自测（对照用）**：App 前台稳定 30s → 下发 → 看 api2 日志是否出现
    `GET /api/v1/notifications/unread`。不做 A/B 对照的话，无法排除「首页 onMounted
@@ -492,7 +493,206 @@ from user_devices order by id desc limit 5;
 
 ---
 
-## 7. 常见问题
+## 7. 2026-11-13 排查纪要：离线通道复测（踩坑全记录）
+
+> 这一轮起因是「小米设备收不到离线消息」。真凶不是厂商、不是云函数、也不是设备，
+> 而是一个**概念混淆**。下面按「现象 → 错误判读 → 真相 → 正确做法」记录，
+> 避免以后重复踩。
+
+### 7.1 最终结论：链路本来就是通的
+
+| 环节 | 实测结果 |
+|------|---------|
+| App 端 cid 获取 + 上报 | ✅ `uni.getPushClientId()` 成功回调 → `POST /user/devices/push-token` 200 |
+| 个推侧设备记录 | ✅ `client_app_id = 8LSaaD9EOF85iM46pa3mM`、`phone_model = 22041216UC`、`brand = xm` |
+| 服务端直连下发 | ✅ `code 0 / sent 1`，`taskId = RASL_1113_f3144ddc…` |
+| **离线送达** | ✅ **下发后 51 秒**，小米厂商通道直达通知栏（判据见下） |
+
+被测包：`__UNI__F1F9279_xiaomi_20261113143252.apk`（versionCode 102）
+被测设备：Redmi 22041216UC / Android 14 / MIUI，cid `db9b757265d815c35cd3f79397ec2803`
+
+**离线送达的判据**（缺一不可）：
+
+```
+dumpsys notification --noredact
+  → NotificationRecord(pkg=com.idoltrail.app ... Notification(channel=Default ...))
+logcat
+  → XMPush: [CRcv] receive a msg broadcast: com.xiaomi.mipush.RECEIVE_MESSAGE
+  → XMPush: [processing a message, action=] Notification
+```
+
+- `channel=Default` = **厂商通道创建的通知**（App 进程内自建的是 `DcloudChannelID`）
+- `com.xiaomi.mipush.RECEIVE_MESSAGE` = 小米侧真实投递流量
+- 送达后 App 进程被厂商通道唤起（`pidof com.idoltrail.app` 从空变非空）
+
+> ⚠️ 送达延迟实测 **51 秒**（不是 §6.3 记录的 ~11 分钟）。
+> 那次 11 分钟是**厂商通道未生效时的观测**，通道正常时 MIUI 是秒级聚合。
+> ⇒ **判失败前给足 10 分钟仍然必要，但「通道正常 = 51 秒」可作为期望基线。**
+
+### 7.2 ⭐ 头号坑：`gtc_xxx`（gyuid）**不是** cid
+
+uni-push 2.0 里有两个长得很像但完全不同的标识：
+
+| 标识 | 形态 | 来源 | 能否用来下发 |
+|------|------|------|------|
+| **cid**（push_clientid） | **32 位 hex**，如 `db9b757265d815c35cd3f79397ec2803` | `uni.getPushClientId()` 的 `res.cid` | ✅ **只能用它下发** |
+| **gyuid** | `gtc_` 前缀 + 32 位 hex，如 `gtc_7db9bc8eefaf116e4f88f0a719554b3131` | logcat `D/GTC: gtcid is …`（Getui 2.0 内部 gyuid） | ❌ **不能** |
+
+**把 gyuid 当 cid 用，得到的两个错误码含义完全不同，极易误判：**
+
+| 动作 | 传入 gyuid | 错误 / 结果 | 真实含义 |
+|------|------------|------------|---------|
+| `getClientStatusByCid(gyuid)` | gyuid | `errMsg: "appid not match"` | 该 cid **在个推侧有记录**，但不属于你查询所用的 appid |
+| 下发（直连 / 扩展库） | gyuid | `errCode 20001 "target user is invalid"` | 该 cid **在那个 appid 下不存在** |
+
+⇒ 这两个错误会把人带偏：
+- 看到 `appid not match` 会去怀疑「DCloud 后台的 appid 配错 / 我们下发用了 1.0 的 appid」；
+- 看到 `target user is invalid` 会去怀疑「厂商通道没配 / 签名不对」。
+
+**真相**：cid 一直是好的（`client_detail.validCids` 能查到、`client_app_id` 与下发 appid 一致），
+只是我们**查错了对象**。
+
+⇒ **正确做法**：cid 只有一个来源 —— `uni.getPushClientId()` 的返回值，
+或后端 `GET /api/v1/user/devices` 里该设备的 `push_token` 字段。
+**永远不要从 logcat 的 `gtcid` 取值去下发。**
+
+### 7.3 第二个坑：查错账号 ⇒ 误判「App 拿不到 cid」
+
+`GET /api/v1/user/devices` 按 **user_id** 过滤。排查时一直在查审核账号
+`13800138000`，而真机登录的是另一个账号（`用户_5335`），于是得出
+「App 登录后也没上报 cid ⇒ App 端 `getPushClientId()` 挂了」的错误结论。
+
+⇒ 查设备记录前，**先确认登录的是哪个账号**（App「账号管理」页看手机号尾号）。
+真机是 `用户_5335`（`user_id 903299051093774336`），它的设备记录里
+14:42 就有 cid 上报记录。
+
+### 7.4 第三个坑：`pm clear` 会破坏「2.0 注册」的观察
+
+`pm clear` 清数据但**保留「已安装」记录**，Getui SDK 会认为「这设备注册过」
+而跳过重新注册 ⇒ 表现与「注册失败」完全一致（`getPushClientId` 不回调、无 GySDK 日志）。
+
+⇒ **排查厂商通道必须用「卸载重装」**（`adb uninstall` + `adb install`），
+不能用 `pm clear`。本轮一开始用 `pm clear`，白查了很久。
+
+### 7.5 第四个坑：release 包没有 console 输出
+
+云打包的 release 包 logcat 里 `console` 行为 0 ⇒ App 端任何 `console.log` 都看不到，
+包括 `[push] getPushClientId 成功` / 超时提示。
+
+⇒ 要看 App 端日志只能用 **HBuilderX CLI + 基座**（`cli.exe launch app-android --project … --deviceId …`），
+基座是 debug 包才有 console 输出。⚠️ 但**基座不是正式 App**，结论只能用于诊断，
+**验收必须回到云打包的正式包**。
+
+### 7.6 第五个坑：MIUI 的两个开关 + `am kill` vs `force-stop`
+
+- `adb shell am kill com.idoltrail.app` → 进程被杀但 `stopped=false` ⇒ **厂商通道能拉起**
+- `adb shell am force-stop` → `stopped=true` ⇒ **厂商通道永远拉不起来**（误判「通道不通」的经典原因）
+- `adb shell input keyevent KEYCODE_HOME` 只是切后台，进程仍在 ⇒ **不算离线测试**
+
+MIUI 侧还要：
+
+```bash
+adb shell appops set com.idoltrail.app RUN_ANY_IN_BACKGROUND allow
+```
+
+设备设置里对应：**省电策略 → 无限制**、**自启动 → 开**、**后台弹出界面 → 开**
+（后两项影响「点通知能否拉起 App」，不影响送达）。
+
+⚠️ 另见 §0.1.1：设备上若有「一键清理」误触，会出现
+`ActivityManager: Force stopping com.idoltrail.app … SwipeUpClean` ⇒ 同样是 `stopped=true`，
+厂商通道拉不起来。排查时先 grep 一下 `SwipeUpClean`。
+
+### 7.7 诊断入口：云函数 `probe` / `legacy_probe`（⚠️ 已于 2026-11-13 下线）
+
+排查期间曾在 `uniCloud-alipay/cloudfunctions/unipush-send/index.js` 加过两个**需 HMAC 签名**的诊断动作：
+
+| 动作 | 作用 |
+|------|------|
+| `probe: true`（+ `probe_cid`） | 返回 `pushConfig` 结构 + 该 cid 的 `client_status` / `client_detail` |
+| `legacy_probe: true`（+ `legacy_cid`） | 用**扩展库路径**给指定 cid 下发一条，对照「直连 vs 扩展库」 |
+
+**两个入口现已从生产云函数删除并重新部署。** 下线原因：
+
+- `legacy_probe` 的用途是区分「cid 在别的 appid 下」与「cid 根本不存在」，
+  但实测证明**下发用的 appid 就是 2.0 的 appid**（`client_app_id` 与 `UNIPUSH_APPID` 一致），
+  该分支已无存在价值；
+- 它走 transmission 形态、**不建通知栏**，留在生产里只会误导后人；
+- `probe` 提供了「查看个推侧配置与凭据存在性」的能力，属于不必要的生产面。
+
+⇒ **现在要查 cid 状态，走官方途径**：DCloud 开发者中心 → uni-push 2.0 →
+消息推送 → 配置管理 → 故障排查 → **状态查询**（输入 cid，看是否存在 + 有无 `devicetoken`）。
+
+### 7.8 本轮环境/代码改动清单
+
+| 对象 | 改动 | 状态 |
+|------|------|------|
+| 云函数 `unipush-send` | 曾新增 `probe` / `legacy_probe` 两个诊断入口 | ⚠️ **已删除并重新部署**（见 §7.7） |
+| 云函数环境变量 | 排查期间临时加过 `UNIPUSH_DEBUG_SECRET`，**已删除并还原**为 `UNIPUSH_SECRET` + `UNIPUSH_APPID` | 已还原 |
+| `src/composables/usePush.ts` | ① `getPushClientId()` 加 **10 秒超时**（原来无限等待 → cid 静默不上报且零日志）；② **注册前置 + 登录后绑定**（见 §7.10）；③ 完整 cid 打印改为仅 DEV | 待随下一版发包生效 |
+| `src/manifest.json` | 去掉误加的 `"hms": {}`（⚠️ 与本次问题**无关**，`unipush` module 一直存在） | 可保留/还原 |
+| 真机 | `io.dcloud.HBuilder` 被替换为项目自定义基座（1533）；`com.idoltrail.app` 为正式云打包包 | 验收已用正式包完成 |
+
+### 7.9 一页速查：离线推送排查清单
+
+```
+1. 拿到真 cid（不是 gyuid！）
+   · App 端：uni.getPushClientId() 的 res.cid
+   · 服务端：GET /api/v1/user/devices → push_token 字段（先确认账号！）
+2. 查该 cid 的注册状态
+   · 官方途径：DCloud 后台 → uni-push 2.0 → 故障排查 → 状态查询（看有无 devicetoken）
+   · （云函数 probe 入口已下线，见 §7.7）
+3. 下发，看回执
+   · errCode 0 / sent 1                 → 入队成功（注意：入队 ≠ 送达）
+   · 扩展库路径返回 successed_offline    → 厂商通道已接单
+4. 真离线：HOME → am kill（禁 force-stop）→ 下发 → 等 ≥10 分钟
+5. 验收：dumpsys notification 里 pkg=com.idoltrail.app 且 channel=Default
+        + logcat 里 com.xiaomi.mipush.RECEIVE_MESSAGE
+6. 仍无 → 查 MIUI：RUN_ANY_IN_BACKGROUND / 自启动 / 后台弹出界面 / SwipeUpClean
+```
+
+---
+
+### 7.10 App 端改造：uni-push **注册前置 + 登录后绑定**
+
+**问题**：原来只有「登录态」才会去取 cid（`syncPushToken` 里 `getPushClientId()`）。
+但 uni-push 2.0 的 SDK 注册（厂商通道注册 → 向个推换取 cid）需要时间，
+**与用户是否登录无关**。于是出现这个窗口：
+
+```
+用户点登录 → 后端登录成功 → 立刻取 cid
+                                  ↑ SDK 此时往往还没注册完（弱网更久）
+                                  ↓
+                          取不到 cid → 不上报后台
+                                  ↓
+                  用户登录后这段时间内，后台查不到这台设备 ⇒ 收不到任何推送
+```
+
+实测影响：订阅了「测试」偶像的用户，登录后**始终**收不到订阅通知
+（站内通知能收到、通知栏没有），因为 `user_devices.push_token` 是空的。
+
+**改法**（`src/composables/usePush.ts`）：
+
+| 阶段 | 时机 | 动作 |
+|------|------|------|
+| **注册（前置）** | `initPush()`，即隐私政策同意之后、**登录之前** | 调 `getPushClientId()` 触发 SDK 注册，成功后把 cid 写进本地缓存 `fans:push:cid:v1` |
+| **绑定（登录后）** | 登录成功 / 刷新 token / 回前台 / 订阅成功 | `syncPushToken()` 先读缓存的 cid 上报绑定；缓存为空才现场再取一次 |
+
+配套要点：
+
+- **cid 是设备级凭据，不是账号级** ⇒ 换账号、登出都**不清缓存**；
+  需要清的是「账号 ↔ 设备」的绑定关系，由 `unbindPushToken()` 走后端解绑。
+- **合规**：注册前置仍然发生在**隐私政策同意之后**（`App.vue` 的 `afterPrivacyConsent` → `initPush()`），
+  取 cid 会读设备标识，不能挪到同意之前。
+- **兜底**：缓存为空（预注册时 SDK 还没起来）→ `syncPushToken()` 会现场再取一次，
+  两次都失败才放弃并留 `pushDiagOnce` 日志。
+
+> ⚠️ 这条改造**不能替代**后端的分发修复：
+> 站内通知（消息中心）由后端 `notifications` 表落库，与 App 端 cid 无关。
+> 「消息中心也没有」⇒ 问题在后端分发；「消息中心有、通知栏没有」⇒ 问题在推送通道/设备绑定。
+
+---
+
+## 8. 常见问题
 
 | 现象 | 排查方向 |
 |------|----------|
@@ -505,12 +705,15 @@ from user_devices order by id desc limit 5;
 | App 收到推送但没收到「今天第 3 条」 | **已不适用**（2026-11-10 起默认不限流）。若环境里显式设了 `UNIPUSH_DAILY_LIMIT`，超限记 `skipped` + `daily_push_limit_reached(N)`；站内通知始终全量落库 |
 | 云函数返回「非法访问」 | 签名串里 `clientids` 写成了数组；必须是逗号连接后的字符串 |
 | **云函数 `errCode:0` 但设备零反应** | `errCode:0` **只代表任务入队**。判断送达必须看设备侧证据（见下两行） |
-| **回执 `successed_offline` 但设备没通知** | **不是失败**：厂商通道有分钟级聚合延迟（实测 ~11 分钟），见 §6.3。等 10 分钟以上再判定 |
+| **回执 `successed_offline` 但设备没通知** | **不是失败**：厂商通道有聚合延迟。**通道正常时实测 51 秒送达**（2026-11-13）；未生效时才需等 ~11 分钟（见 §6.3、§7.1）。超过 10 分钟再判定 |
 | **通知栏出现但点不开/不跳转** | 通知栏记录若 `channel=Default` + 有 `deleteIntent=startService` ⇒ 厂商通道送达，intent 由小米原样透传；此时若不跳转，看 payload 是否落在 `S.payload`（见 §6.2） |
 | **App 前台有 `/notifications` 请求、后台被杀后零流量** | 在线通道通、离线通道不通 → **厂商 token 上报失败**，查 `GySDK checkRegister` 日志 |
-| logcat 刷 `GySDK checkRegister failed -20102` | **不是 1.0 噪音**，是 2.0 链路的注册失败（`gyuid` 带 `gtc_` 前缀 = 2.0 的 cid）。含义：**appid / 包名 / 签名指纹与 DCloud 登记的对不上** → 按 §3 核对指纹 |
+| logcat 刷 `GySDK checkRegister failed -20102` | **不是 1.0 噪音**，是 2.0 链路的注册失败。含义：**appid / 包名 / 签名指纹与 DCloud 登记的对不上** → 按 §3 核对指纹。⚠️ 注意日志里的 `gtc_` 前缀值是 **gyuid**，不是 cid（见 §7.2） |
 | **解包 APK 后「找不到」某个类** | dex 字符串池每条前有 ULEB128 **长度前缀字节**，正则扫字符串会误判「不存在」。用 `dexdump` 或先剥前缀字节。`assets/39285EFA.dex` 是**加壳加密**的，运行时才解密 |
 | `getPushClientId` 返回 cid 但 `onPushMessage` 不存在 | 包里不是 2.0 形态；`usePush.ts` 会打 `[push] uni.onPushMessage 不存在` 告警 |
+| ⭐ **拿 logcat 里的 `gtcid`（`gtc_` 前缀）去下发 / 去查询 → 报 `target user is invalid` 或 `appid not match`** | **把 gyuid 当成了 cid**。cid = `uni.getPushClientId()` 返回的 **32 位 hex**；`gtc_` 是 Getui 2.0 内部 gyuid，**不能下发、也不能当 cid 查**。见 §7.2 |
+| ⭐ **`GET /user/devices` 里查不到今天这台设备** | 先确认**查的是不是同一个账号**（`/user/devices` 按 user_id 过滤）。真机登的账号 ≠ 你手上那个审核号 ⇒ 看起来像「App 没上报 cid」，其实上报了。见 §7.3 |
+| ⭐ **重装后 `getPushClientId` 不回调、无 GySDK 日志** | `pm clear` 不等于重装：Getui 见过「已安装」记录就跳过注册。**必须 `adb uninstall` + `adb install`**。见 §7.4 |
 
 > ⚠️ **云打包 release 包没有 console 输出**（logcat 里 `console` 行为 0），
 > 所以 `[push] onPushMessage` 这类前端日志**看不到**。判断前台是否收到推送，
@@ -520,7 +723,7 @@ from user_devices order by id desc limit 5;
 
 ---
 
-## 8. 隐私合规（已随 v1.1.0 完成）
+## 9. 隐私合规（已随 v1.1.0 完成）
 
 接入厂商通道后，以下内容已在《隐私政策》v1.1.0 中披露，**改动采集行为必须同步改协议并递增版本**：
 

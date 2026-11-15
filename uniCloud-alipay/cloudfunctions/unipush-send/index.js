@@ -42,8 +42,13 @@
  *   failed 非 0 时 code 非 0，message 为可读原因，会原样记入服务端日志。
  */
 
-// 官方限制：单次 sendMessage 最大推送设备数 500，超出部分直接被忽略，必须分批
-const BATCH_SIZE = 500
+// 官方限制：单次 sendMessage 最大推送设备数 500，超出部分直接被忽略，必须分批。
+//
+// 取 400 而不是 500：贴着上限没有任何余量，一旦官方对「单任务 audience」
+// 或「单任务 cid 数」另有限制（如厂商通道侧的分片），超限是**整批丢弃**
+// 而不是部分成功 —— 表现为「部分用户莫名其妙收不到」。
+// 留 20% 余量，代价只是多一次请求。
+const BATCH_SIZE = 400
 // 官方限制：title < 20，content < 50，payload < 800 字符
 const MAX_TITLE = 20
 const MAX_CONTENT = 50
@@ -95,6 +100,33 @@ function verify(event) {
   const content = String((event && event.content) || '').trim()
   // payload 是字符串，原样参与签名，两端不能重新序列化
   const payload = String((event && event.payload) || '')
+  // 小米通知类别 id（/extra.channel_id）。
+  //
+  // 为什么要**参与签名**而不是当裸参数：
+  //   它直接决定消息投到小米侧的哪个通知类别，能改它等于能改消息的落地形态。
+  //   放进签名参数集 ⇒ 只有持生产密钥的调用方能指定，安全性与其它参数一致。
+  //
+  // 为什么允许按请求覆盖（而不是只读环境变量）：
+  //   厂商通道的 channel_id 要在小米开放平台报备后才会下来，且各环境可能不同
+  //   （测试/生产各报一个）。写死在云函数环境变量里，换 id 就要改环境变量并重启；
+  //   允许按请求覆盖 ⇒ 调参不必重新部署，改 id 只需改调用方。
+  //
+  // 缺省仍取环境变量 UNIPUSH_XM_CHANNEL_ID（生产默认值）。
+  const xmChannelId = String((event && event.xm_channel_id) || '').trim()
+
+  // 小米私信/订阅模板 id（/extra.template_id）与模板填充参数（/extra.template_param）。
+  //
+  // 为什么必须成对出现：
+  //   小米 2026 新规要求「订阅类消息 / 私信消息必须用模板下发」，
+  //   缺 template_id 时小米侧会拒收该消息（表现为「入队成功但设备收不到」）。
+  //
+  // 为什么参与签名：
+  //   模板参数直接决定通知栏里展示什么文案，能改它等于能改消息内容 ⇒ 与其它参数同等对待。
+  //
+  // template_param 是**已序列化的 JSON 字符串**（个推要求），
+  // 原样参与签名，两端不能重新序列化（Go 的 json.Marshal 与 JS 的 JSON.stringify 键序不同）。
+  const xmTemplateId = String((event && event.xm_template_id) || '').trim()
+  const xmTemplateParam = String((event && event.xm_template_param) || '')
 
   if (!appid) return fail(-2, '缺少 appid')
   if (clientids.length === 0) return fail(-2, '缺少 clientids 或为空')
@@ -102,7 +134,16 @@ function verify(event) {
   if (!content) return fail(-2, '缺少 content')
 
   const expected = signParams(
-    { appid: appid, clientids: clientids.join(','), content: content, payload: payload, title: title },
+    {
+      appid: appid,
+      clientids: clientids.join(','),
+      content: content,
+      payload: payload,
+      title: title,
+      xm_channel_id: xmChannelId,
+      xm_template_id: xmTemplateId,
+      xm_template_param: xmTemplateParam
+    },
     secret
   )
   const received = String((event && event.sign) || '')
@@ -134,6 +175,9 @@ function verify(event) {
     title: title,
     content: content,
     payload: payload,
+    xmChannelId: xmChannelId,
+    xmTemplateId: xmTemplateId,
+    xmTemplateParam: xmTemplateParam,
     debugRequestBody: debugRequestBody
   }
 }
@@ -149,6 +193,101 @@ function clamp(str, max, warnings, label) {
   if (chars.length <= max) return str
   warnings.push(`${label} 超长（${chars.length}），已截断至 ${max}`)
   return chars.slice(0, max).join('')
+}
+
+/**
+ * 小米模板参数净化。
+ *
+ * 小米对模板填充参数的约束（官方文档原文）：
+ *   1. 需要与对应模板预配置的参数格式保持一致；
+ *   2. 参数个数必须与对应模板预配置的参数数量保持一致；
+ *   3. 参数值要求：
+ *      i.  长度 1～128 个字符；
+ *      ii. 不能为纯空格；
+ *      iii. **不支持 emoji 及特殊符号（Unicode Other Symbol 类，即 \p{So}）**；
+ *      iv. 不支持未分配的 Unicode 字符。
+ *
+ * 为什么要在这里净化（而不是让业务侧保证）：
+ *   模板参数来自业务数据（活动标题、艺人名、场地名……），
+ *   其中出现 emoji（🎤🎸）/ 装饰符号是常态。
+ *   小米侧一旦判定参数非法会**整条拒收**，表现是「入队成功但设备收不到」，
+ *   服务端无任何错误日志 ⇒ 极难排查。
+ *   在下发前统一净化，保证「能发的都发出去」。
+ *
+ * ⚠️ 个数一致性无法在这里校验（服务端不知道模板预置了几个变量），
+ *   所以个数由业务侧保证；这里只保证**值的合法性**。
+ *
+ * @param {string} raw 已序列化的 JSON 字符串（个推要求传字符串）
+ * @returns {{ ok: boolean, value: string, warnings: string[] }}
+ */
+const XM_TEMPLATE_PARAM_MAX_LEN = 128
+
+// Unicode Other Symbol（\p{So}）：emoji、装饰符号等，小米明确不支持。
+// 用属性转义构造正则（比硬编码码点表可读，且覆盖完整）。
+// eslint-disable-next-line no-misleading-character-class
+const XM_FORBIDDEN_SO_RE = /\p{So}/gu
+// 未分配的 Unicode 码点（小米明确不支持）。
+const XM_UNASSIGNED_RE = /[\uD800-\uDFFF]/gu
+
+/**
+ * 净化单个模板参数值。
+ * @returns {{ value: string, changed: boolean }}
+ */
+function sanitizeTemplateValue(raw) {
+  let v = String(raw == null ? '' : raw)
+  const before = v
+
+  // ① 去掉 emoji / 特殊符号（\p{So}）
+  v = v.replace(XM_FORBIDDEN_SO_RE, '')
+  // ② 去掉未分配码点（代理对残留）
+  v = v.replace(XM_UNASSIGNED_RE, '')
+  // ③ 去掉控制字符与换行（模板变量里换行会导致小米侧渲染异常）
+  v = v.replace(/[\u0000-\u001F\u007F]/g, ' ')
+  // ④ 纯空格视为非法 → 折叠为单个空格；全空则用一个占位符
+  v = v.replace(/\s+/g, ' ').trim()
+  if (v === '') v = '-'
+  // ⑤ 长度截断（按码点切，避免截断 emoji 产生乱码）
+  const chars = Array.from(v)
+  if (chars.length > XM_TEMPLATE_PARAM_MAX_LEN) {
+    v = chars.slice(0, XM_TEMPLATE_PARAM_MAX_LEN).join('')
+  }
+  return { value: v, changed: v !== before }
+}
+
+/**
+ * 解析 + 净化小米模板参数（/extra.template_param）。
+ *
+ * @param {string} raw 已序列化的 JSON 字符串
+ * @param {string[]} warnings 收集告警（由服务端写日志）
+ * @returns {string} 净化后的 JSON 字符串；不合法时返回空串（表示不带该参数）
+ */
+function sanitizeTemplateParam(raw, warnings) {
+  if (!raw) return ''
+  let obj
+  try {
+    obj = JSON.parse(raw)
+  } catch {
+    warnings.push('小米模板参数不是合法 JSON，已丢弃（不下发 template_param）')
+    return ''
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    warnings.push('小米模板参数不是 JSON 对象，已丢弃')
+    return ''
+  }
+  const out = {}
+  const changedKeys = []
+  for (const key of Object.keys(obj)) {
+    const r = sanitizeTemplateValue(obj[key])
+    if (r.changed) changedKeys.push(key)
+    out[key] = r.value
+  }
+  if (changedKeys.length > 0) {
+    warnings.push(`小米模板参数已净化（剔除 emoji/超长/空值）：${changedKeys.join(',')}`)
+  }
+  // ⚠️ 键顺序保持与入参一致（Object.keys 顺序）——
+  //   但这里序列化后的字符串会参与**下发**，不参与签名（签名用的是原始 raw），
+  //   所以键顺序变化不影响验签。
+  return JSON.stringify(out)
 }
 
 /**
@@ -186,14 +325,93 @@ function chunk(arr, size) {
   return out
 }
 
+// ---------------------------------------------------------------------------
+// 逐 cid 送达状态（回执）抽取
+//
+// 为什么需要：云函数返回 code=0 只代表「任务已入队」，不代表设备收到了。
+// Getui 在「任务模式 + need_alias_detail」下会把**逐 cid 的结果**一并返回，
+// 结构是嵌套的：
+//   直连路径： body.data = { "$alias1": { "<cid>": "successed_online" } }
+//   扩展库路径： res.data = { "$taskid": { "$alias1": { "<cid>": "successed_online" } } }
+// 层级不固定（有没有 alias 层取决于个推侧有没有别名），所以这里做**递归收集**，
+// 不假设具体形状。
+//
+// 状态语义（官方）：
+//   successed_online  —— 在线（个推长连接）送达
+//   successed_offline —— 离线送达（含厂商通道）
+//   successed_ignore  —— **最近 90 天内不活跃**的设备不下发
+//                         ⚠️ 它不等于「cid 失效」，只等于「这台设备很久没登录」。
+//                         服务端拿到它**不能**据此删 cid（用户可能只是暂时没开 App）。
+//   其它值（invalid / 20001 / appid not match 等）—— 硬失效，cid 已不可用。
+// ---------------------------------------------------------------------------
+
+// cid 形态：32 位 hex（个推 cid）。用宽松一点的正则，避免把非 cid 的键收进来。
+const CID_RE = /^[0-9a-f]{16,64}$/i
+
+/**
+ * 递归收集「cid → 状态」。
+ * 只收 cid 形态的键；值一律按原样保留（服务端按原文分类，不在这里猜语义）。
+ */
+function collectDeliveryStatuses(node, out) {
+  if (!node || typeof node !== 'object') return out
+  for (const key of Object.keys(node)) {
+    const val = node[key]
+    if (typeof val === 'string') {
+      const cid = key.charAt(0) === '$' ? key.slice(1) : key
+      if (CID_RE.test(cid) && !out[cid]) out[cid] = val
+      continue
+    }
+    if (val && typeof val === 'object') collectDeliveryStatuses(val, out)
+  }
+  return out
+}
+
+/** 把 {cid: status} 转成 [{cid, status}]，按 cid 排序（便于测试与日志比对） */
+function deliveryList(map) {
+  const out = []
+  for (const cid of Object.keys(map || {})) {
+    out.push({ cid: cid, status: map[cid] })
+  }
+  out.sort((a, b) => (a.cid < b.cid ? -1 : a.cid > b.cid ? 1 : 0))
+  return out
+}
+
+/**
+ * 回执状态分类（服务端与本函数共用同一套口径）。
+ *
+ * ⚠️ `successed_ignore` 归到 ignored（**不是** failed）：
+ *   官方语义 = 「最近 90 天内不活跃设备不下发」，设备本身仍然是有效 cid。
+ *   把它当成失败会让服务端误以为要重投或清 cid。
+ */
+function classifyDelivery(status) {
+  const s = String(status || '').toLowerCase()
+  if (!s) return 'unknown'
+  if (s.indexOf('successed_online') >= 0 || s.indexOf('successed_offline') >= 0) return 'delivered'
+  if (s.indexOf('successed_ignore') >= 0) return 'ignored'
+  return 'failed'
+}
+
+/** 汇总一批回执：{delivered, ignored, failed, unknown, total} */
+function summarizeDelivery(list) {
+  const sum = { delivered: 0, ignored: 0, failed: 0, unknown: 0, total: list.length }
+  for (const item of list) {
+    sum[classifyDelivery(item.status)]++
+  }
+  return sum
+}
+
 // 解析厂商通道策略：只允许 1-4，非法值回退到 1 并记 warning。
 //
 // 默认 1（在线走个推长连接 / 离线走厂商通道）：
-//   实测两条路都会创建系统通知栏 —— 直连路径给的是 push_message.notification，
-//   个推通道与厂商通道都按通知消息处理。
 //   取 1 的理由：设备在线时个推通道秒级送达，离线时自动落到厂商通道（小米），
 //   两类场景都覆盖；取 2（只走厂商通道）会让在线设备也多等厂商通道的分钟级延迟。
 //   取 3（只走个推通道）则离线设备彻底收不到。
+//
+// ⚠️ **「在线时有没有系统通知栏」是客户端行为，不是这里能决定的**：
+//   Getui 的语义是「应用在线时，消息以消息内容形式下发，由客户端决定是否弹栏」；
+//   而 uni-push 客户端在 **App 前台**默认不弹系统通知栏（离线通道才由厂商 SDK 建栏）。
+//   ⇒ 前台要有通知栏，靠 App 端 `uni.createPushMessage` 自建（见 src/composables/usePush.ts），
+//     **不要**指望服务端下发参数能替客户端弹出来。
 function parseStrategyDefault(warnings) {
   const raw = String(process.env.UNIPUSH_STRATEGY_DEFAULT || '').trim()
   if (raw === '') return 1
@@ -238,6 +456,8 @@ function resolvedAppidGuess(event) {
 //
 // token 获取方式与扩展库完全一致（sha256(appkey + timestamp + mastersecret)），
 // 缓存放在 opendb-tempdata，避免每次调用都换 token。
+// ---------------------------------------------------------------------------
+
 // ---------------------------------------------------------------------------
 
 const GETUI_API_BASE = 'https://restapi.getui.com/v2'
@@ -426,11 +646,24 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
     is_async: false,
     need_alias_detail: true
   })
-  return { body: cidRes && cidRes.data, requestBody: requestBody, taskid: taskid, stage: 'list/cid' }
+  const cidBody = cidRes && cidRes.data
+  // ⚠️ is_async=false + need_alias_detail=true 时，Getui 在**这一步的响应里**
+  //   就带上了逐 cid 的处理结果（cid → successed_online/offline/ignore/失败原因）。
+  //   ⇒ 这一份就是「入队瞬间」的回执快照，不用再等 30~60s 去查 report detail。
+  //   层级不固定（有无 alias 层随个推侧配置而变），统一递归收集。
+  const delivery = deliveryList(collectDeliveryStatuses(cidBody && cidBody.data, {}))
+  return {
+    body: cidBody,
+    requestBody: requestBody,
+    taskid: taskid,
+    stage: 'list/cid',
+    delivery: delivery,
+  }
 }
 
 // 调试用：查询任务的逐台送达明细（Getui 回执）。
-async function debugReport(appid, taskid) {  const resolvedAppid = appid || String(process.env.UNIPUSH_APPID || '').trim()
+async function debugReport(appid, taskid) {
+  const resolvedAppid = appid || String(process.env.UNIPUSH_APPID || '').trim()
   if (!resolvedAppid) return fail(-4, '云函数未配置 UNIPUSH_APPID')
   let uniPush
   try {
@@ -449,12 +682,92 @@ async function debugReport(appid, taskid) {  const resolvedAppid = appid || Stri
   }
 }
 
+// ---------------------------------------------------------------------------
+// receipt 动作：按 taskid 查询逐 cid 送达明细（**生产用**，服务端自动调用）
+//
+// 为什么与 debug_report 分开：
+//   debug_report 需要 UNIPUSH_DEBUG_SECRET，是给人看的调试面板；
+//   receipt 需要 UNIPUSH_SECRET（与下发同一把密钥），是服务端自动化链路的一部分
+//   —— 下发成功后延迟几十秒回查一次，把「入队」升级成「逐台送达结论」。
+//
+// 签名口径（必须与 Go 侧 signReceiptParams 逐字节一致）：
+//   参与签名的 key：action、taskid
+//   拼成 "action=receipt&taskid=xxx"，再 HMAC-SHA256(secret, str)，小写 hex。
+//
+// ⚠️ 与下发用的是**两套签名参数集**，不要混：
+//   下发：appid / clientids / content / payload / title
+//   回执：action / taskid
+// ---------------------------------------------------------------------------
+
+function verifyReceipt(event) {
+  const secret = process.env.UNIPUSH_SECRET || ''
+  if (!secret) return fail(-3, '云函数未配置 UNIPUSH_SECRET')
+  const action = String((event && event.action) || '').trim()
+  const taskid = String((event && event.taskid) || '').trim()
+  if (action !== 'receipt') return fail(-2, 'action 非法')
+  if (!taskid) return fail(-2, '缺少 taskid')
+
+  const expected = signParams({ action: action, taskid: taskid }, secret)
+  const received = String((event && event.sign) || '')
+  const expectedBuf = Buffer.from(expected, 'utf8')
+  const receivedBuf = Buffer.from(received, 'utf8')
+  if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
+    return fail(-1, '非法访问')
+  }
+  return { ok: true, taskid: taskid }
+}
+
+// receipt 查询回执。
+async function handleReceipt(taskid) {
+  const appid = String(process.env.UNIPUSH_APPID || '').trim()
+  if (!appid) return fail(-4, '云函数未配置 UNIPUSH_APPID')
+  let uniPush
+  try {
+    uniPush = uniCloud.getPushManager({ appId: appid })
+  } catch (err) {
+    return fail(-5, '获取推送管理器失败：' + ((err && err.message) || String(err)))
+  }
+  let detail
+  try {
+    detail = await uniPush.getReportDetailByTaskid(taskid)
+  } catch (err) {
+    const msg = (err && err.message) || String(err)
+    console.error('[unipush-send] receipt failed:', msg)
+    return fail(-7, '查询送达明细失败：' + msg)
+  }
+  // Getui 返回的层级不固定（有无 alias 层 / 有无 taskid 层都可能），
+  // 统一递归收集成 {cid: status} 再输出。
+  const statuses = collectDeliveryStatuses(detail, {})
+  const list = deliveryList(statuses)
+  return {
+    code: 0,
+    message: 'ok',
+    taskid: taskid,
+    delivery: list,
+    summary: summarizeDelivery(list),
+  }
+}
+
+
 exports.main = async (event, context) => {
+  const rawEvent = pickEvent(event)
+
+  // ── receipt 动作（生产链路：服务端回查逐台送达明细）────────────────
+  // 必须放在 debug 入口之前、也放在主下发流程之前：
+  // 它是独立的签名参数集（action+taskid），不共用下发的 appid/clientids/... 签名。
+  if (rawEvent && String(rawEvent.action || '').trim() === 'receipt') {
+    const rv = verifyReceipt(rawEvent)
+    if (!rv.ok) {
+      console.warn('[unipush-send] receipt reject:', rv.code, rv.message)
+      return fail(rv.code, rv.message)
+    }
+    return await handleReceipt(rv.taskid)
+  }
+
   // 调试入口：查询某次任务的逐台送达明细（Getui 侧回执）。
   // 用于定位「服务端返回 success 但设备没收到」——success 只代表入队，
   // 真正的投递结果（哪个 cid 走了哪个通道、有没有回执）要看这个接口。
   // 需要提供正确的 debug_secret 才生效。
-  const rawEvent = pickEvent(event)
   // 调试入口必须用独立的密钥，不能回退到生产用的 UNIPUSH_SECRET：
   // 回退等于把生产签名密钥变成「谁都能打开调试面板」的凭据。
   const debugSecret = String(process.env.UNIPUSH_DEBUG_SECRET || '').trim()
@@ -568,6 +881,10 @@ exports.main = async (event, context) => {
   const appid = String(process.env.UNIPUSH_APPID || (context && context.APPID) || '').trim()
   if (!appid) return fail(-4, '云函数未配置 UNIPUSH_APPID')
 
+  // 扩展库路径探针已下线（2026-11-13）：它的作用是区分「cid 在别的 appid 下」
+  // 与「cid 根本不存在」。实测证明今天的下发 appid 就是 2.0 的 appid
+  // （probe 显示 client_app_id 与 UNIPUSH_APPID 一致），该分支没有存在价值，
+  // 且它走 transmission 形态、不能建通知栏，留着只会误导后人。
   const warnings = []
 
   // 调用方传的 appid 与本函数配置不一致时以本函数为准，但必须报出来：
@@ -593,23 +910,48 @@ exports.main = async (event, context) => {
     return fail(-5, '获取推送管理器失败：' + msg)
   }
 
+  // 扩展库路径探针（legacy_probe）已下线，见下方说明。
   // 厂商通道策略（settings.strategy.default）。
   //
   // 1 = 设备在线时走个推长连接、离线时走厂商通道（默认）。
-  //     直连路径给的是 push_message.notification，个推通道与厂商通道都会按
-  //     「通知消息」处理并创建系统通知栏（实测：在线策略 3 秒级出通知栏，
-  //     离线策略 1 由小米通道创建通知栏并唤起 App 进程）。
   // 2 = 只走厂商通道。在线设备也要等厂商通道的分钟级延迟，没有必要。
   // 3 = 只走个推长连接。离线设备彻底收不到，不要用。
   // 4 = 厂商优先，厂商失败回落个推。等价于 1 的容错版本，需要厂商策略权限。
   const strategyDefault = parseStrategyDefault(warnings)
-  // force_notification 只对扩展库路径有意义（transmission 形态下让客户端自建通知栏）。
-  // 直连路径用的是 notification 形态，本身就会建通知栏，不需要这个开关。
-  const forceNotification = parseBoolEnv('UNIPUSH_FORCE_NOTIFICATION', true)
+  // force_notification：扩展库路径专有（transmission 形态下让客户端自建通知栏）。
+  //
+  // ⚠️ 本项目的取舍：**保持 false**，前台通知栏由 App 端 createPushMessage 建。
+  //   原因：服务端一旦强制建栏，客户端就监听不到消息内容（uni-push 2.0 官方语义），
+  //   消息中心列表与角标都不会自动刷新 —— 「有提示」与「列表刷新」二者只能取一个。
+  //   直连路径用的是 notification 形态，本来就不依赖这个开关。
+  const forceNotification = parseBoolEnv('UNIPUSH_FORCE_NOTIFICATION', false)
   // 小米通知类别 id（小米开放平台「消息分类」报备后拿到）。
-  // Getui 文档标注该字段「推送时必须要设置，否则请求小米推送接口会返回失败」，
-  // 但实测未传也能送达（小米按默认分类下发）。一旦申请到正式 id 就配上。
-  const xmChannelId = String(process.env.UNIPUSH_XM_CHANNEL_ID || '').trim()
+  //
+  // Getui 文档标注该字段「推送时必须要设置，否则请求小米推送接口会返回失败」。
+  //
+  // 取值优先级：**请求参数 > 环境变量**。
+  //   请求参数已在 verify() 里校验过签名（受生产密钥保护），所以按请求覆盖是安全的；
+  //   环境变量作为缺省值，保证老调用方（不传该参数）行为不变。
+  const xmChannelId = String(
+    (v && v.xmChannelId) || process.env.UNIPUSH_XM_CHANNEL_ID || ''
+  ).trim()
+
+  // 小米模板 id（/extra.template_id）与模板填充参数（/extra.template_param）。
+  //
+  // 小米 2026 新规：**订阅类消息 / 私信消息必须用模板下发**，
+  // 只带 channel_id 会被小米侧拒收（入队成功但设备收不到，且服务端无错误日志）。
+  //
+  // 取值优先级同 channel_id：**请求参数 > 环境变量**。
+  const xmTemplateId = String(
+    (v && v.xmTemplateId) || process.env.UNIPUSH_XM_TEMPLATE_ID || ''
+  ).trim()
+  const rawTemplateParam = String(
+    (v && v.xmTemplateParam) || process.env.UNIPUSH_XM_TEMPLATE_PARAM || ''
+  )
+  // 模板参数净化：小米对值有硬性约束（禁 emoji/禁 \p{So}/长度≤128/禁纯空格），
+  // 违反会被整条拒收且无任何日志 ⇒ 统一在下发前净化。
+  const xmTemplateParam = sanitizeTemplateParam(rawTemplateParam, warnings)
+
   // 任务模式（list/cid）：建立带离线时效的推送任务，设备离线时由厂商通道投递。
   const useTaskMode = parseBoolEnv('UNIPUSH_TASK_MODE', true)
   // payload 在 intent 里是否 URL 编码。裸 JSON 的 {} " : 与 intent:// URI 语法冲突，
@@ -628,6 +970,25 @@ exports.main = async (event, context) => {
   }
   if (xmChannelId) {
     messageExtras.options = { android: { XM: { '/extra.channel_id': xmChannelId } } }
+  }
+  if (xmTemplateId) {
+    if (!messageExtras.options) messageExtras.options = { android: { XM: {} } }
+    if (!messageExtras.options.android) messageExtras.options.android = {}
+    if (!messageExtras.options.android.XM) messageExtras.options.android.XM = {}
+    messageExtras.options.android.XM['/extra.template_id'] = xmTemplateId
+  }
+  if (xmTemplateParam) {
+    if (!messageExtras.options) messageExtras.options = { android: { XM: {} } }
+    if (!messageExtras.options.android) messageExtras.options.android = {}
+    if (!messageExtras.options.android.XM) messageExtras.options.android.XM = {}
+    messageExtras.options.android.XM['/extra.template_param'] = xmTemplateParam
+  }
+  // 模板参数与 template_id 必须成对：只有 param 没有 id（或反之）小米侧会拒收。
+  if (xmTemplateId && !xmTemplateParam) {
+    warnings.push('已设置小米 template_id 但 template_param 为空：小米要求成对下发，本次只带 id')
+  }
+  if (xmTemplateParam && !xmTemplateId) {
+    warnings.push('已设置小米 template_param 但 template_id 为空：小米要求成对下发，本次只带 param')
   }
   // mustReport: true 让扩展库走 /push/list/cid（任务模式）而不是 /push/single/cid（单播）。
   //
@@ -648,11 +1009,13 @@ exports.main = async (event, context) => {
     strategy_default: strategyDefault,
     force_notification: forceNotification,
     xm_channel_id: xmChannelId || null,
+    xm_template_id: xmTemplateId || null,
+    xm_template_param_present: !!xmTemplateParam,
     task_mode: useTaskMode,
     payload_encoded: payloadEncoded,
     click_type: clickType,
     note: strategyDefault === 1
-      ? '在线走个推长连接 / 离线走厂商通道，两条路都会创建系统通知栏'
+      ? '在线走个推长连接 / 离线走厂商通道；前台通知栏由 App 端 createPushMessage 建'
       : strategyDefault === 2
         ? '只走厂商通道（notification 形态，由厂商 SDK 创建通知栏）'
         : strategyDefault === 3
@@ -700,6 +1063,14 @@ exports.main = async (event, context) => {
     const batch = batches[i]
     if (pushConfig) {
       try {
+        // 直连路径的 XM options：channel_id + template_id + template_param。
+        //
+        // 小米 2026 新规：订阅类/私信消息必须**同时**带 channel_id 与模板 id，
+        // 少任何一个都会被小米侧拒收（入队成功但设备收不到，服务端无错误日志）。
+        const xmOptions = {}
+        if (xmChannelId) xmOptions['/extra.channel_id'] = xmChannelId
+        if (xmTemplateId) xmOptions['/extra.template_id'] = xmTemplateId
+        if (xmTemplateParam) xmOptions['/extra.template_param'] = xmTemplateParam
         const direct = await sendNotificationDirect(
           appid,
           pushConfig,
@@ -707,7 +1078,7 @@ exports.main = async (event, context) => {
           title,
           content,
           payload || {},
-          xmChannelId ? { android: { XM: { '/extra.channel_id': xmChannelId } } } : null,
+          Object.keys(xmOptions).length > 0 ? { android: { XM: xmOptions } } : null,
           { strategyDefault: strategyDefault, ttl: 7200000, xmChannelId: xmChannelId, payloadEncoded: payloadEncoded, clickType: clickType }
         )
         const body = direct.body || {}
@@ -716,9 +1087,21 @@ exports.main = async (event, context) => {
           sent += batch.length
           const result = { batch: i, size: batch.length, ok: true, errCode: 0, errMsg: 'success' }
           if (direct.taskid) result.taskId = direct.taskid
+          // 逐 cid 送达状态（入队瞬间的回执快照）。
+          // ⚠️ 可能为空：Getui 在这一步不一定回明细（任务尚未真正投递时）。
+          //   空不表示失败，服务端应理解为「暂无可用回执」，而不是「全部失败」。
+          if (direct.delivery && direct.delivery.length) {
+            result.delivery = direct.delivery
+            result.delivery_summary = summarizeDelivery(direct.delivery)
+          }
           if (v.debugRequestBody) result.request_body = direct.requestBody
           results.push(result)
-          console.log(`[unipush-send] batch ${i} (direct notification) ok, ${batch.length} 台, taskid=${direct.taskid || ''}`)
+          console.log(
+            `[unipush-send] batch ${i} (direct notification) ok, ${batch.length} 台, taskid=${direct.taskid || ''}` +
+            (result.delivery_summary
+              ? `, 回执 delivered=${result.delivery_summary.delivered} ignored=${result.delivery_summary.ignored} failed=${result.delivery_summary.failed}`
+              : ', 回执暂不可用')
+          )
         } else {
           failed += batch.length
           results.push({ batch: i, size: batch.length, ok: false, errCode: code, errMsg: body.msg || body.message || 'unknown' })
@@ -754,15 +1137,26 @@ exports.main = async (event, context) => {
         sent += batch.length
         // taskId 用于向 DCloud 查询逐台发送明细，兼容云函数调用直接返回与 { data: {...} } 包裹两种形态
         const taskId = (res && (res.taskId || res.$taskid)) || (res && res.data && (res.data.taskId || res.data.$taskid)) || ''
+        // 扩展库在 list/cid 模式下也会回逐 cid 结果，结构与直连一致（层级可能多一层 taskid）
+        const delivery = deliveryList(collectDeliveryStatuses(res && res.data, {}))
+        const result = { batch: i, size: batch.length, ok: true, errCode: 0, errMsg: 'success', taskId: taskId }
+        if (delivery.length) {
+          result.delivery = delivery
+          result.delivery_summary = summarizeDelivery(delivery)
+        }
         // 扩展库在 getRequestBody 模式下把真实请求体挂在返回值的 requestBody 上
         // （request() 内部是 s.data.requestBody，随后 d() 把 s.data 摊平返回）
         const rawBody = res && res.requestBody
         if (rawBody) {
-          results.push({ batch: i, size: batch.length, ok: true, errCode: 0, errMsg: 'success', taskId: taskId, request_body: rawBody })
-        } else {
-          results.push({ batch: i, size: batch.length, ok: true, errCode: 0, errMsg: 'success', taskId: taskId })
+          result.request_body = rawBody
         }
-        console.log(`[unipush-send] batch ${i} ok, ${batch.length} 台, taskId=${typeof taskId === 'string' ? taskId : JSON.stringify(taskId)}`)
+        results.push(result)
+        console.log(
+          `[unipush-send] batch ${i} ok, ${batch.length} 台, taskId=${typeof taskId === 'string' ? taskId : JSON.stringify(taskId)}` +
+          (result.delivery_summary
+            ? `, 回执 delivered=${result.delivery_summary.delivered} ignored=${result.delivery_summary.ignored} failed=${result.delivery_summary.failed}`
+            : ', 回执暂不可用')
+        )
       }
     } catch (err) {
       const msg = (err && err.message) || String(err)

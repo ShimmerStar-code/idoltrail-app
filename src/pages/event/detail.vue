@@ -183,6 +183,11 @@
           </view>
         </view>
 
+        <!-- 小米订阅提醒入口（2026 消息分类新规）。
+             与上面的「收藏活动」是两件事：那是业务订阅，这是系统通道授权。
+             组件内部有三重门槛判断，不满足时整块不渲染。 -->
+        <XiaomiSubscribeEntry />
+
         <!-- ── 场次信息 ──
              原本是 swiper 轮播，但 swiper 必须写死高度，场次时间一多内容就被
              .session-content 的 overflow-y:auto 关进卡片内部，得在卡片里再上下拉一次，
@@ -476,6 +481,7 @@
 <script setup lang="ts">
 import PageLayout from "@/components/PageLayout/index.vue";
 import SessionCalendar from "@/components/SessionCalendar/index.vue";
+import XiaomiSubscribeEntry from "@/components/XiaomiSubscribeEntry/index.vue";
 import { getArtistAvatarSrc } from "@/utils/avatar";
 import { useEventStore } from "@/stores/event";
 import { useSubscribeStore } from "@/stores/subscribe";

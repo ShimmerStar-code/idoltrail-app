@@ -10,11 +10,15 @@
       ],
       "@/uni_modules/uni-upgrade-center-app/utils/call-check-version": [
         "./src/types/uni-upgrade-center.d.ts"
+      ],
+      "@/uni_modules/uts-xiaomi-subscribe": [
+        "./src/types/xiaomi-subscribe.d.ts"
       ]
     },
     "lib": ["esnext", "dom"],
     "types": ["@dcloudio/types"],
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": false
   },
   "include": [
     "src/**/*.ts",

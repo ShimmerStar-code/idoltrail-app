@@ -43,6 +43,8 @@ export const ANALYTICS_EVENTS = {
 
   /** 订阅 / 取消订阅 */
   SUBSCRIBE_CLICK: 'subscribe_click',
+  /** 小米订阅授权结果（2026 消息分类新规的原生订阅弹窗） */
+  XIAOMI_SUBSCRIBE_RESULT: 'xiaomi_subscribe_result',
   /** 发起搜索 */
   SEARCH_SUBMIT: 'search_submit',
   /** 点击搜索结果 */

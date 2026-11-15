@@ -1,0 +1,20 @@
+import { XiaomiSubscribeResult, XiaomiSubscribeChannelResult, RequestSubscribeChannel, HasSubscribeChannelSupport } from '../interface.uts'
+
+/**
+ * 小米订阅授权 —— HarmonyOS 平台**不支持**。
+ *
+ * 小米订阅消息是 MIUI 厂商通道能力，鸿蒙走华为/小米各自的鸿蒙通道，无对应 API。
+ */
+export const requestSubscribeChannel : RequestSubscribeChannel = function (channelIds : string[], onDone : (result : XiaomiSubscribeResult) => void) {
+	const empty : XiaomiSubscribeChannelResult[] = []
+	onDone({
+		code: -20001,
+		channels: empty,
+		alreadySubscribed: false,
+		message: '非 Android 平台，不支持小米订阅'
+	} as XiaomiSubscribeResult)
+}
+
+export const hasSubscribeChannelSupport : HasSubscribeChannelSupport = function () : boolean {
+	return false
+}

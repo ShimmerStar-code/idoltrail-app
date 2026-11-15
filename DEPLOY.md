@@ -50,9 +50,14 @@ npm run build:app     # 产物：dist/build/app
 
 产物目录 `dist/build/app` 就是 HBuilderX「发行 → 原生 App-云打包」时可导入的资源包。
 
-> 依赖版本是锁死的：`vue` 与 `@vue/runtime-core` 锁 `3.4.21`，`pinia` 锁 `2.2.4`。
-> 改成 `^3.4.21` 会解析到 3.5.x，Vite dedupe 后
-> `@vue/runtime-core@3.5.x` 拿到 `@vue/shared@3.4.21`，编译直接失败
+> 依赖版本是锁死的：`vue` 与 `@vue/runtime-core` 锁 `3.5.14`，`pinia` 锁 `2.2.8`，
+> 并用 `package.json` 的 `overrides` 把所有 `@vue/*` 一起钉到 `3.5.14`。
+> 两条硬约束：
+> ① Vue **不能低于 3.5** —— `@dcloudio/uni-app` 用到 `isInSSRComponentSetup`，
+> 该 API 3.5 才公开导出，用 3.4.x 会报
+> `"isInSSRComponentSetup" is not exported by ".../vue.runtime.esm-bundler.js"`；
+> ② 不能只把 `vue` 升到 3.5 而不管 `@dcloudio/*` 钉死的 `@vue/shared@3.4.21`，
+> 否则 Vite dedupe 后 runtime-core 3.5 拿到旧 shared，编译直接失败
 > （`"normalizeCssVarValue" is not exported by "@vue/shared"`）。
 > 改版本后必须清 `node_modules/.vite` 并重启 HBuilderX 的运行进程。
 

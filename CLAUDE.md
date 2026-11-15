@@ -586,14 +586,33 @@ v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltr
 
 ## 依赖版本锁定
 
-本项目的 Vue 版本**必须精确锁定**，不能用 `^`：
+本项目的 Vue 版本**必须精确锁定**，且**必须是 3.5.x**：
 
-- `vue` 与 `@vue/runtime-core` 锁 `3.4.21`，`pinia` 锁 `2.2.4`。
-- 原因：`@dcloudio/*` 全家桶把 `@vue/shared` 声明为 **dependencies**（不是 peer）且钉在 `3.4.21`，
-  会被提升到顶层；而 `^3.4.21` 会解析到 3.5.x，Vite 的 dedupe 于是让
-  `@vue/runtime-core@3.5.x` 拿到 `@vue/shared@3.4.21`，
-  编译直接失败：`"normalizeCssVarValue" is not exported by "@vue/shared"`。
-- `pinia@2.2.6+` 的 peer 要求 `vue ^3.5.11`，2.2.4 是最后一个兼容 3.3+ 的版本。
+- `vue` 与 `@vue/runtime-core` 锁 `3.5.14`，`pinia` 锁 `2.2.8`。
+- **为什么必须 ≥ 3.5**：`@dcloudio/uni-app` 的 `dist/uni-app.es.js` 第一行就
+  `import { ..., isInSSRComponentSetup, ... } from 'vue'`。
+  该 API **Vue 3.5 才公开导出**（3.4.21 的 `@vue/runtime-core` 里它还是内部
+  `let isInSSRComponentSetup = false;`，不在 export 块里），
+  用 3.4.x 会直接构建失败：
+  `"isInSSRComponentSetup" is not exported by "node_modules/vue/dist/vue.runtime.esm-bundler.js"`。
+- **为什么不能只写 `vue: "3.5.14"`**：`@dcloudio/*` 全家桶把 `@vue/shared`、
+  `@vue/compiler-sfc` 等声明为 **dependencies**（不是 peer）且钉在 `3.4.21`，
+  会被提升到顶层；Vite 的 dedupe 于是让 `@vue/runtime-core@3.5.14` 拿到
+  `@vue/shared@3.4.21`，编译报
+  `"normalizeCssVarValue" is not exported by "@vue/shared"`。
+  **解法是 `package.json` 的 `overrides`**：把所有 `@vue/*` 与 `vue` 一起钉到 `3.5.14`，
+  让 runtime-core / shared / compiler-sfc 同版本。
+  改版本时 `overrides` 要同步改，否则又是一轮版本错配。
+- `pinia@2.2.6+` 的 peer 要求 `vue ^3.5.11`（2.2.4 是最后一个兼容 3.3+ 的版本），
+  跟着 vue 走 3.5 就必须 ≥ 2.2.6。
+- **TypeScript 必须 ≥ 5**：Vue 3.5 的类型定义需要 TS 5。
+  `typescript` 用 `^5.6.3`、`vue-tsc` 用 `^2.1.10`（vue-tsc 1.x 是 Vue 3.4 时代的工具）。
+  `@vue/tsconfig` 必须升到 `0.7.0` —— `0.1.3` 带 `importsNotUsedAsValues` /
+  `preserveValueImports`，在 TS 5.9 下直接报
+  `TS5102: Option 'importsNotUsedAsValues' has been removed`（这两个选项在继承里，
+  本地 tsconfig 覆盖不掉，只能升级包）。
+  `0.7.0` 默认开了 `verbatimModuleSyntax: true`，会让全项目「类型未用 `import type`」
+  报 TS1484，本地 `tsconfig.json` 里显式覆盖 `"verbatimModuleSyntax": false` 保持原行为。
 - 改版本后必须清 `node_modules/.vite` 并重启 HBuilderX 的运行进程，
   Vite 依赖图只在进程启动时解析，热更新不会生效。
 
@@ -603,6 +622,7 @@ v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltr
 `package.json`，对本工程有三重破坏：
 
 - 写入 `vue: ^3.4.21` / `@vue/runtime-core: ^3.4.21`（caret）→ 解析到 3.5.x，
+  但**不会**带上 `overrides`，于是 `@vue/shared` 被 `@dcloudio` 钉在 3.4.21，
   直接踩上面那条 `@vue/shared` 编译失败。
 - 引入 16 个 `uni-mp-*` 平台包 + `vue-i18n` + `@dcloudio/uni-automator` + `rollup`。
   本工程是 App-only（微信小程序在 `idoltrail-wechat` 独立代码库），这些包纯属体积与噪音。
@@ -613,7 +633,8 @@ v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltr
 （`uni-app` / `uni-app-plus` / `uni-components` / `uni-h5` / `uni-push` /
 `uni-cli-shared` / `uni-stacktracey` / `vite-plugin-uni`），
 `@dcloudio/types` 钉到与 `uni-app` peer 一致的精确版本，
-`vue` / `@vue/runtime-core` / `pinia` 保持精确锁不动，然后 `npm install` + 清 `.vite` + 跑自检。
+`vue` / `@vue/runtime-core` / `pinia` 保持精确锁不动（并同步 `overrides`），
+然后 `npm install` + 清 `.vite` + 跑自检。
 
 版本号与 HBuilderX 的对应关系（`@dcloudio/vite-plugin-uni` 的 `uni-app.compilerVersion` 字段）：
 

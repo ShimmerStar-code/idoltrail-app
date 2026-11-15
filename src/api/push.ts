@@ -32,4 +32,32 @@ export const pushApi = {
       data: { device_id: deviceId },
     })
   },
+
+  /**
+   * 上报本机的小米订阅授权状态。
+   *
+   * 后端契约：
+   *   POST /api/v1/user/devices/xiaomi-subscribe  { device_id, subscribed }
+   *
+   * 为什么必须上报：
+   *   小米的订阅类消息（本 App 为「资讯订阅」）只允许下发给**已订阅**的用户，
+   *   而订阅开关在系统里（MIUI channel 开关），服务端无从得知。
+   *   没有这一步 ⇒ 服务端会对未订阅设备下发订阅类消息，
+   *   小米侧直接拒收，表现为「日志全绿但设备收不到」，极难排查。
+   *
+   * ⚠️ 失败不阻塞主流程：订阅本身已经在系统里生效了，
+   *   只是服务端暂时不知道（下次 App 启动会再上报一次）。
+   */
+  reportXiaomiSubscribe(
+    subscribed: boolean,
+    deviceId = getDeviceId(),
+  ): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/user/devices/xiaomi-subscribe', {
+      method: 'POST',
+      data: {
+        device_id: deviceId,
+        subscribed,
+      },
+    })
+  },
 }

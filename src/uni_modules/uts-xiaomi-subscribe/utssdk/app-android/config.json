@@ -1,0 +1,6 @@
+{
+  "minSdkVersion": 21,
+  "dependencies": [
+    "com.getui.opt:xmp:3.3.7"
+  ]
+}
