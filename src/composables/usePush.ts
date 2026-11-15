@@ -12,12 +12,13 @@
 //      后台由系统通知栏承接，前台由 uni.onPushMessage 与 plus.push 的 receive
 //      两条回调回查 HTTP 接口（两者会同时触发，已加去重）。
 
-import { pushApi } from '@/api/push'
-import { PUSH_ENABLED } from '@/utils/env'
-import { getDeviceId, getPushPlatform } from '@/utils/device'
-import { useNotificationStore } from '@/stores/notification'
-import { track } from '@/utils/analytics'
-import { ANALYTICS_EVENTS } from '@/constants/analytics'
+import { pushApi } from "@/api/push";
+import { PUSH_ENABLED } from "@/utils/env";
+import { getDeviceId, getPushPlatform } from "@/utils/device";
+import { useNotificationStore } from "@/stores/notification";
+import { track } from "@/utils/analytics";
+import { ANALYTICS_EVENTS } from "@/constants/analytics";
+import { syncXiaomiSubscribeState } from "@/utils/xiaomiSubscribe";
 
 // 注：本文件与 stores/user.ts 曾相互 import，靠「顶层不执行」侥幸不出错，
 // 但 Vite 构建会因此告警 Circular chunk，且 chunk 求值顺序不可控。
@@ -27,16 +28,16 @@ import { ANALYTICS_EVENTS } from '@/constants/analytics'
 
 /** 推送总开关，读取收口在 utils/env.ts。'false' / 未定义 → 全部走 no-op */
 function pushEnabled(): boolean {
-  return PUSH_ENABLED
+  return PUSH_ENABLED;
 }
 
 /** uni-push 插件是否真的装上了（装了才有这些 API） */
 function pluginReady(): boolean {
   // #ifdef APP-PLUS
-  return typeof (uni as any).getPushClientId === 'function'
+  return typeof (uni as any).getPushClientId === "function";
   // #endif
   // #ifndef APP-PLUS
-  return false
+  return false;
   // #endif
 }
 
@@ -54,13 +55,15 @@ function pluginReady(): boolean {
  */
 function pushUnavailableReason(): string | null {
   if (!pushEnabled()) {
-    return '总开关 VITE_PUSH_ENABLED 已关闭'
+    return "总开关 VITE_PUSH_ENABLED 已关闭";
   }
   if (!pluginReady()) {
-    return '当前安装包未集成 uni-push 2.0（uni.getPushClientId 不存在）：' +
-      '需在 manifest 勾选 Push 模块，且用含该模块的自定义基座或云打包安装'
+    return (
+      "当前安装包未集成 uni-push 2.0（uni.getPushClientId 不存在）：" +
+      "需在 manifest 勾选 Push 模块，且用含该模块的自定义基座或云打包安装"
+    );
   }
-  return null
+  return null;
 }
 
 /**
@@ -69,7 +72,7 @@ function pushUnavailableReason(): string | null {
  * initPush / syncPushToken 会在 onLaunch、onShow、登录成功三个时机反复调用，
  * 不去重会刷屏；而不打日志又会退化成「完全静默失效」——两者之间只差这一层。
  */
-const pushDiagLogged = new Set<string>()
+const pushDiagLogged = new Set<string>();
 
 /**
  * 取 cid 的超时时间（毫秒）。
@@ -77,7 +80,7 @@ const pushDiagLogged = new Set<string>()
  * 10 秒足够覆盖「SDK 首次向个推注册 → 返回 cid」的正常耗时；
  * 超时后按「取不到 cid」处理并留日志，绝不无限等待。
  */
-const PUSH_CID_TIMEOUT_MS = 10000
+const PUSH_CID_TIMEOUT_MS = 10000;
 
 /**
  * 前台是否自建通知栏消息。
@@ -89,7 +92,7 @@ const PUSH_CID_TIMEOUT_MS = 10000
  * 这样「有提示」与「列表刷新」同时成立。
  * 若将来要改成服务端强制，改这里为 false 并让服务端开 force_notification。
  */
-const PUSH_FOREGROUND_NOTIFICATION = true
+const PUSH_FOREGROUND_NOTIFICATION = true;
 
 /**
  * Android 8+ 通知渠道 id。
@@ -100,7 +103,7 @@ const PUSH_FOREGROUND_NOTIFICATION = true
  *   ⇒ 将来申请到小米「消息分类」通知类别 id 后，**这里必须与云函数的
  *     `UNIPUSH_XM_CHANNEL_ID` 取同一个值**，否则小米侧登记与 App 侧渠道对不上。
  */
-const PUSH_CHANNEL_ID = 'idoltrail_push'
+const PUSH_CHANNEL_ID = "idoltrail_push";
 
 /**
  * 创建 Android 通知渠道。
@@ -113,15 +116,15 @@ function ensurePushChannel() {
   // #ifdef APP-PLUS
   // #ifdef ANDROID
   try {
-    const manager = (uni as any).getChannelManager()
-    if (!manager || typeof manager.setPushChannel !== 'function') return
+    const manager = (uni as any).getChannelManager();
+    if (!manager || typeof manager.setPushChannel !== "function") return;
     manager.setPushChannel({
       channelId: PUSH_CHANNEL_ID,
-      channelDesc: '活动通知',
+      channelDesc: "活动通知",
       importance: 4,
-    })
+    });
   } catch (e) {
-    console.warn('[push] 创建通知渠道失败', e)
+    console.warn("[push] 创建通知渠道失败", e);
   }
   // #endif
   // #endif
@@ -140,15 +143,15 @@ function ensurePushChannel() {
  * ⚠️ cid 是**设备级**凭据（不是账号级），所以换账号/登出都不该清缓存；
  *   需要清的是「绑定关系」，由 unbindPushToken 走后端解绑。
  */
-const KEY_PUSH_CID = 'fans:push:cid:v1'
+const KEY_PUSH_CID = "fans:push:cid:v1";
 
 /** 读取本地缓存的 cid；无缓存返回空串 */
 function readCachedCid(): string {
   try {
-    const v = uni.getStorageSync(KEY_PUSH_CID)
-    return typeof v === 'string' ? v : ''
+    const v = uni.getStorageSync(KEY_PUSH_CID);
+    return typeof v === "string" ? v : "";
   } catch {
-    return ''
+    return "";
   }
 }
 
@@ -161,87 +164,91 @@ function readCachedCid(): string {
  *
  * 空结果（失败 / 超时）会把这里置回 null，允许下次重试。
  */
-let pendingCid: Promise<string> | null = null
+let pendingCid: Promise<string> | null = null;
 
 /** 本次启动已上报给后台的 cid（避免同一 cid 反复请求） */
-let reportedCid = ''
+let reportedCid = "";
 
 /** 写入本地缓存的 cid */
 function writeCachedCid(cid: string): void {
-  if (!cid) return
+  if (!cid) return;
   try {
-    uni.setStorageSync(KEY_PUSH_CID, cid)
+    uni.setStorageSync(KEY_PUSH_CID, cid);
   } catch {
     // 存储失败不影响主流程
   }
 }
 
 function pushDiagOnce(key: string, message: string, ...args: unknown[]) {
-  if (pushDiagLogged.has(key)) return
-  pushDiagLogged.add(key)
-  console.warn(`[push] ${message}`, ...args)
+  if (pushDiagLogged.has(key)) return;
+  pushDiagLogged.add(key);
+  console.warn(`[push] ${message}`, ...args);
 }
 
 /** 自检用：把当前推送能力状态导出给调试面板/日志 */
-export function pushCapability(): { enabled: boolean; pluginReady: boolean; reason: string | null } {
+export function pushCapability(): {
+  enabled: boolean;
+  pluginReady: boolean;
+  reason: string | null;
+} {
   return {
     enabled: pushEnabled(),
     pluginReady: pluginReady(),
     reason: pushUnavailableReason(),
-  }
+  };
 }
 
 /** 冷启动时通知栏点进来时，cid 还没拿到前收到的点击事件，先缓存起来 */
-let pendingClick: PushPayload | null = null
+let pendingClick: PushPayload | null = null;
 
 interface RawPushMessage {
-  type?: string
-  title?: string
-  content?: string
-  payload?: string | Record<string, unknown>
-  data?: string | Record<string, unknown>
+  type?: string;
+  title?: string;
+  content?: string;
+  payload?: string | Record<string, unknown>;
+  data?: string | Record<string, unknown>;
 }
 
 interface PushPayload {
   /** 通知类型，与站内通知一致：venue_change / time_change / ... */
-  type?: string
+  type?: string;
   /** 关联实体类型：event / artist / place */
-  relatedType?: string
+  relatedType?: string;
   /** 关联实体 ID */
-  relatedId?: string | number
+  relatedId?: string | number;
   /** 点击后要跳的页面路径，留空则由 relatedType 推导 */
-  url?: string
+  url?: string;
 }
 
 /** 解析 uni-push 的 payload：后端约定 payload 为 JSON 字符串 */
 export function parsePushPayload(raw: RawPushMessage): PushPayload {
-  const source = raw?.payload ?? raw?.data
-  if (!source) return {}
-  if (typeof source === 'object') return source as PushPayload
+  const source = raw?.payload ?? raw?.data;
+  if (!source) return {};
+  if (typeof source === "object") return source as PushPayload;
   try {
-    const parsed = JSON.parse(source)
-    return typeof parsed === 'object' && parsed ? (parsed as PushPayload) : {}
+    const parsed = JSON.parse(source);
+    return typeof parsed === "object" && parsed ? (parsed as PushPayload) : {};
   } catch (e) {
-    console.warn('[push] payload 解析失败', e)
-    return {}
+    console.warn("[push] payload 解析失败", e);
+    return {};
   }
 }
 
 /** 依据 payload 计算跳转路径，与站内通知点击保持一致 */
 export function resolvePushUrl(payload: PushPayload): string {
-  if (payload.url) return payload.url
-  const id = payload.relatedId
-  if (id === undefined || id === null || id === '') return ''
+  if (payload.url) return payload.url;
+  const id = payload.relatedId;
+  if (id === undefined || id === null || id === "") return "";
   switch (payload.relatedType) {
-    case 'event':
-      return `/pages/event/detail?id=${id}`
-    case 'artist':
-      return `/pages/artist/detail?id=${id}`
-    case 'place':
-      return `/pages/place/detail?id=${id}`
+    case "event":
+      return `/pages/event/detail?id=${id}`;
+    case "artist":
+      return `/pages/artist/detail?id=${id}`;
+    case "place":
+      return `/pages/place/detail?id=${id}`;
     default:
       // 后端未带 relatedType 时按站内通知的既有约定，一律跳活动详情
-      return `/pages/event/detail?id=${id}`
+      return `/pages/event/detail?id=${id}`;
   }
 }
 
@@ -250,16 +257,16 @@ export function resolvePushUrl(payload: PushPayload): string {
  * 退化成 switchTab / reLaunch 也可能失败，这里统一延迟一拍并做兜底。
  */
 export function navigateByPush(payload: PushPayload) {
-  const url = resolvePushUrl(payload)
-  if (!url) return
+  const url = resolvePushUrl(payload);
+  if (!url) return;
   setTimeout(() => {
     uni.navigateTo({
       url,
       fail: () => {
-        uni.reLaunch({ url, fail: () => console.warn('[push] 跳转失败', url) })
+        uni.reLaunch({ url, fail: () => console.warn("[push] 跳转失败", url) });
       },
-    })
-  }, 600)
+    });
+  }, 600);
 }
 
 /**
@@ -282,18 +289,18 @@ export function navigateByPush(payload: PushPayload) {
  * 后台（厂商通道）到达时无需本函数：厂商 SDK 自己会建通知栏。
  */
 function handleForeground(raw: RawPushMessage) {
-  console.log('[push] 前台收到消息', raw?.type)
+  console.log("[push] 前台收到消息", raw?.type);
   if (PUSH_FOREGROUND_NOTIFICATION) {
     try {
-      createLocalNotification(raw)
+      createLocalNotification(raw);
     } catch (e) {
-      console.warn('[push] 前台创建本地通知失败', e)
+      console.warn("[push] 前台创建本地通知失败", e);
     }
   }
   try {
-    useNotificationStore().refreshAfterPush()
+    useNotificationStore().refreshAfterPush();
   } catch (e) {
-    console.warn('[push] 刷新通知失败', e)
+    console.warn("[push] 刷新通知失败", e);
   }
 }
 
@@ -307,41 +314,41 @@ function handleForeground(raw: RawPushMessage) {
  * channelId 只在 Android 传：iOS 不支持该参数（官方文档标注 iOS 不支持设置）。
  */
 function createLocalNotification(raw: RawPushMessage) {
-  const title = String(raw?.title || '').trim()
-  const content = String(raw?.content || '').trim()
-  if (!title && !content) return
-  const payload = raw?.payload
+  const title = String(raw?.title || "").trim();
+  const content = String(raw?.content || "").trim();
+  if (!title && !content) return;
+  const payload = raw?.payload;
   const payloadText =
-    typeof payload === 'string' ? payload : JSON.stringify(payload || {})
+    typeof payload === "string" ? payload : JSON.stringify(payload || {});
   const options: Record<string, unknown> = {
-    title: title || '活动提醒',
-    content: content || '你有新的活动消息',
+    title: title || "活动提醒",
+    content: content || "你有新的活动消息",
     payload: payloadText,
-    sound: 'system',
+    sound: "system",
     cover: false,
     delay: 0,
-  }
+  };
   // #ifdef ANDROID
-  options.channelId = PUSH_CHANNEL_ID
+  options.channelId = PUSH_CHANNEL_ID;
   // #endif
-  ;(uni as any).createPushMessage(options)
+  (uni as any).createPushMessage(options);
 }
 
 /** 点击系统通知：跳转 + 刷新未读数与列表 */
 function handleClick(raw: RawPushMessage) {
-  const payload = parsePushPayload(raw)
-  console.log('[push] 通知点击', payload)
+  const payload = parsePushPayload(raw);
+  console.log("[push] 通知点击", payload);
   // 埋点：推送点击（判断推送是否真的带来回访）
   track(ANALYTICS_EVENTS.NOTIFICATION_CLICK, {
-    channel: 'push',
-    type: String(payload.relatedType || ''),
-  })
+    channel: "push",
+    type: String(payload.relatedType || ""),
+  });
   try {
-    useNotificationStore().refreshAfterPush()
+    useNotificationStore().refreshAfterPush();
   } catch (e) {
-    console.warn('[push] 刷新通知失败', e)
+    console.warn("[push] 刷新通知失败", e);
   }
-  navigateByPush(payload)
+  navigateByPush(payload);
 }
 
 /**
@@ -355,19 +362,19 @@ function handleClick(raw: RawPushMessage) {
  *    后续按「无可跳转内容」处理，比猜错链接安全得多。
  */
 function normalizeOnPushMessage(res: any): RawPushMessage {
-  const data = res?.data
-  if (data && typeof data === 'object') {
+  const data = res?.data;
+  if (data && typeof data === "object") {
     return {
       type: res?.type,
       title: data.title,
       content: data.content,
       payload: data.payload,
-    }
+    };
   }
   return {
     type: res?.type,
-    payload: typeof data === 'string' ? data : undefined,
-  }
+    payload: typeof data === "string" ? data : undefined,
+  };
 }
 
 /**
@@ -377,53 +384,59 @@ function normalizeOnPushMessage(res: any): RawPushMessage {
  * 在部分基座上会同时触发，不去重会导致同一条消息连续回查两次 HTTP 接口。
  * 1s 窗口足够——两条回调的到达间隔在毫秒级。
  */
-let lastReceiveKey = ''
-let lastReceiveAt = 0
+let lastReceiveKey = "";
+let lastReceiveAt = 0;
 
 function handleForegroundOnce(raw: RawPushMessage) {
-  const key = raw?.title ? `${raw.type}|${raw.title}|${raw.content || ''}` : String(raw?.type)
-  const now = Date.now()
+  const key = raw?.title
+    ? `${raw.type}|${raw.title}|${raw.content || ""}`
+    : String(raw?.type);
+  const now = Date.now();
   if (key === lastReceiveKey && now - lastReceiveAt < 1000) {
-    console.log('[push] 重复前台消息，已忽略', key)
-    return
+    console.log("[push] 重复前台消息，已忽略", key);
+    return;
   }
-  lastReceiveKey = key
-  lastReceiveAt = now
-  handleForeground(raw)
+  lastReceiveKey = key;
+  lastReceiveAt = now;
+  handleForeground(raw);
 }
 
 /**
  * 点击去重：`onPushMessage` 的 click 与 plus.push 的 click 在厂商通道下会
  * 同时触发，不去重会导致同一条通知连续跳转两次。
  */
-let lastClickKey = ''
-let lastClickAt = 0
+let lastClickKey = "";
+let lastClickAt = 0;
 
 function handleClickOnce(raw: RawPushMessage) {
-  const payload = parsePushPayload(raw)
-  const key = `${payload.url || ''}|${payload.relatedType || ''}|${payload.relatedId || ''}`
-  const now = Date.now()
+  const payload = parsePushPayload(raw);
+  const key = `${payload.url || ""}|${payload.relatedType || ""}|${payload.relatedId || ""}`;
+  const now = Date.now();
   if (key === lastClickKey && now - lastClickAt < 2000) {
-    console.log('[push] 重复点击事件，已忽略', payload)
-    return
+    console.log("[push] 重复点击事件，已忽略", payload);
+    return;
   }
-  lastClickKey = key
-  lastClickAt = now
+  lastClickKey = key;
+  lastClickAt = now;
 
   // 冷启动时 cid / 页面栈都还没就绪，缓存一拍等 onShow 补跳。
   // ⚠️ click_action_type 只在 plus.push 的原始消息上，onPushMessage 归一化后没有这层
-  if (!payload.relatedId && !payload.url && (raw as any)?.data?.click_action_type) {
-    handleClick(raw)
-    return
+  if (
+    !payload.relatedId &&
+    !payload.url &&
+    (raw as any)?.data?.click_action_type
+  ) {
+    handleClick(raw);
+    return;
   }
   if (!payload.relatedId && !payload.url) {
-    pendingClick = payload
-    return
+    pendingClick = payload;
+    return;
   }
-  handleClick(raw)
+  handleClick(raw);
 }
 
-let inited = false
+let inited = false;
 
 /**
  * 初始化推送监听。App.vue onLaunch 调用一次。
@@ -432,13 +445,13 @@ let inited = false
 export function initPush() {
   // 不可用时**必须**留下原因：以前这里直接 return，App 照常运行但推送整条链路
   // （取 cid → 上报 → 收消息）全部失效，现场无法区分「基座不支持」和「后端故障」。
-  const reason = pushUnavailableReason()
+  const reason = pushUnavailableReason();
   if (reason) {
-    pushDiagOnce('init', `[push] 推送未初始化：${reason}`)
-    return
+    pushDiagOnce("init", `[push] 推送未初始化：${reason}`);
+    return;
   }
-  if (inited) return
-  inited = true
+  if (inited) return;
+  inited = true;
 
   // #ifdef APP-PLUS
   // 依赖前提：manifest.json 已配置 app-plus.distribute.sdkConfigs.push.unipush
@@ -452,21 +465,25 @@ export function initPush() {
   // uni-push 1.0 时代的 pushMessageReceived / pushMessageClicked 事件在 2.0 下
   // 不再触发，不要再注册它们。
   const uniPush = uni as unknown as {
-    onPushMessage?: (cb: (res: any) => void) => void
-  }
-  if (typeof uniPush.onPushMessage !== 'function') {
+    onPushMessage?: (cb: (res: any) => void) => void;
+  };
+  if (typeof uniPush.onPushMessage !== "function") {
     // 有 cid 但没有 2.0 的事件 API：说明是 uni-push 1.0 形态的包，
     // 前台消息只能靠 plus.push 兜底，行为与 2.0 不一致，必须留痕。
-    pushDiagOnce('noOnPushMessage', '[push] uni.onPushMessage 不存在：当前包不是 uni-push 2.0，仅靠 plus.push 兜底')
-  }  try {
+    pushDiagOnce(
+      "noOnPushMessage",
+      "[push] uni.onPushMessage 不存在：当前包不是 uni-push 2.0，仅靠 plus.push 兜底",
+    );
+  }
+  try {
     uniPush.onPushMessage?.((res: any) => {
-      const raw = normalizeOnPushMessage(res)
-      console.log('[push] onPushMessage', res?.type)
-      if (res?.type === 'click') handleClickOnce(raw)
-      else handleForegroundOnce(raw)
-    })
+      const raw = normalizeOnPushMessage(res);
+      console.log("[push] onPushMessage", res?.type);
+      if (res?.type === "click") handleClickOnce(raw);
+      else handleForegroundOnce(raw);
+    });
   } catch (e) {
-    console.warn('[push] onPushMessage 注册失败', e)
+    console.warn("[push] onPushMessage 注册失败", e);
   }
 
   // plus.push 兜底：与上面的 onPushMessage 互为补充，由 handleClickOnce /
@@ -474,14 +491,16 @@ export function initPush() {
   // 刻意保留是因为 onPushMessage 并非在所有基座 / ROM 上都稳定派发，
   // 一旦只有它而没有兜底，前台消息与被杀后拉起的点击都会静默丢失，且无从排查。
   try {
-    plus.push.addEventListener('receive', (msg: any) => handleForegroundOnce(msg))
-    plus.push.addEventListener('click', (msg: any) => handleClickOnce(msg))
+    plus.push.addEventListener("receive", (msg: any) =>
+      handleForegroundOnce(msg),
+    );
+    plus.push.addEventListener("click", (msg: any) => handleClickOnce(msg));
   } catch (e) {
-    console.warn('[push] plus.push 事件注册失败', e)
+    console.warn("[push] plus.push 事件注册失败", e);
   }
 
   // 通知渠道（Android 8+）：必须先建好渠道，厂商通道通知才不会落到默认渠道。
-  ensurePushChannel()
+  ensurePushChannel();
 
   // ── 注册前置：登录之前就把 uni-push 的 SDK 注册跑起来 ──────────────
   //
@@ -503,21 +522,21 @@ export function initPush() {
   // 合规：initPush 在隐私政策同意之后才调用（App.vue afterPrivacyConsent），
   // 取 cid 会读设备标识，不能挪到同意之前。
   void getPushClientId().then((cid) => {
-    if (!cid) return
-    console.log('[push] 预注册完成，cid 已缓存')
+    if (!cid) return;
+    console.log("[push] 预注册完成，cid 已缓存");
     // 已登录时立即绑定；未登录则等登录成功后由 notifyLoginSuccess 补报。
     // syncPushToken 内部会判登录态，未登录时是 no-op。
-    void syncPushToken()
-  })
+    void syncPushToken();
+  });
   // #endif
 }
 
 /** onShow 时把冷启动缓存的点击事件补跳掉 */
 export function flushPendingPushClick() {
-  if (!pendingClick) return
-  const payload = pendingClick
-  pendingClick = null
-  navigateByPush(payload)
+  if (!pendingClick) return;
+  const payload = pendingClick;
+  pendingClick = null;
+  navigateByPush(payload);
 }
 
 /**
@@ -536,69 +555,72 @@ export function flushPendingPushClick() {
  *   保证「本次启动的注册结果」只有一个来源。
  */
 export function getPushClientId(): Promise<string> {
-  if (pendingCid) return pendingCid
+  if (pendingCid) return pendingCid;
   pendingCid = requestPushClientId().then((cid) => {
     // 空结果（失败 / 超时）不缓存，允许下次重试；
     // 有结果则一直复用（同一次安装内 cid 稳定）。
-    if (!cid) pendingCid = null
-    return cid
-  })
-  return pendingCid
+    if (!cid) pendingCid = null;
+    return cid;
+  });
+  return pendingCid;
 }
 
 /** 真正发起一次 SDK 取 cid（带超时保护） */
 function requestPushClientId(): Promise<string> {
   return new Promise((resolve) => {
-    const reason = pushUnavailableReason()
+    const reason = pushUnavailableReason();
     if (reason) {
-      pushDiagOnce('cid', `[push] 取不到 cid：${reason}`)
-      resolve('')
-      return
+      pushDiagOnce("cid", `[push] 取不到 cid：${reason}`);
+      resolve("");
+      return;
     }
-    let settled = false
+    let settled = false;
     const finish = (cid: string) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(cid)
-    }
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(cid);
+    };
     const timer = setTimeout(() => {
-      if (settled) return
+      if (settled) return;
       pushDiagOnce(
-        'cidTimeout',
+        "cidTimeout",
         `[push] getPushClientId 超时（${PUSH_CID_TIMEOUT_MS}ms 无回调）：uni-push SDK 未完成注册` +
-          '（厂商通道注册未成功时 SDK 不回调）。此时拿不到 cid，App 无法上报推送通道',
-      )
-      finish('')
-    }, PUSH_CID_TIMEOUT_MS)
+          "（厂商通道注册未成功时 SDK 不回调）。此时拿不到 cid，App 无法上报推送通道",
+      );
+      finish("");
+    }, PUSH_CID_TIMEOUT_MS);
     try {
-      ;(uni as any).getPushClientId({
+      (uni as any).getPushClientId({
         success: (res: any) => {
-          console.log('[push] getPushClientId 成功', {
+          console.log("[push] getPushClientId 成功", {
             keys: Object.keys(res || {}),
             type: (res as any)?.type,
             // 仅开发构建输出完整 cid：cid 是设备凭据，会进 logcat，发布包不打印。
             ...(import.meta.env.DEV ? { cid: res?.cid } : {}),
-          })
+          });
           if (!res?.cid) {
-            pushDiagOnce('cidEmpty', '[push] getPushClientId 返回空 cid：SDK 可能未完成注册')
-            finish('')
-            return
+            pushDiagOnce(
+              "cidEmpty",
+              "[push] getPushClientId 返回空 cid：SDK 可能未完成注册",
+            );
+            finish("");
+            return;
           }
           // 落缓存：登录前取到的 cid 也要留着，等登录后直接绑定上报
-          writeCachedCid(res.cid)
-          finish(res.cid)
+          writeCachedCid(res.cid);
+          finish(res.cid);
         },
         fail: (e: any) => {
-          console.warn('[push] getPushClientId 失败', e)
-          finish('')
+          console.warn("[push] getPushClientId 失败", e);
+          finish("");
         },
-      })
+      });
     } catch (e) {
-      console.warn('[push] getPushClientId 异常', e)
-      finish('')
+      console.warn("[push] getPushClientId 异常", e);
+      finish("");
     }
-  })
+  });
 }
 
 /**
@@ -623,39 +645,39 @@ function requestPushClientId(): Promise<string> {
  * 幂等：后台按 (user_id, device_id) 覆盖同一行，重复上报不会产生脏数据。
  */
 export async function syncPushToken(): Promise<boolean> {
-  if (!pushEnabled()) return false
+  if (!pushEnabled()) return false;
   // 惰性引入：user store 在登录/刷新成功后反过来调本模块上报 cid，
   // 若这里再静态 import 就构成循环依赖（stores/user -> composables/usePush
   // -> stores/user），Vite 构建会告警且 chunk 求值顺序不可控。
-  const { useUserStore } = await import('@/stores/user')
-  const userStore = useUserStore()
+  const { useUserStore } = await import("@/stores/user");
+  const userStore = useUserStore();
   if (!userStore.isLoggedIn) {
     // 未登录是正常状态（游客浏览）。注册已在 initPush 时前置完成，
     // 这里只是「不绑定」—— 等用户登录成功后会自动补一次绑定。
-    pushDiagOnce('anon', '[push] 跳过 cid 绑定：当前未登录')
-    return false
+    pushDiagOnce("anon", "[push] 跳过 cid 绑定：当前未登录");
+    return false;
   }
 
   // 先用缓存快速上报：保证后台**马上**有一个通道可用。
-  const cached = readCachedCid()
-  let ok = false
+  const cached = readCachedCid();
+  let ok = false;
   if (cached) {
-    ok = await reportCid(cached)
+    ok = await reportCid(cached);
   }
 
   // 再取一次本次启动的真实 cid（single-flight，与 initPush 预注册共享同一个 Promise）。
   // 缓存为空时这一步就是唯一来源；缓存非空时这一步用于发现「cid 已变」。
-  const fresh = await getPushClientId()
+  const fresh = await getPushClientId();
   if (fresh && fresh !== cached) {
-    console.log('[push] cid 已变化，重新上报绑定')
-    ok = (await reportCid(fresh)) || ok
+    console.log("[push] cid 已变化，重新上报绑定");
+    ok = (await reportCid(fresh)) || ok;
   } else if (!cached && fresh) {
-    ok = (await reportCid(fresh)) || ok
+    ok = (await reportCid(fresh)) || ok;
   }
   if (!ok && !cached && !fresh) {
-    pushDiagOnce('noCid', '[push] cid 绑定跳过：未取到 cid')
+    pushDiagOnce("noCid", "[push] cid 绑定跳过：未取到 cid");
   }
-  return ok
+  return ok;
 }
 
 /**
@@ -665,30 +687,34 @@ export async function syncPushToken(): Promise<boolean> {
  * （onShow 在切后台/回前台时高频触发）。
  */
 async function reportCid(cid: string): Promise<boolean> {
-  if (!cid) return false
-  if (reportedCid === cid) return true
+  if (!cid) return false;
+  if (reportedCid === cid) return true;
   try {
-    await pushApi.reportPushToken(cid, getDeviceId(), getPushPlatform())
-    reportedCid = cid
-    console.log('[push] cid 绑定成功', { deviceId: getDeviceId(), platform: getPushPlatform() })
-    return true
+    await pushApi.reportPushToken(cid, getDeviceId(), getPushPlatform());
+    reportedCid = cid;
+    await syncXiaomiSubscribeState();
+    console.log("[push] cid 绑定成功", {
+      deviceId: getDeviceId(),
+      platform: getPushPlatform(),
+    });
+    return true;
   } catch (e) {
-    console.warn('[push] cid 绑定失败', e)
-    return false
+    console.warn("[push] cid 绑定失败", e);
+    return false;
   }
 }
 
 /** 登出 / 切换账号时解绑，避免把上一个账号的通知推给本机用户 */
 export async function unbindPushToken(): Promise<void> {
-  if (!pushEnabled()) return
+  if (!pushEnabled()) return;
   // 同 syncPushToken：惰性引入以避开与 user store 的循环依赖
-  const { useUserStore } = await import('@/stores/user')
-  const userStore = useUserStore()
-  if (!userStore.accessToken) return
+  const { useUserStore } = await import("@/stores/user");
+  const userStore = useUserStore();
+  if (!userStore.accessToken) return;
   try {
-    await pushApi.unbindPushToken(getDeviceId())
+    await pushApi.unbindPushToken(getDeviceId());
   } catch (e) {
-    console.warn('[push] 解绑失败', e)
+    console.warn("[push] 解绑失败", e);
   }
 }
 
@@ -701,14 +727,18 @@ export function checkNotifyPermissionHint(): void {
   // #ifdef APP-PLUS
   const sys = (() => {
     try {
-      return uni.getSystemInfoSync() as any
+      return uni.getSystemInfoSync() as any;
     } catch {
-      return {}
+      return {};
     }
-  })()
-  const isAndroid13 = /android/i.test(sys.platform || '') && Number(sys.osVersionMajor || 0) >= 13
+  })();
+  const isAndroid13 =
+    /android/i.test(sys.platform || "") &&
+    Number(sys.osVersionMajor || 0) >= 13;
   if (isAndroid13 && pushEnabled()) {
-    console.log('[push] Android 13+ 需确保已授予通知权限（首次调用 getPushClientId 时系统会弹窗）')
+    console.log(
+      "[push] Android 13+ 需确保已授予通知权限（首次调用 getPushClientId 时系统会弹窗）",
+    );
   }
   // #endif
 }

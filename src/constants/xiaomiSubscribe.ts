@@ -21,20 +21,24 @@
 //   验证入口见 docs/xiaomi-subscribe.md。
 
 /** 小米「资讯订阅-订阅提醒」channel id。 */
-export const SUBSCRIBE_CHANNEL_ID = '164658'
+export const SUBSCRIBE_CHANNEL_ID = "164658";
 
-/** 小米「订阅资讯更新」模板：您订阅的{$keywords1$}更新了: {$keywords2$}。 */
-export const TEMPLATE_ID = 'M12865'
+/** 单条更新：您订阅的{$keywords1$}更新了: {$keywords2$}。 */
+export const TEMPLATE_ID = "M12865";
+/** 热点资讯：您订阅的{$keywords1$}有热点: {$keywords2$}。 */
+export const HOT_TEMPLATE_ID = "M12866";
+/** 合并更新：您订阅的{$keywords1$}有{$keywords2$}条更新。 */
+export const SUMMARY_TEMPLATE_ID = "M12867";
 
-/** M12865 模板变量名。 */
-export const TEMPLATE_PARAM_KEYS: string[] = ['keywords1', 'keywords2']
+/** 三个模板共用同一组变量名。 */
+export const TEMPLATE_PARAM_KEYS: string[] = ["keywords1", "keywords2"];
 
 /**
  * 订阅弹窗的最大展示数量。
  *
  * 小米 SDK 对传入的 List 做长度校验，单次调用最多展示 3 个 channel，超出部分丢弃。
  */
-export const MAX_CHANNELS_PER_REQUEST = 3
+export const MAX_CHANNELS_PER_REQUEST = 3;
 
 /**
  * 小米订阅弹窗频控（系统侧强制，App 侧也要预判以免用户反复点）。
@@ -42,5 +46,5 @@ export const MAX_CHANNELS_PER_REQUEST = 3
  *   - 30 秒内最多调用 1 次
  *   - 单 channel 一个月内最多调用 2 次
  */
-export const FREQ_LIMIT_WINDOW_MS = 30 * 1000
-export const FREQ_LIMIT_PER_MONTH = 2
+export const FREQ_LIMIT_WINDOW_MS = 30 * 1000;
+export const FREQ_LIMIT_PER_MONTH = 2;

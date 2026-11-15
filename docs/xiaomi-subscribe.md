@@ -7,28 +7,31 @@
 
 小米原「个人订阅」通道 **2026-12-31 关停**。本 App 使用「资讯订阅」类目，
 必须**用户主动订阅**后才可下发，且下发必须带 `channel_id` + 模板参数。
-当前接入 channel `164658`，仅使用模板 `M12865`（订阅资讯更新）。
+当前接入 channel `164658`，并按内容使用 M12865/M12866/M12867 三个模板。
 
 ## 涉及的三层
 
-| 层 | 位置 | 职责 |
-|----|------|------|
-| App 原生 | `src/uni_modules/uts-xiaomi-subscribe/` | 调小米原生 `requestSubscribeChannel` 弹授权窗 |
-| App 业务 | `src/utils/xiaomiSubscribe.ts` ＋ `src/components/XiaomiSubscribeEntry/` | 能力探测、频控、状态持久化、UI |
-| 服务端 | `../idoltrail-server-main` | 带上 channel/template ＋「未订阅不推」过滤 |
-| 云函数 | `uniCloud-alipay/cloudfunctions/unipush-send/index.js` | 签名参数透传 ＋ 模板参数净化 |
+| 层       | 位置                                                                     | 职责                                          |
+| -------- | ------------------------------------------------------------------------ | --------------------------------------------- |
+| App 原生 | `src/uni_modules/uts-xiaomi-subscribe/`                                  | 调小米原生 `requestSubscribeChannel` 弹授权窗 |
+| App 业务 | `src/utils/xiaomiSubscribe.ts` ＋ `src/components/XiaomiSubscribeEntry/` | 能力探测、频控、状态持久化与补报、UI          |
+| 服务端   | `../idoltrail-server-main`                                               | 选择模板、生成参数 ＋「未订阅不推」过滤       |
+| 云函数   | `uniCloud-alipay/cloudfunctions/unipush-send/index.js`                   | 签名参数透传 ＋ 模板参数净化                  |
 
 ## 一、当前接入值
 
-| 值 | 配置位置 | 当前值 |
-|----|----------|--------|
-| 订阅 channel id | `src/constants/xiaomiSubscribe.ts` → `SUBSCRIBE_CHANNEL_ID` | `164658`（资讯订阅-订阅提醒） |
-| 模板 id | `src/constants/xiaomiSubscribe.ts` → `TEMPLATE_ID` | `M12865`（订阅资讯更新） |
-| 模板变量名 | `src/constants/xiaomiSubscribe.ts` → `TEMPLATE_PARAM_KEYS` | `keywords1`：订阅对象；`keywords2`：变更内容 |
-| 服务端 channel id | 后端 `.env.prod` → `UNIPUSH_XM_CHANNEL_ID` | `164658`，必须与云函数同名变量一致 |
-| 服务端模板 id | 后端 `.env.prod` → `UNIPUSH_XM_TEMPLATE_ID` | `M12865`，必须与云函数同名变量一致 |
+| 值                | 配置位置                                                    | 当前值                                       |
+| ----------------- | ----------------------------------------------------------- | -------------------------------------------- |
+| 订阅 channel id   | `src/constants/xiaomiSubscribe.ts` → `SUBSCRIBE_CHANNEL_ID` | `164658`（资讯订阅-订阅提醒）                |
+| 单条更新模板      | `TEMPLATE_ID`                                               | `M12865`：您订阅的对象更新了                 |
+| 热点资讯模板      | `HOT_TEMPLATE_ID`                                           | `M12866`：您订阅的对象有热点                 |
+| 合并更新模板      | `SUMMARY_TEMPLATE_ID`                                       | `M12867`：您订阅的对象有 N 条更新            |
+| 模板变量名        | `TEMPLATE_PARAM_KEYS`                                       | 三个模板共用 `keywords1/keywords2`           |
+| 服务端 channel id | 后端 `.env.prod` → `UNIPUSH_XM_CHANNEL_ID`                  | `164658`，必须与云函数同名变量一致           |
+| 服务端默认模板 id | 后端 `.env.prod` → `UNIPUSH_XM_TEMPLATE_ID`                 | `M12865`，具体消息由后端覆盖为热点或合并模板 |
 
-M12865 正文为 `您订阅的{$keywords1$}更新了: {$keywords2$}`。后端从通知标题提取订阅对象，从正文取变更内容，并随每条消息动态生成 `keywords1/keywords2`，**模板参数不需要配置环境变量**。
+所有 7 类通知（新活动、信息/场地/时间/阵容/取消/场次变更）都会生成模板参数。
+单条更新使用 M12865；明确标记的热点内容使用 M12866；合并场次更新且更新条数大于 1 时使用 M12867，其中 `keywords2` 为实际条数。其余消息的 `keywords2` 为正文。**模板参数由后端动态生成，不需要配置环境变量。**
 
 > ⚠️ **服务端与云函数的 channel id、模板 id 必须同源**：
 > 两端对「这条消息算不算订阅类」的理解必须一致，否则会出现
@@ -37,11 +40,11 @@ M12865 正文为 `您订阅的{$keywords1$}更新了: {$keywords2$}`。后端从
 
 ### 填错的后果（都不是崩溃，是「推了没反应」）
 
-| 填错项 | 表现 |
-|--------|------|
-| channel id | 小米回 `-10002`（所有 channelId 无效） |
-| template id | 小米侧模板校验失败，消息被静默丢弃 |
-| 模板变量个数/顺序 | 同上，静默丢弃 |
+| 填错项            | 表现                                   |
+| ----------------- | -------------------------------------- |
+| channel id        | 小米回 `-10002`（所有 channelId 无效） |
+| template id       | 小米侧模板校验失败，消息被静默丢弃     |
+| 模板变量个数/顺序 | 同上，静默丢弃                         |
 
 ## 二、为什么客户端要用「反射」而不是直接 import 小米类
 
@@ -73,7 +76,7 @@ com.xiaomi.mipush.sdk.SubscribeRemindManager$Callback#onResult(int, Bundle)
 值是 **JSON 字符串**：
 
 ```json
-[{"channelId":"ch-1","code":100}]
+[{ "channelId": "ch-1", "code": 100 }]
 ```
 
 ## 三、编译期守卫
@@ -97,14 +100,14 @@ npm run check:xiaomi-subscribe   # 用 HBuilderX 自带 kotlinc 真编译一遍
 
 前置：①小米后台已申请 channel/template 并填入配置；②**云打包**或含 xmp 3.3.7 的自定义基座。
 
-| # | 步骤 | 期望 |
-|---|------|------|
-| 1 | 扫 APK 确认 xmp 版本 | dex 里有 `requestSubscribeChannel`（说明 3.3.7 顶版成功） |
-| 2 | 进活动详情页 | 出现「系统推送提醒」入口（三重门槛全过才显示） |
-| 3 | 点「开启」 | **弹出小米系统原生授权窗**（不是 App 自绘） |
-| 4 | 同意 | 通知栏出现「已开启活动提醒」；`user_devices.xm_subscribed=1` |
-| 5 | 杀进程，触发活动变更 | 通知栏收到推送（订阅类消息未订阅时收不到） |
-| 6 | 服务端日志 | 未订阅设备出现 `unipush skip: xiaomi device not subscribed` |
+| #   | 步骤                 | 期望                                                         |
+| --- | -------------------- | ------------------------------------------------------------ |
+| 1   | 扫 APK 确认 xmp 版本 | dex 里有 `requestSubscribeChannel`（说明 3.3.7 顶版成功）    |
+| 2   | 进活动详情页         | 出现「系统推送提醒」入口（三重门槛全过才显示）               |
+| 3   | 点「开启」           | **弹出小米系统原生授权窗**（不是 App 自绘）                  |
+| 4   | 同意                 | 通知栏出现「已开启活动提醒」；`user_devices.xm_subscribed=1` |
+| 5   | 杀进程，触发活动变更 | 通知栏收到推送（订阅类消息未订阅时收不到）                   |
+| 6   | 服务端日志           | 未订阅设备出现 `unipush skip: xiaomi device not subscribed`  |
 
 ### logcat 抓包
 
@@ -119,18 +122,18 @@ adb logcat | grep -iE "uts-xiaomi-subscribe|XiaomiSubscribe|Assist_XM|MiPush"
 
 ## 五、已知限制
 
-| 限制 | 说明 |
-|------|------|
-| **取消订阅没有 API** | 小米不提供取消接口，取消要去「系统设置 → 通知管理」关。App 只能清本地状态并引导用户 |
-| **iOS / 鸿蒙 / H5 无此功能** | 入口整体不渲染（小米订阅是 MIUI 厂商通道能力） |
-| **标准基座看不到入口** | 基座内置 xmp 3.3.3，`hasNativeSubscribeApi()` 返回 false |
-| **当前只接入一个模板** | 所有订阅类变更通知共用 `M12865`；`keywords1` 为订阅对象，`keywords2` 为变更内容。其他模板未接入 |
-| **设备厂商判定不精确** | `isXiaomiDevice` 目前按 `platform == android` 判定；订阅状态对非小米设备恒为 false，会被一起拦掉。等 App 上报时带上厂商信息后可精确化（见 `docs/push-contract.md` 的 R8） |
+| 限制                         | 说明                                                                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **取消订阅没有 API**         | 小米不提供取消接口，取消要去「系统设置 → 通知管理」关。App 只能清本地状态并引导用户                                                                                       |
+| **iOS / 鸿蒙 / H5 无此功能** | 入口整体不渲染（小米订阅是 MIUI 厂商通道能力）                                                                                                                            |
+| **标准基座看不到入口**       | 基座内置 xmp 3.3.3，`hasNativeSubscribeApi()` 返回 false                                                                                                                  |
+| **热点模板需要显式标记**     | 普通新活动不会自动使用 M12866；只有业务确认属于热点资讯时才使用该模板                                                                                                     |
+| **设备厂商判定不精确**       | `isXiaomiDevice` 目前按 `platform == android` 判定；订阅状态对非小米设备恒为 false，会被一起拦掉。等 App 上报时带上厂商信息后可精确化（见 `docs/push-contract.md` 的 R8） |
 
 ## 六、发布顺序
 
-1. **先部署后端**（migration 0080 由 `pkg/migrator` 启动时自动执行）
-   —— `xm_subscribed` 列必须先在；
+1. **先部署后端**（migration 0080/0081 由 `pkg/migrator` 启动时自动执行）
+   —— 分别包含小米订阅状态与推送任务字段；
 2. **再部署云函数**（模板参数净化已在线上，需与后端签名参数保持 8-key 一致）；
 3. **最后发 App 包**（新包才有原生订阅入口；老包不受影响）。
 

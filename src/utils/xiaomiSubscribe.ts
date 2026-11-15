@@ -19,9 +19,10 @@ import {
   MAX_CHANNELS_PER_REQUEST,
   FREQ_LIMIT_WINDOW_MS,
   FREQ_LIMIT_PER_MONTH,
-} from '@/constants/xiaomiSubscribe'
-import { track } from '@/utils/analytics'
-import { ANALYTICS_EVENTS } from '@/constants/analytics'
+} from "@/constants/xiaomiSubscribe";
+import { track } from "@/utils/analytics";
+import { ANALYTICS_EVENTS } from "@/constants/analytics";
+import { pushApi } from "@/api/push";
 
 // UTS 插件只在 App 平台存在，H5 / 小程序端 import 不到 → 用条件编译隔离。
 // 类型声明见 src/types/xiaomi-subscribe.d.ts。
@@ -33,46 +34,46 @@ import { ANALYTICS_EVENTS } from '@/constants/analytics'
 import {
   requestSubscribeChannel as nativeRequestSubscribeChannel,
   hasSubscribeChannelSupport as nativeHasSubscribeChannelSupport,
-} from '@/uni_modules/uts-xiaomi-subscribe'
+} from "@/uni_modules/uts-xiaomi-subscribe";
 // #endif
 
 // ─── 本地存储 ───
 //
 // key 独立于 token 体系（fans:auth:*），退登不清除 —— 订阅状态是**设备级**的
 // （小米侧的开关存在系统里，与账号无关）。
-const KEY_SUBSCRIBED = 'fans:xiaomi:sub:subscribed'
+const KEY_SUBSCRIBED = "fans:xiaomi:sub:subscribed";
 /** 上次发起订阅弹窗的时间戳（ms），用于 30 秒频控 */
-const KEY_LAST_REQUEST_AT = 'fans:xiaomi:sub:last_request_at'
+const KEY_LAST_REQUEST_AT = "fans:xiaomi:sub:last_request_at";
 /** 本月已发起的订阅弹窗次数（单 channel 每月最多 2 次） */
-const KEY_MONTH_COUNT = 'fans:xiaomi:sub:month_count'
+const KEY_MONTH_COUNT = "fans:xiaomi:sub:month_count";
 /** 月份标识，形如 202611，用于跨月重置计数 */
-const KEY_MONTH_MARK = 'fans:xiaomi:sub:month_mark'
+const KEY_MONTH_MARK = "fans:xiaomi:sub:month_mark";
 
 /** 订阅结果（业务语义，屏蔽插件的原始码） */
 export type SubscribeOutcome = {
   /** 是否成功（订阅已开启） */
-  ok: boolean
+  ok: boolean;
   /** 本地是否已是「开关为开」的状态 */
-  alreadySubscribed: boolean
+  alreadySubscribed: boolean;
   /** 用户可读的提示 */
-  message: string
+  message: string;
   /** 原始码：小米弹窗码 或 插件自定义码，排查用 */
-  code: number
-}
+  code: number;
+};
 
 /** 插件返回的原始结果形状 */
 type NativeResult = {
-  code: number
-  channels: Array<{ channelId: string; code: number }>
-  alreadySubscribed: boolean
-  message: string
-}
+  code: number;
+  channels: Array<{ channelId: string; code: number }>;
+  alreadySubscribed: boolean;
+  message: string;
+};
 
 // ─── 能力探测 ───
 
 /** 是否配置了小米订阅 channel id（没配置就整体不启用） */
 export function isXiaomiSubscribeConfigured(): boolean {
-  return SUBSCRIBE_CHANNEL_ID.trim().length > 0
+  return SUBSCRIBE_CHANNEL_ID.trim().length > 0;
 }
 
 /**
@@ -88,12 +89,12 @@ export function isXiaomiSubscribeConfigured(): boolean {
 export function isXiaomiSubscribeSupported(): boolean {
   // #ifdef APP-PLUS
   try {
-    return plus.os.name === 'Android'
+    return plus.os.name === "Android";
   } catch (e) {
-    return false
+    return false;
   }
   // #endif
-  return false
+  return false;
 }
 
 /**
@@ -105,60 +106,60 @@ export function isXiaomiSubscribeSupported(): boolean {
 export function hasNativeSubscribeApi(): boolean {
   // #ifdef APP-PLUS
   try {
-    return nativeHasSubscribeChannelSupport() === true
+    return nativeHasSubscribeChannelSupport() === true;
   } catch (e) {
-    return false
+    return false;
   }
   // #endif
-  return false
+  return false;
 }
 
 // ─── 状态持久化 ───
 
 export function isSubscribed(): boolean {
-  return uni.getStorageSync(KEY_SUBSCRIBED) === '1'
+  return uni.getStorageSync(KEY_SUBSCRIBED) === "1";
 }
 
 function setSubscribed(v: boolean) {
   if (v) {
-    uni.setStorageSync(KEY_SUBSCRIBED, '1')
+    uni.setStorageSync(KEY_SUBSCRIBED, "1");
   } else {
-    uni.removeStorageSync(KEY_SUBSCRIBED)
+    uni.removeStorageSync(KEY_SUBSCRIBED);
   }
 }
 
 function currentMonthMark(): string {
-  const d = new Date()
-  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`
+  const d = new Date();
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function lastRequestAt(): number {
-  return Number(uni.getStorageSync(KEY_LAST_REQUEST_AT)) || 0
+  return Number(uni.getStorageSync(KEY_LAST_REQUEST_AT)) || 0;
 }
 
 /** 本月已发起的弹窗次数（跨月自动归零） */
 function monthCount(): number {
   if (uni.getStorageSync(KEY_MONTH_MARK) !== currentMonthMark()) {
-    return 0
+    return 0;
   }
-  return Number(uni.getStorageSync(KEY_MONTH_COUNT)) || 0
+  return Number(uni.getStorageSync(KEY_MONTH_COUNT)) || 0;
 }
 
 function recordRequest() {
-  uni.setStorageSync(KEY_LAST_REQUEST_AT, String(Date.now()))
-  uni.setStorageSync(KEY_MONTH_MARK, currentMonthMark())
-  uni.setStorageSync(KEY_MONTH_COUNT, String(monthCount() + 1))
+  uni.setStorageSync(KEY_LAST_REQUEST_AT, String(Date.now()));
+  uni.setStorageSync(KEY_MONTH_MARK, currentMonthMark());
+  uni.setStorageSync(KEY_MONTH_COUNT, String(monthCount() + 1));
 }
 
 // ─── 频控 ───
 
 export type FreqGuard = {
-  allowed: boolean
+  allowed: boolean;
   /** 被拦截时给出的原因（用户可读） */
-  reason: string
+  reason: string;
   /** 距离可以再发起还需等待的毫秒数 */
-  waitMs: number
-}
+  waitMs: number;
+};
 
 /**
  * 本地频控预判。
@@ -171,24 +172,24 @@ export type FreqGuard = {
  *   如果在点击时就计数，用户点了但被本地其他逻辑拦下，也会白扣一次配额。
  */
 export function checkSubscribeFrequency(): FreqGuard {
-  const since = Date.now() - lastRequestAt()
+  const since = Date.now() - lastRequestAt();
   if (since < FREQ_LIMIT_WINDOW_MS) {
-    const waitMs = FREQ_LIMIT_WINDOW_MS - since
+    const waitMs = FREQ_LIMIT_WINDOW_MS - since;
     return {
       allowed: false,
       reason: `操作太频繁，请 ${Math.ceil(waitMs / 1000)} 秒后再试`,
       waitMs,
-    }
+    };
   }
-  const used = monthCount()
+  const used = monthCount();
   if (used >= FREQ_LIMIT_PER_MONTH) {
     return {
       allowed: false,
-      reason: '本月订阅授权次数已用完（小米限制每月 2 次），请下月再试',
+      reason: "本月订阅授权次数已用完（小米限制每月 2 次），请下月再试",
       waitMs: 0,
-    }
+    };
   }
-  return { allowed: true, reason: '', waitMs: 0 }
+  return { allowed: true, reason: "", waitMs: 0 };
 }
 
 // ─── 主流程 ───
@@ -198,114 +199,119 @@ export function checkSubscribeFrequency(): FreqGuard {
  *
  * @param onDone 完成回调（无论成功失败都会调用）
  */
-export function requestXiaomiSubscribe(onDone: (outcome: SubscribeOutcome) => void): void {
+export function requestXiaomiSubscribe(
+  onDone: (outcome: SubscribeOutcome) => void,
+): void {
   const fail = (message: string, code: number): void => {
-    onDone({ ok: false, alreadySubscribed: isSubscribed(), message, code })
-  }
+    onDone({ ok: false, alreadySubscribed: isSubscribed(), message, code });
+  };
 
   if (!isXiaomiSubscribeConfigured()) {
-    fail('小米订阅通道尚未配置', -20005)
-    return
+    fail("小米订阅通道尚未配置", -20005);
+    return;
   }
   if (!isXiaomiSubscribeSupported()) {
-    fail('当前平台不支持小米订阅', -20001)
-    return
+    fail("当前平台不支持小米订阅", -20001);
+    return;
   }
   if (!hasNativeSubscribeApi()) {
-    fail('当前安装包的小米 SDK 版本过低，不支持订阅（需重新打包）', -20003)
-    return
+    fail("当前安装包的小米 SDK 版本过低，不支持订阅（需重新打包）", -20003);
+    return;
   }
 
-  const guard = checkSubscribeFrequency()
+  const guard = checkSubscribeFrequency();
   if (!guard.allowed) {
-    fail(guard.reason, -500)
-    return
+    fail(guard.reason, -500);
+    return;
   }
 
-  const ids = [SUBSCRIBE_CHANNEL_ID.trim()].slice(0, MAX_CHANNELS_PER_REQUEST)
+  const ids = [SUBSCRIBE_CHANNEL_ID.trim()].slice(0, MAX_CHANNELS_PER_REQUEST);
 
   // 计数必须在真正发起前 +1
-  recordRequest()
+  recordRequest();
 
   // #ifdef APP-PLUS
   try {
     nativeRequestSubscribeChannel(ids, (res: NativeResult) => {
-      const outcome = toOutcome(res)
+      const outcome = toOutcome(res);
       if (outcome.ok) {
-        setSubscribed(true)
+        setSubscribed(true);
       }
       track(ANALYTICS_EVENTS.XIAOMI_SUBSCRIBE_RESULT, {
         code: res.code,
         ok: outcome.ok,
-      })
-      onDone(outcome)
-    })
+      });
+      onDone(outcome);
+    });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
-    fail('发起订阅失败：' + msg, -20004)
+    const msg = e instanceof Error ? e.message : String(e);
+    fail("发起订阅失败：" + msg, -20004);
   }
   // #endif
 }
 
 /** 把插件的原始结果翻译成业务语义 */
 function toOutcome(res: NativeResult): SubscribeOutcome {
-  const code = res.code
+  const code = res.code;
 
   // code=0：弹窗正常弹出，看逐 channel 结果
   if (code === 0) {
-    const ok = res.channels.some((c) => c.code === 100 || c.code === -300)
-    const refused = res.channels.some((c) => c.code === -200)
+    const ok = res.channels.some((c) => c.code === 100 || c.code === -300);
+    const refused = res.channels.some((c) => c.code === -200);
     if (ok) {
       return {
         ok: true,
         alreadySubscribed: res.alreadySubscribed,
-        message: res.alreadySubscribed ? '已开启活动提醒' : '订阅成功，将为你推送活动提醒',
+        message: res.alreadySubscribed
+          ? "已开启活动提醒"
+          : "订阅成功，将为你推送活动提醒",
         code,
-      }
+      };
     }
     if (refused) {
       return {
         ok: false,
         alreadySubscribed: false,
-        message: '你拒绝了订阅授权',
+        message: "你拒绝了订阅授权",
         code,
-      }
+      };
     }
     return {
       ok: false,
       alreadySubscribed: false,
-      message: '订阅未生效（小米返回未知状态）',
+      message: "订阅未生效（小米返回未知状态）",
       code,
-    }
+    };
   }
 
   // code≠0：弹窗未正常弹出，逐个给可读提示
   const messages: Record<string, string> = {
-    '-100': '当前设备不支持订阅功能',
-    '-200': '订阅鉴权失败，请稍后重试',
-    '-300': '请回到 App 界面后再试（设备需处于亮屏状态）',
-    '-400': '订阅流程正在进行中，请稍后重试',
-    '-500': '操作太频繁，请稍后再试',
-    '-600': '订阅参数异常',
-    '-700': '已取消订阅',
-    '-800': '请先允许通知权限',
-    '-900': '订阅失败，请检查网络后重试',
-    '-10000': '应用未启用推送，无法订阅',
-    '-10001': '当前小米 SDK 版本不支持订阅，请升级 App',
-    '-10002': '订阅通道无效（小米后台配置有误）',
-    '-10003': '获取订阅通道信息失败，请稍后重试',
-    '-20001': '当前平台不支持小米订阅',
-    '-20002': '当前安装包未集成小米推送',
-    '-20003': '当前安装包的小米 SDK 版本过低，不支持订阅（需重新打包）',
-    '-20004': '订阅调用异常',
-    '-20005': '小米订阅通道尚未配置',
-  }
+    "-100": "当前设备不支持订阅功能",
+    "-200": "订阅鉴权失败，请稍后重试",
+    "-300": "请回到 App 界面后再试（设备需处于亮屏状态）",
+    "-400": "订阅流程正在进行中，请稍后重试",
+    "-500": "操作太频繁，请稍后再试",
+    "-600": "订阅参数异常",
+    "-700": "已取消订阅",
+    "-800": "请先允许通知权限",
+    "-900": "订阅失败，请检查网络后重试",
+    "-10000": "应用未启用推送，无法订阅",
+    "-10001": "当前小米 SDK 版本不支持订阅，请升级 App",
+    "-10002": "订阅通道无效（小米后台配置有误）",
+    "-10003": "获取订阅通道信息失败，请稍后重试",
+    "-20001": "当前平台不支持小米订阅",
+    "-20002": "当前安装包未集成小米推送",
+    "-20003": "当前安装包的小米 SDK 版本过低，不支持订阅（需重新打包）",
+    "-20004": "订阅调用异常",
+    "-20005": "小米订阅通道尚未配置",
+  };
   return {
     ok: false,
     alreadySubscribed: false,
-    message: messages[String(code)] || res.message || '订阅失败（' + code + '）',
+    message:
+      messages[String(code)] || res.message || "订阅失败（" + code + "）",
     code,
-  }
+  };
 }
 
 /**
@@ -315,5 +321,23 @@ function toOutcome(res: NativeResult): SubscribeOutcome {
  * 这里只清本地状态，UI 上应引导用户去「设置 → 通知管理」关闭。
  */
 export function cancelXiaomiSubscribe(): void {
-  setSubscribed(false)
+  setSubscribed(false);
+}
+
+/** CID 绑定成功后补报已授权状态，修复首次上报失败后的长期不一致。 */
+export async function syncXiaomiSubscribeState(): Promise<boolean> {
+  if (
+    !isSubscribed() ||
+    !isXiaomiSubscribeConfigured() ||
+    !isXiaomiSubscribeSupported()
+  ) {
+    return false;
+  }
+  try {
+    await pushApi.reportXiaomiSubscribe(true);
+    return true;
+  } catch (e) {
+    console.warn("[xiaomiSubscribe] 补报订阅状态失败", e);
+    return false;
+  }
 }
