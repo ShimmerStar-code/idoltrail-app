@@ -243,16 +243,32 @@ async function flush(): Promise<void> {
   flushing = true
   try {
     await reportAnalyticsEvents(batch)
-    // 成功：把已发送的部分从队列摘掉
-    saveQueue(queue.slice(batch.length))
+    // 请求期间可能有新事件落盘，必须基于最新队列删除本次已成功的项目。
+    const latest = loadQueue()
+    const sent = new Map<string, number>()
+    for (const item of batch) {
+      const key = analyticsEventKey(item)
+      sent.set(key, (sent.get(key) || 0) + 1)
+    }
+    saveQueue(latest.filter((item) => {
+      const key = analyticsEventKey(item)
+      const count = sent.get(key) || 0
+      if (count === 0) return true
+      sent.set(key, count - 1)
+      return false
+    }))
     lastFlushFailAt = 0
-    if (queue.length > BATCH_SIZE) scheduleFlush(0)
+    if (latest.length > batch.length) scheduleFlush(0)
   } catch (e) {
     // 失败：队列原样保留，下次 flush 或下次启动再送
     lastFlushFailAt = Date.now()
   } finally {
     flushing = false
   }
+}
+
+function analyticsEventKey(item: AnalyticsEventPayload): string {
+  return JSON.stringify([item.event, item.session_id, item.ts, item.props || {}])
 }
 
 /** 读队列 */
