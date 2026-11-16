@@ -35,17 +35,6 @@ if (!rawBaseUrl) {
 export const API_BASE_URL: string = (rawBaseUrl || FALLBACK_BASE_URL).replace(/\/+$/, '')
 
 /**
- * 管理后台入口开关。
- *
- * 客户端内置的后台登录页是一个攻击面：包体可反编译、`/admin/login` 可被直接爆破。
- * 这里默认关闭，需在 .env 里显式置 `VITE_ADMIN_ENABLED=true` 才能访问。
- *
- * 正式发布包（`npm run build:app`）由 vite.config.ts 的 checkAdminGate() 强制置 false，
- * 所以后台管理不会被打进 C 端包；dev / H5 / 真机自定义基座调试不受影响。
- */
-export const ADMIN_ENABLED: boolean = import.meta.env.VITE_ADMIN_ENABLED === 'true'
-
-/**
  * uni-push 2.0 开关。
  *
  * 关闭时 usePush 完全不注册任何监听，也不会去取 cid，

@@ -225,23 +225,6 @@
                }
             }
          ]
-      },
-      {
-         "root": "pages/admin",
-         "pages": [
-            {
-               "path": "login",
-               "style": {
-                  "navigationBarTitleText": "Admin 登录"
-               }
-            },
-            {
-               "path": "users",
-               "style": {
-                  "navigationBarTitleText": "用户管理"
-               }
-            }
-         ]
       }
    ],
    "globalStyle": {

@@ -138,7 +138,6 @@ DCloud 临时地址不会直接写入后台；发布成功后后台与 GitHub Re
 | 开关 | 位置 | 当前值 | 说明 |
 |------|------|--------|------|
 | `VITE_PUSH_ENABLED` | `.env.prod` | `true` | 关掉则收不到任何系统推送，通知只在应用内可见 |
-| `VITE_ADMIN_ENABLED` | `.env.prod` | `false` | 生产强制关（`checkAdminGate()` 会再按死一次） |
 | `VITE_DONATE_ENABLED` | `.env.prod` | `false` | 捐赠入口总闸 |
 | `VITE_DONATE_IOS_ENABLED` | `.env.prod` | `false` | iOS 需 StoreKit IAP，默认关 |
 | `VITE_DONATE_NATIVE_READY` | `.env.prod` | `false` | Android 微信 App 支付；`wx_app` 配置、`Payment` 模块和真机验收完成前必须关 |
@@ -168,8 +167,7 @@ App 的生产包指向 `https://api.idoltrail.com/api/v1`（v2 隔离栈，`/api
 ## 7. 上架前必做
 
 1. `src/manifest.json` 的 `appid` 必须是真实 DCloud AppID `__UNI__F1F9279`（**不要改成占位符**）。
-2. `src/pages/admin/` 仍打包在 App 内（`pages.json` 无法按 mode 条件编译），
-   已用构建期开关封死入口，但要彻底消除需后端对 `/admin/*` 加来源校验，并把后台迁到独立 Web 控制台。
+2. 管理页面已从 App 删除，运营统一使用独立 admin-web；发布包不包含管理路由或管理 token。
 3. 隐私政策正文已与实际采集数据对齐，上架前仍需人工复核 `privacyDescription` 与实际 SDK 采集行为是否一致。
 4. Android 微信 App 支付的客户端与服务端链路已实现：`POST /api/v1/donations` 以 `channel=wx_app` 下单，
    `requestWxAppPay` 调起微信，服务端回调入账，客户端轮询订单。当前 `VITE_DONATE_NATIVE_READY` 保持 `false`，

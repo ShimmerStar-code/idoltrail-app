@@ -121,14 +121,14 @@ App 端系统推送是**长期订阅**，没有小程序「一次授权一次推
 
 ```
 src/
-├── api/          # 接口封装，统一走 utils/request.ts（admin 走 utils/adminToken.ts）
+├── api/          # 接口封装，统一走 utils/request.ts（上传走 utils/upload.ts）
 ├── components/   # 公共组件，PascalCase
 ├── composables/  # usePush（uni-push）/ useNotificationSocket
 ├── constants/    # cities / genres / eventMeta / agreements
-├── pages/        # 页面，PageLayout 包裹；分包含 event/place/search/agreement/admin
+├── pages/        # 页面，PageLayout 包裹；分包含 event/place/search/agreement
 ├── stores/       # Pinia store
 ├── types/        # 接口响应类型
-└── utils/        # env / request / adminToken / privacy / location / share / system / pages / device
+└── utils/        # env / request / upload / privacy / location / share / system / pages / device
 ```
 
 ## 包管理器
@@ -144,7 +144,6 @@ src/
 | `VITE_DONATE_ENABLED` | 捐赠入口总开关 |
 | `VITE_DONATE_IOS_ENABLED` | iOS 需走 StoreKit IAP，默认 `false` |
 | `VITE_DONATE_NATIVE_READY` | Android 原生支付是否就绪，默认 `false` |
-| `VITE_ADMIN_ENABLED` | 内置管理后台入口，默认 `false`，生产构建强制关闭 |
 
 所有变量的读取统一收口在 `src/utils/env.ts`，不要在业务代码里裸写 `import.meta.env.*`。
 
@@ -192,16 +191,10 @@ VITE_PUSH_ENABLED=true
 
 改了包内正文记得跑 `npm run export:agreements`，把正文同步到后端 `internal/agreements/content.json` 并重新部署后端，否则线上拉到的仍是旧版本。
 
-### 6. 管理后台入口（安全）
+### 6. 管理后台（安全）
 
-`src/pages/admin/` 是内置的调试用后台，**不随 C 端发布包开放**：
-
-- 默认关闭，需在 `.env` 显式设 `VITE_ADMIN_ENABLED=true` 才能访问
-- `npm run build:app`（mode=production）在 `vite.config.ts` 的 `checkAdminGate()` 里强制把该开关按死为 `false`
-- 后台 token 存 `fans:admin:*`，与 C 端用户 token（`fans:auth:*`）物理隔离，避免误伤用户登录态
-- 后台请求走 `utils/adminToken.ts` 的 `adminRequest`，不带用户 token、不触发用户会话 refresh
-
-即便如此，生产包内仍含 admin 页面代码（`pages.json` 无法按 mode 条件编译）。彻底方案是后端对 `/admin/*` 加来源校验 / 独立域名，后台管理迁到独立 Web 控制台。
+App 不再内置管理页面或管理 token。运营操作统一使用独立的 `idoltrail-admin-web`，
+`pages.json` 和发布包都不包含管理路由。
 
 ## 与小程序版的关系
 
