@@ -199,6 +199,13 @@ export async function refreshSessionIfStale(): Promise<boolean> {
   return !!token
 }
 
+/** 上传等独立通道收到 401 时强制刷新，并重放时使用新 token。 */
+export async function refreshSessionNow(): Promise<string> {
+  const token = await ensureFreshToken()
+  if (!token) throw new Error('登录已过期')
+  return token
+}
+
 // ─── 401 会话过期 handler：注入式，避开 request ↔ userStore 循环依赖 ───
 type AuthExpiredHandler = () => void
 let authExpiredHandler: AuthExpiredHandler | null = null
@@ -368,7 +375,7 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
   /**
    * 前置滑动续期。
    *
-   * access token 15 分钟就会过期，而 refresh 是 365 天且可滑动续期。
+   * access token 15 分钟就会过期，而 refresh 默认 60 天且可滑动续期。
    * 这里在发请求**之前**判断一次：access 快过期就换新，refresh 快到期也换新
    * （把 refresh 的 TTL 往后推，实现「登录长期有效」）。
    *
