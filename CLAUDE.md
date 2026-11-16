@@ -4,7 +4,7 @@
 
 ## 技术栈
 
-- uni-app（`@dcloudio/*` 3.0.0-5020620260917001，编译器 5.26）+ Vue 3 + TypeScript
+- uni-app（`@dcloudio/*` 3.0.0-alpha-5030620261106001）+ Vue 3.5.45 + TypeScript
 - Pinia 状态管理
 - uview-plus **未使用**；UI 组件走 `@dcloudio/uni-ui` 的 easycom
 - 构建：Vite 5 / HBuilderX CLI
@@ -17,6 +17,113 @@
 - 条件编译一律用 `#ifdef APP-PLUS` / `#ifndef APP-PLUS`，**全仓不存在 `#ifdef MP-WEIXIN`**。
 - 微信小程序由**独立代码库**维护，不在本工程内编译，详见 CLAUDE.md 顶部说明。
 - 不要引入 `uni.getMenuButtonBoundingClientRect()`（小程序专属），导航栏尺寸统一走 `src/utils/system.ts` 的 `getNavBarMetrics()`。
+
+### 鸿蒙：必须装 `@dcloudio/uni-app-harmony`（缺了就是白屏）
+
+**这是鸿蒙白屏的第一根因，优先级高于本节其它所有条目。**
+
+uni 的平台编译插件是按包的 `uni-app.apply` 字段匹配的
+（`@dcloudio/vite-plugin-uni/dist/utils/plugin.js` 的 `resolvePlugins`）：
+
+| 包 | `uni-app.apply` | 命中 `app-harmony`？ |
+|---|---|---|
+| `@dcloudio/uni-h5` | `["h5"]` | ❌ |
+| `@dcloudio/uni-app-plus` | `["app"]` | ❌ |
+| `@dcloudio/uni-app-harmony` | `["app-harmony"]` | ✅ **必须装** |
+
+缺了 `@dcloudio/uni-app-harmony` 时，**没有任何平台插件命中** → uni 退回 H5 编译链，
+产物是 H5 架构（`index.html` + `assets/index-*.js`），
+而鸿蒙 runtime（`@dcloudio/uni-app-runtime`）要的是 **App 架构**
+（`app-service.js` / `app-config-service.js` / `uni-app-view.umd.js` / `__uniappview.html`，
+入口是 `manifest.json` 的 `launch_path`）。
+
+**表现极具迷惑性**：ArkWeb 正常加载 `www/index.html`（`OnLoadEnd httpStatusCode:200`），
+`window.uni` / `globalThis.harmonyChannel` 都在，**但没有任何 JS 报错**，
+只是 `document.getElementById('app').innerHTML` 始终为空 → 纯白屏。
+
+- 装上就对了：`npm i --save-exact @dcloudio/uni-app-harmony@<与其余 @dcloudio/* 完全一致的版本>`
+  （版本必须与其余 `@dcloudio/*` 一致，当前是 `3.0.0-alpha-5030620261106001`）。
+- 装上之后，`vue` runtime 由官方包自己处理（它依赖 `@dcloudio/uni-app-vue`），
+  **不需要**再自己 alias vue、不需要 `transform` 补丁
+  —— 之前为绕开 `isInSSRComponentSetup` 缺失写的自造补丁已全部删除。
+- `vite.config.ts` 的 `verifyHarmonyOutputPlugin()` 是**编译期守卫**：
+  产物里缺 `app-service.js` 等 4 个文件就直接 fail build，
+  把「白屏」这种最难查的问题挡在编译阶段。
+- **白屏排查顺序**（鸿蒙）：① 看 `hilog` 里 ArkWeb 是否 `OnLoadEnd 200`
+  → ② 页面里塞 `<script>` 打印 `document.getElementById('app').innerHTML.length`、
+  `typeof uni`、`typeof globalThis.harmonyChannel` → ③ 产物里有没有 `app-service.js`。
+  ArkWeb 的 console 默认**不进 hilog**，所以只能靠页面内自绘来看错误。
+
+### 鸿蒙平台的 vue runtime（导出鸿蒙本地打包资源）
+
+导出鸿蒙（`app-harmony`）时，**vue 必须换用 DCloud 定制 runtime**，否则构建直接失败：
+
+```
+"isInSSRComponentSetup" is not exported by "node_modules/vue/dist/vue.runtime.esm-bundler.js"
+```
+
+- **根因**：只有鸿蒙会把 `@dcloudio/uni-app` 打进 bundle，而它的入口首行具名导入了
+  `isInSSRComponentSetup` 与 `injectHook` —— 这两个 API **官方 vue 全系都没导出过**
+  （3.4.0 / 3.4.21 / 3.5.0 / 3.5.45 实测均无；vue 3.5 起降级为内部 `let` + 只写不读的
+  `__VUE_SSR_SETTERS__`）。**降级 vue 解决不了**，`@dcloudio/uni-app` 的三个版本
+  （5.26 / 5.32 / 5.36）也都一样 import。
+- **现状（2026-11-16）**：装上 `@dcloudio/uni-app-harmony` 后，官方编译包自己处理了
+  这个问题，**不需要**再在 `vite.config.ts` 里 alias vue、不需要 `transform` 补丁
+  （自造补丁已删除，回归官方路径）。下面这条记录保留作背景：
+- **历史解法（已废弃，不要照抄）**：`vite.config.ts` 的 `resolveHarmonyVueAlias()` 在
+  `UNI_PLATFORM=app-harmony` 时把 `vue` alias 到
+  `@dcloudio/uni-app-vue/dist/vue.runtime.esm.{dev,prod}.js`
+  —— DCloud 基于 vue 3.4.21 定制的 App 运行时，两个 API 都导出，还自带
+  `createMountPage` / `unmountPage` / `createVueApp` 等页面挂载 API。
+- **只对鸿蒙生效**：Android / iOS 的 App 平台不走 `@dcloudio/uni-app` 入口，
+  继续用 npm 的 `vue@3.5.45`（已验证构建正常），不要一起换。
+- **版本基线**：DCloud runtime 内部 import 了 `@vue/shared` / `@vue/reactivity`
+  （与 npm vue 共用同一份 reactivity，不会出现两个 vue 实例）。
+  本项目只用到 9 个 vue API（ref / reactive / computed / watch / nextTick / onMounted /
+  onUnmounted / shallowRef / toRef），pinia 只用到 effectScope / hasInjectionContext /
+  onScopeDispose —— 全是 3.0 时代的老 API，**不依赖任何 vue 3.5 专有 API**，换 3.4.21 基线安全。
+- `@dcloudio/uni-app-vue` 已在 `package.json` 的 `dependencies` 里显式声明
+  （原本只是 `@dcloudio/uni-app-plus` 的传递依赖，扁平化位置无保证）。
+
+- 鸿蒙产物在 `dist/build/app-harmony/`（完整鸿蒙工程：`hvigorfile.ts` / `oh-package.json5` /
+  `entry` / `libs`），`src/manifest.json` 已有 `app-harmony.distribute.bundleName`。
+- **导出后必须跑 `npm run fix:harmony`**：DCloud 的鸿蒙工程模板
+  （`plugins/launcher-harmony/base/project{,-x}.zip`）里 `products` 写死了两个条目
+  （`default` / `release`），但 HBuilderX 只往 `signingConfigs` 填**调试签名**
+  （名字固定 `default`）→ `products[].signingConfig` 引用了不存在的 `release`，
+  DevEco 打开工程报「无效取值，请修改为 signingConfigs 下设置的名称」。
+  `scripts/fix-harmony-build-profile.mjs` 把这类引用对齐到第一个可用签名（幂等）。
+- **鸿蒙 `modelVersion` 必须两处都有且相等**（DevEco 26 / hvigor 的硬校验）：
+  `hvigor/hvigor-config.json5` **和** 工程根 `oh-package.json5` 都得有 `modelVersion`，
+  值必须相同（模板里都是 `5.0.0`）。少一处就直接构建失败：
+
+  ```
+  hvigor ERROR: 00303024 Configuration Error
+  The project structure and configuration need to be upgraded before use.
+  Verify that the modelVersion field in the hvigor-config.json5 or oh-package.json5 file is not empty.
+  ```
+
+  判定逻辑在 DevEco 自带的
+  `tools/hvigor/hvigor-ohos-plugin/src/utils/validate/validate-util.js` 的
+  `modelVersionCheck`：`hvigorConfig.modelVersion` 与 `ohPackage.modelVersion`
+  **任一为空就报 `PROJECT_STRUCTURE_AND_CONFIGURATION`**（不是版本不兼容，是字段缺失）。
+  ⚠️ 本仓库用 `harmony-configs/oh-package.json5` 覆盖了工程根 `oh-package.json5`
+  （把 runtime 依赖换成 ohpm 中央仓版本 `5.36.2026111201`），
+  HBuilderX 是**整文件覆盖**（`copyDirectoryEx`），模板自带的 `modelVersion` 会被覆盖掉
+  → 覆盖文件里**必须自己写回** `"modelVersion": "5.0.0"`。
+  `scripts/fix-harmony-build-profile.mjs` 已同时兜底补齐这两处（幂等）。
+  ⚠️ 同理，模板的 `dependencies` 也会被整文件覆盖掉，
+  **`hmr-for-uni-app` 必须一起写回**：
+  缺了它 ArkTS 的 `import '@uni_modules/hmr-for-uni-app'` 得到 `undefined`，
+  `EntryAbility.onWindowStageCreate` 里的 `hmr.init()` 直接抛
+  `TypeError: Cannot read property init of undefined` → 应用启动即闪退。
+- **鸿蒙的资源 base 必须是相对路径**：uni 在 app-harmony 平台编译出的是一份 **H5 产物**
+  （`index.html` + `assets/`），由 ArkWeb 容器从 `resfile/apps/<appid>/www/` 加载。
+  H5 默认 base `/` 会写出 `src="/assets/xxx.js"`，ArkWeb 下解析到容器根目录 → 404 →
+  **白屏卡死在启动界面**。`vite.config.ts` 的 `resolveHarmonyBasePlugin()` 把鸿蒙的 base
+  改成 `./`（H5 平台仍是 `/`）。
+- **不要自造补丁**：曾经试过用 vite `transform` 钩子改写 `@dcloudio/uni-app` 的 import，
+  属自研适配，等官方修包后必然要撤；用 DCloud 官方 runtime 没有这层维护负担。
 
 ### 隐私弹窗：首启的「同意」发生在原生层，不是自绘弹窗
 
@@ -383,7 +490,7 @@ Android 启动图是**原生层**资源（Activity 的 `windowBackground`），�
     ```
     产物已入库，正常开发不需要跑。
 - **新页面必须用 `<PageLayout>` 包裹**。`LoginModal` / `PrivacyPopup` / `NotificationPromptModal` 由 `PageLayout` 挂载，不在 `App.vue` 的 template 里。
-- 分包：`pages/event`、`pages/place`、`pages/search`、`pages/agreement`、`pages/admin`。
+- 分包：`pages/event`、`pages/place`、`pages/search`、`pages/agreement`。
 
 ### 样式红线
 
@@ -404,7 +511,7 @@ src/
 ├── pages/        # 页面，PageLayout 包裹
 ├── stores/       # Pinia store
 ├── types/        # TypeScript 类型
-└── utils/        # env / request / adminToken / privacy / system / location / storage / pages / device
+└── utils/        # env / request / upload / privacy / system / location / storage / pages / device
 ```
 
 ## 环境变量
@@ -443,7 +550,6 @@ VITE_API_BASE_URL=https://api.idoltrail.com/api/v1   # .env.dev：当前**也指
 | `VITE_DONATE_ENABLED` | `false` | `false` | 捐赠入口总闸，关闭时入口整个隐藏。**支付通道未接入前两个环境都关**（dev 也关 —— 内测包同样不能给用户看一个点不动的入口）；接入并验收后再改 `true` |
 | `VITE_DONATE_IOS_ENABLED` | `false` | `false` | iOS 需 StoreKit IAP，默认关 |
 | `VITE_DONATE_NATIVE_READY` | `false` | `false` | Android 微信 App 支付；`wx_app` 配置、`Payment` 模块和真机验收完成前必须关 |
-| `VITE_ADMIN_ENABLED` | `false` | `false` | 内置管理后台入口，生产构建再被 `checkAdminGate()` 按死一次 |
 | `VITE_APPLE_LOGIN_ENABLED` | `false` | `false` | Apple 登录入口，默认关（见「一键登录」章节的启用条件） |
 
 > ⚠️ 捐赠入口当前**完全关闭**（`VITE_DONATE_ENABLED=false`，dev/prod 都是）。
@@ -459,14 +565,14 @@ npm scripts 已带 `--mode=dev` / `--mode=prod`。**HBuilderX GUI 的运行/发�
 
 判定「是否生产构建」必须用 `isProduction(mode)`（看 `NODE_ENV` + 归一后的 mode），
 **不要写 `mode === "production"`** —— 改用 `--mode=prod` 后那种写法恒为假，
-`checkAdminGate()` 会静默失效，管理后台入口会直接打进 C 端发布包。
+会导致生产 API 地址守卫失效。
 
 根目录 `.env` 的文件名是 DCloud 的约定，不能改：HBuilderX 本地运行
 `univerify-exchange` / `unipush-send` 时会把它作为云函数环境变量注入。
 里面的 `UNIVERIFY_SECRET` / `UNIPUSH_SECRET` 必须与 Go 后端一致。
 Vite 也会加载该文件，但只取 `VITE_` 前缀，而这些变量没有该前缀，所以对构建无影响。
 
-**所有 `import.meta.env.*` 的读取必须收口到 `src/utils/env.ts`**，不要在业务代码里裸写。配置校验分两层：`env.ts` 运行期 `console.error` 告警，`vite.config.ts` 的 `checkApiBaseUrl()` / `checkAdminGate()` 在构建期直接拦截。
+**所有 `import.meta.env.*` 的读取必须收口到 `src/utils/env.ts`**，不要在业务代码里裸写。配置校验分两层：`env.ts` 运行期 `console.error` 告警，`vite.config.ts` 的 `checkApiBaseUrl()` 在构建期直接拦截。
 
 包管理器**统一用 npm**（只保留 `package-lock.json`），不要再引入 `pnpm-workspace.yaml`。
 
@@ -588,21 +694,23 @@ v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltr
 
 本项目的 Vue 版本**必须精确锁定**，且**必须是 3.5.x**：
 
-- `vue` 与 `@vue/runtime-core` 锁 `3.5.14`，`pinia` 锁 `2.2.8`。
-- **为什么必须 ≥ 3.5**：`@dcloudio/uni-app` 的 `dist/uni-app.es.js` 第一行就
-  `import { ..., isInSSRComponentSetup, ... } from 'vue'`。
-  该 API **Vue 3.5 才公开导出**（3.4.21 的 `@vue/runtime-core` 里它还是内部
-  `let isInSSRComponentSetup = false;`，不在 export 块里），
-  用 3.4.x 会直接构建失败：
-  `"isInSSRComponentSetup" is not exported by "node_modules/vue/dist/vue.runtime.esm-bundler.js"`。
-- **为什么不能只写 `vue: "3.5.14"`**：`@dcloudio/*` 全家桶把 `@vue/shared`、
+- `vue` 与 `@vue/runtime-core` 锁 `3.5.45`，`pinia` 锁 `2.2.8`。
+- **为什么必须 ≥ 3.5**：`@dcloudio/*` 全家桶把 `@vue/shared`、
   `@vue/compiler-sfc` 等声明为 **dependencies**（不是 peer）且钉在 `3.4.21`，
-  会被提升到顶层；Vite 的 dedupe 于是让 `@vue/runtime-core@3.5.14` 拿到
+  会被提升到顶层；Vite 的 dedupe 于是让 `@vue/runtime-core@3.5.x` 拿到
   `@vue/shared@3.4.21`，编译报
   `"normalizeCssVarValue" is not exported by "@vue/shared"`。
-  **解法是 `package.json` 的 `overrides`**：把所有 `@vue/*` 与 `vue` 一起钉到 `3.5.14`，
+  **解法是 `package.json` 的 `overrides`**：把所有 `@vue/*` 与 `vue` 一起钉到 `3.5.45`，
   让 runtime-core / shared / compiler-sfc 同版本。
   改版本时 `overrides` 要同步改，否则又是一轮版本错配。
+- ⚠️ **`isInSSRComponentSetup` 不是「Vue 3.5 才公开导出」**（旧版本文档写错过）：
+  实测 3.4.0 / 3.4.21 / 3.5.0 / 3.5.45 的 esm-bundler 产物**全都没有**这个具名导出
+  （3.5 起它降级成 runtime-core 内部的 `let` + 只写不读的 `__VUE_SSR_SETTERS__` 全局 setter）。
+  而 `@dcloudio/uni-app` 的 `dist/uni-app.es.js` 首行**一直**具名导入它
+  （5.26 / 5.32 / 5.36 三个版本都一样），**降级 vue 解决不了这个报错**。
+  真正导出它的只有 DCloud 自定的 `@dcloudio/uni-app-vue`（Vue 3.4.21 定制 runtime）。
+  影响面只有**鸿蒙**（只有它把 `@dcloudio/uni-app` 打进 bundle），
+  处理方式见下面「鸿蒙平台的 vue runtime」。
 - `pinia@2.2.6+` 的 peer 要求 `vue ^3.5.11`（2.2.4 是最后一个兼容 3.3+ 的版本），
   跟着 vue 走 3.5 就必须 ≥ 2.2.6。
 - **TypeScript 必须 ≥ 5**：Vue 3.5 的类型定义需要 TS 5。
@@ -700,17 +808,15 @@ CI 与发版流程见 **[DEPLOY.md](./DEPLOY.md)**：普通推送只构建与测
 
 ## 管理后台
 
-`src/pages/admin/` 是内置的调试后台，**不随 C 端发布包开放**：
+管理功能统一使用独立的 `idoltrail-admin-web`，App 不内置管理页面：
 
-- 入口由 `src/utils/env.ts` 的 `ADMIN_ENABLED` 控制，默认关闭
-- `npm run build:app`（production）在 `vite.config.ts` 的 `checkAdminGate()` 里强制置 `false`
-- 后台 token 存 `fans:admin:*`，与 C 端用户的 `fans:auth:*` **物理隔离**，不要复用 `utils/storage.ts` 的 `setTokens`
-- 后台请求走 `utils/adminToken.ts` 的 `adminRequest`，不带用户 token、不触发用户会话 refresh
+- 管理代码与路由已从 App 删除，不再提供入口开关
+- 发布流程不再依赖管理入口开关
 
 ## 上线前必做
 
 1. `src/manifest.json` 的 `appid` 已是真实 DCloud AppID `__UNI__F1F9279`（已与 DCloud 后台核对），**不要再改成占位符**。
-2. `src/pages/admin/` 未从包内移除（`pages.json` 无法按 mode 条件编译）。已通过构建期开关封死入口，但要彻底消除需后端对 `/admin/*` 加来源校验，并把后台迁到独立 Web 控制台。
+2. 管理页面、路由和管理 token 均已从 App 删除，运营统一使用独立 admin-web。
 3. 隐私政策正文已与 App 实际采集数据对齐（不再声明微信 openid / unionid），上架前仍需人工复核一遍 `privacyDescription` 与实际 SDK 采集行为是否一致。
 4. Android 微信 App 支付的客户端与服务端链路已实现（`POST /donations` 使用 `channel=wx_app`，
    客户端 `requestWxAppPay` 调起微信，服务端回调入账并提供订单查询）。支付宝 `alipay_app` 尚未开放服务端下单。
