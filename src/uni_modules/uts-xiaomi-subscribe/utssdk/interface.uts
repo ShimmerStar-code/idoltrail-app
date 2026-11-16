@@ -91,3 +91,10 @@ export type RequestSubscribeChannel = (
  *   3. checkSubscribeChannelSupport(context) —— 小米侧能力（xmsf 版本、设备是否支持）
  */
 export type HasSubscribeChannelSupport = () => boolean
+
+/** 系统 channel 状态；读取失败返回 unknown，不得当成已关闭。 */
+export type XiaomiSubscribeChannelState = string
+export type GetSubscribeChannelState = (channelId : string) => XiaomiSubscribeChannelState
+
+/** 打开系统 channel 设置，返回是否成功拉起。 */
+export type OpenSubscribeChannelSettings = (channelId : string) => boolean

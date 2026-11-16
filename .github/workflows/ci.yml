@@ -37,7 +37,7 @@ jobs:
           cache: npm
 
       # 统一 npm，走 package-lock.json 可复现安装。
-      # 注意：vue / @vue/runtime-core 必须锁死 3.5.14、pinia 锁 2.2.8，
+      # 注意：vue / @vue/runtime-core 必须锁死 3.5.45、pinia 锁 2.2.8，
       # 原因见 CLAUDE.md「依赖版本锁定」，不要用 ^ 放宽。
       - name: 安装依赖
         run: npm ci
@@ -61,6 +61,9 @@ jobs:
       # uni build -p app --mode=prod：产出 dist/build/app（HBuilderX 可导入的资源包）
       - name: 构建 App 资源
         run: npm run build:app
+
+      - name: 小米模板参数回归
+        run: node scripts/check-xiaomi-template.mjs
 
       # 构建产物里不该出现测试服 / 生产机地址。
       - name: 校验产物地址

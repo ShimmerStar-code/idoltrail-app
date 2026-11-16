@@ -10,7 +10,11 @@
   -->
   <view v-if="visible" class="xm-sub">
     <view class="xm-sub-left">
-      <image class="xm-sub-icon" src="/static/icons/notice.svg" mode="aspectFit" />
+      <image
+        class="xm-sub-icon"
+        src="/static/icons/notice.svg"
+        mode="aspectFit"
+      />
       <view class="xm-sub-text">
         <text class="xm-sub-title">系统推送提醒</text>
         <text class="xm-sub-desc">{{ descText }}</text>
@@ -22,51 +26,37 @@
       hover-class="xm-sub-btn--hover"
       @click="onToggle"
     >
-      <text class="xm-sub-btn-text">{{ subscribed ? '已开启' : '开启' }}</text>
+      <text class="xm-sub-btn-text">{{
+        subscribed ? "管理提醒" : "开启"
+      }}</text>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import {
   isSubscribed,
   hasNativeSubscribeApi,
   isXiaomiSubscribeConfigured,
   isXiaomiSubscribeSupported,
   requestXiaomiSubscribe,
-  cancelXiaomiSubscribe,
+  openXiaomiSubscribeSettings,
+  syncXiaomiSubscribeState,
 } from "@/utils/xiaomiSubscribe";
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
-import { pushApi } from "@/api/push";
-import { useUserStore } from "@/stores/user";
 
-const userStore = useUserStore();
-
-/** 本地订阅状态（小米侧的开关存在系统里，与账号无关） */
 const subscribed = ref(isSubscribed());
 const busy = ref(false);
 
-/**
- * 把订阅状态上报给服务端。
- *
- * 为什么必须上报：
- *   小米的订阅类消息只允许下发给**已订阅**的用户，
- *   而订阅开关在系统里 ⇒ 服务端只能靠客户端上报才知道。
- *
- * ⚠️ 为什么失败不抦承错：
- *   订阅本身已经在系统里生效，服务端不知道只会导致
- *   「订阅类消息不下发」，而不会影响其他功能。
- *   下次 App 启动时会再上报一次。
- */
-function reportSubscribeState(v: boolean) {
-  // 未登录时无法落库（后端需要 user_id）⇒ 跳过。
-  if (!userStore.isLoggedIn) return;
-  pushApi
-    .reportXiaomiSubscribe(v)
-    .catch((e) => console.warn("[XiaomiSubscribeEntry] 上报订阅状态失败", e));
+function refreshState() {
+  subscribed.value = isSubscribed();
+  void syncXiaomiSubscribeState();
 }
+
+onMounted(refreshState);
+defineExpose({ refreshState });
 
 /**
  * 是否展示本入口。
@@ -84,7 +74,7 @@ const visible = computed(
   () =>
     isXiaomiSubscribeConfigured() &&
     isXiaomiSubscribeSupported() &&
-    hasNativeSubscribeApi()
+    hasNativeSubscribeApi(),
 );
 
 const descText = computed(() => {
@@ -94,18 +84,15 @@ const descText = computed(() => {
   return "开启后可在活动变更时收到系统通知";
 });
 
-async function onToggle() {
+function onToggle() {
   if (busy.value) return;
 
-  // 已开启 → 取消。
-  // ⚠️ 小米**没有**提供取消订阅 API，取消要去系统设置里关。
-  //   这里只清本地状态并引导用户，误导用户点一下就"取消成功"是更糟的。
   if (subscribed.value) {
-    cancelXiaomiSubscribe();
-    subscribed.value = false;
-    reportSubscribeState(false);
+    const opened = openXiaomiSubscribeSettings();
     uni.showToast({
-      title: "如需彻底关闭，请到系统设置 → 通知管理中关闭",
+      title: opened
+        ? "请在系统设置中管理提醒，返回后自动同步"
+        : "请前往系统设置 → 通知管理中关闭",
       icon: "none",
       duration: 3000,
     });
@@ -115,9 +102,8 @@ async function onToggle() {
   busy.value = true;
   requestXiaomiSubscribe((outcome) => {
     busy.value = false;
+    subscribed.value = isSubscribed();
     if (outcome.ok) {
-      subscribed.value = true;
-      reportSubscribeState(true);
       track(ANALYTICS_EVENTS.SUBSCRIBE_CLICK, { source: "xiaomi_subscribe" });
       uni.showToast({ title: outcome.message, icon: "none", duration: 2500 });
     } else {

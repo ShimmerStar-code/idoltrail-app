@@ -1,4 +1,4 @@
-import { XiaomiSubscribeResult, XiaomiSubscribeChannelResult, RequestSubscribeChannel, HasSubscribeChannelSupport } from '../interface.uts'
+import { XiaomiSubscribeResult, XiaomiSubscribeChannelResult, RequestSubscribeChannel, HasSubscribeChannelSupport, GetSubscribeChannelState, OpenSubscribeChannelSettings } from '../interface.uts'
 import { XiaomiSubscribeNative } from 'uts.sdk.modules.utsXiaomiSubscribe'
 
 /**
@@ -91,6 +91,14 @@ export const requestSubscribeChannel : RequestSubscribeChannel = function (chann
 
 export const hasSubscribeChannelSupport : HasSubscribeChannelSupport = function () : boolean {
 	return XiaomiSubscribeNative.hasSupport()
+}
+
+export const getSubscribeChannelState : GetSubscribeChannelState = function (channelId : string) : string {
+	return XiaomiSubscribeNative.getSubscribeChannelState(channelId)
+}
+
+export const openSubscribeChannelSettings : OpenSubscribeChannelSettings = function (channelId : string) : boolean {
+	return XiaomiSubscribeNative.openSubscribeChannelSettings(channelId)
 }
 
 /** 小米弹窗结果码 → 人话（排查用） */

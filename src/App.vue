@@ -17,6 +17,7 @@ import {
 } from '@/composables/usePush'
 import { useNotificationStore } from '@/stores/notification'
 import { scheduleStartupUpdateCheck } from '@/utils/appUpdate'
+import { syncXiaomiSubscribeState } from '@/utils/xiaomiSubscribe'
 
 const userStore = useUserStore()
 const notifStore = useNotificationStore()
@@ -156,6 +157,7 @@ onShow(async () => {
   // 登录态就始终有效；超过 60 天没打开才需要重新登录。
   // 续期失败不阻断：后续请求会走 401 → 强制登录流程。
   if (hasPrivacyConsent() && userStore.isLoggedIn) {
+    void syncXiaomiSubscribeState()
     void refreshSessionIfStale()
   }
   flushPendingPushClick()

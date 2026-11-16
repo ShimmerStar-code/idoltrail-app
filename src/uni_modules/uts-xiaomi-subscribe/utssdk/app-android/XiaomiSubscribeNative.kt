@@ -1,7 +1,11 @@
 package uts.sdk.modules.utsXiaomiSubscribe
 
+import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import io.dcloud.uts.UTSAndroid
 import java.lang.reflect.Proxy
 import java.util.ArrayList
@@ -52,6 +56,53 @@ object XiaomiSubscribeNative {
         } catch (e: Throwable) {
             false
         }
+
+    /** 返回 enabled/disabled/unsupported/unknown，失败不会被误判为关闭。 */
+    fun getSubscribeChannelState(channelId: String): String {
+        val context: Context = UTSAndroid.getAppContext() ?: return "unknown"
+        if (channelId.isEmpty()) {
+            return "unknown"
+        }
+        if (Build.VERSION.SDK_INT < 26) {
+            return "unsupported"
+        }
+        return try {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!manager.areNotificationsEnabled()) {
+                return "disabled"
+            }
+            val id = "mipush|${context.packageName}|$channelId"
+            val channel = manager.getNotificationChannel(id) ?: return "disabled"
+            if (channel.importance == NotificationManager.IMPORTANCE_NONE) "disabled" else "enabled"
+        } catch (e: Throwable) {
+            "unknown"
+        }
+    }
+
+    /** 打开系统 channel 设置，由用户操作后再按真实状态同步。 */
+    fun openSubscribeChannelSettings(channelId: String): Boolean {
+        val context: Context = UTSAndroid.getAppContext() ?: return false
+        if (channelId.isEmpty()) {
+            return false
+        }
+        return try {
+            val intent = if (Build.VERSION.SDK_INT >= 26) {
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    putExtra(Settings.EXTRA_CHANNEL_ID, "mipush|${context.packageName}|$channelId")
+                }
+            } else {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (e: Throwable) {
+            false
+        }
+    }
 
     /**
      * 发起小米订阅请求。

@@ -16,21 +16,21 @@
 
 /** 单个 channel 的订阅结果 */
 export interface XiaomiSubscribeChannelResult {
-  channelId: string
+  channelId: string;
   /** 100 创建成功 / -100 创建失败 / -200 用户拒绝 / -300 已开 / -400 已关 / -500 无效 */
-  code: number
+  code: number;
 }
 
 /** 订阅请求的整体结果 */
 export interface XiaomiSubscribeResult {
   /** 小米弹窗结果码；-20001~-20004 为插件自定义码 */
-  code: number
+  code: number;
   /** 逐 channel 的结果（code=0 时才有意义） */
-  channels: XiaomiSubscribeChannelResult[]
+  channels: XiaomiSubscribeChannelResult[];
   /** 本地是否已是「开关为开」的状态 */
-  alreadySubscribed: boolean
+  alreadySubscribed: boolean;
   /** 人类可读的原因 */
-  message: string
+  message: string;
 }
 
 /**
@@ -42,16 +42,33 @@ export interface XiaomiSubscribeResult {
 export declare function requestSubscribeChannel(
   channelIds: string[],
   onDone: (result: XiaomiSubscribeResult) => void,
-): void
+): void;
 
 /** 当前安装包是否具备调用小米订阅 API 的能力（xmp ≥ 3.3.7） */
-export declare function hasSubscribeChannelSupport(): boolean
+export declare function hasSubscribeChannelSupport(): boolean;
 
-declare module '@/uni_modules/uts-xiaomi-subscribe' {
+export type XiaomiSubscribeChannelState =
+  "enabled" | "disabled" | "unsupported" | "unknown";
+
+/** 读取系统真实状态；unknown 不得覆盖已有状态。 */
+export declare function getSubscribeChannelState(
+  channelId: string,
+): XiaomiSubscribeChannelState;
+
+/** 打开系统 channel 设置，返回是否成功拉起。 */
+export declare function openSubscribeChannelSettings(
+  channelId: string,
+): boolean;
+
+declare module "@/uni_modules/uts-xiaomi-subscribe" {
   export function requestSubscribeChannel(
     channelIds: string[],
     onDone: (result: XiaomiSubscribeResult) => void,
-  ): void
-  export function hasSubscribeChannelSupport(): boolean
-  export type { XiaomiSubscribeResult, XiaomiSubscribeChannelResult }
+  ): void;
+  export function hasSubscribeChannelSupport(): boolean;
+  export function getSubscribeChannelState(
+    channelId: string,
+  ): XiaomiSubscribeChannelState;
+  export function openSubscribeChannelSettings(channelId: string): boolean;
+  export type { XiaomiSubscribeResult, XiaomiSubscribeChannelResult };
 }

@@ -186,7 +186,7 @@
         <!-- 小米订阅提醒入口（2026 消息分类新规）。
              与上面的「收藏活动」是两件事：那是业务订阅，这是系统通道授权。
              组件内部有三重门槛判断，不满足时整块不渲染。 -->
-        <XiaomiSubscribeEntry />
+        <XiaomiSubscribeEntry ref="xiaomiSubscribeEntryRef" />
 
         <!-- ── 场次信息 ──
              原本是 swiper 轮播，但 swiper 必须写死高度，场次时间一多内容就被
@@ -519,6 +519,9 @@ const CHIP_LIMIT = 6;
 const expanded = ref(false);
 const statusBarHeight = ref(uni.getWindowInfo?.()?.statusBarHeight ?? 44);
 const navRightPadding = ref(16);
+const xiaomiSubscribeEntryRef = ref<InstanceType<
+  typeof XiaomiSubscribeEntry
+> | null>(null);
 
 /** 复制侵权举报邮箱（详情页底部免责声明的入口） */
 function copyReportEmail() {
@@ -605,6 +608,7 @@ const todayYmdStr = computed(() => {
 });
 onShow(() => {
   todayTick.value += 1;
+  xiaomiSubscribeEntryRef.value?.refreshState();
 });
 
 function isSessionExpired(session: EventSession, now?: Date): boolean {

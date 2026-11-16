@@ -23,6 +23,7 @@ import {
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 import { pushApi } from "@/api/push";
+import { ensureSystemPermission } from "@/utils/privacy";
 
 // UTS 插件只在 App 平台存在，H5 / 小程序端 import 不到 → 用条件编译隔离。
 // 类型声明见 src/types/xiaomi-subscribe.d.ts。
@@ -34,6 +35,8 @@ import { pushApi } from "@/api/push";
 import {
   requestSubscribeChannel as nativeRequestSubscribeChannel,
   hasSubscribeChannelSupport as nativeHasSubscribeChannelSupport,
+  getSubscribeChannelState as nativeGetSubscribeChannelState,
+  openSubscribeChannelSettings as nativeOpenSubscribeChannelSettings,
 } from "@/uni_modules/uts-xiaomi-subscribe";
 // #endif
 
@@ -116,7 +119,42 @@ export function hasNativeSubscribeApi(): boolean {
 
 // ─── 状态持久化 ───
 
+export type XiaomiSystemSubscribeState =
+  "enabled" | "disabled" | "unsupported" | "unknown";
+
+/** 读取系统状态；unknown/unsupported 不得覆盖本地或服务端状态。 */
+export function readSystemSubscribeState(): XiaomiSystemSubscribeState {
+  if (
+    !isXiaomiSubscribeConfigured() ||
+    !isXiaomiSubscribeSupported() ||
+    !hasNativeSubscribeApi()
+  ) {
+    return "unsupported";
+  }
+  // #ifdef APP-PLUS
+  try {
+    const state = nativeGetSubscribeChannelState(SUBSCRIBE_CHANNEL_ID.trim());
+    if (
+      state === "enabled" ||
+      state === "disabled" ||
+      state === "unsupported" ||
+      state === "unknown"
+    ) {
+      return state;
+    }
+  } catch (e) {
+    console.warn("[xiaomiSubscribe] 读取系统订阅状态失败", e);
+  }
+  // #endif
+  return "unknown";
+}
+
 export function isSubscribed(): boolean {
+  const state = readSystemSubscribeState();
+  if (state === "enabled" || state === "disabled") {
+    setSubscribed(state === "enabled");
+    return state === "enabled";
+  }
   return uni.getStorageSync(KEY_SUBSCRIBED) === "1";
 }
 
@@ -202,52 +240,93 @@ export function checkSubscribeFrequency(): FreqGuard {
 export function requestXiaomiSubscribe(
   onDone: (outcome: SubscribeOutcome) => void,
 ): void {
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const complete = (outcome: SubscribeOutcome): void => {
+    if (settled) return;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    onDone(outcome);
+  };
   const fail = (message: string, code: number): void => {
-    onDone({ ok: false, alreadySubscribed: isSubscribed(), message, code });
+    complete({ ok: false, alreadySubscribed: isSubscribed(), message, code });
   };
 
-  if (!isXiaomiSubscribeConfigured()) {
-    fail("小米订阅通道尚未配置", -20005);
-    return;
-  }
-  if (!isXiaomiSubscribeSupported()) {
-    fail("当前平台不支持小米订阅", -20001);
-    return;
-  }
-  if (!hasNativeSubscribeApi()) {
-    fail("当前安装包的小米 SDK 版本过低，不支持订阅（需重新打包）", -20003);
-    return;
-  }
+  void (async () => {
+    if (!isXiaomiSubscribeConfigured()) {
+      fail("小米订阅通道尚未配置", -20005);
+      return;
+    }
+    if (!isXiaomiSubscribeSupported()) {
+      fail("当前平台不支持小米订阅", -20001);
+      return;
+    }
+    if (!hasNativeSubscribeApi()) {
+      fail("当前安装包的小米 SDK 版本过低，不支持订阅（需重新打包）", -20003);
+      return;
+    }
 
-  const guard = checkSubscribeFrequency();
-  if (!guard.allowed) {
-    fail(guard.reason, -500);
-    return;
-  }
-
-  const ids = [SUBSCRIBE_CHANNEL_ID.trim()].slice(0, MAX_CHANNELS_PER_REQUEST);
-
-  // 计数必须在真正发起前 +1
-  recordRequest();
-
-  // #ifdef APP-PLUS
-  try {
-    nativeRequestSubscribeChannel(ids, (res: NativeResult) => {
-      const outcome = toOutcome(res);
-      if (outcome.ok) {
-        setSubscribed(true);
+    try {
+      const granted = await ensureSystemPermission(
+        "notification",
+        "开启系统通知后，活动变更才能及时提醒您",
+      );
+      if (!granted) {
+        fail("请先允许通知权限", -800);
+        return;
       }
-      track(ANALYTICS_EVENTS.XIAOMI_SUBSCRIBE_RESULT, {
-        code: res.code,
-        ok: outcome.ok,
+    } catch (e) {
+      console.warn("[xiaomiSubscribe] 申请通知权限失败", e);
+      fail("通知权限申请失败，请稍后重试", -800);
+      return;
+    }
+
+    if (isSubscribed()) {
+      complete({
+        ok: true,
+        alreadySubscribed: true,
+        message: "已开启活动提醒",
+        code: 0,
       });
-      onDone(outcome);
-    });
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e);
-    fail("发起订阅失败：" + msg, -20004);
-  }
-  // #endif
+      void syncXiaomiSubscribeState();
+      return;
+    }
+
+    const guard = checkSubscribeFrequency();
+    if (!guard.allowed) {
+      fail(guard.reason, -500);
+      return;
+    }
+
+    const ids = [SUBSCRIBE_CHANNEL_ID.trim()].slice(
+      0,
+      MAX_CHANNELS_PER_REQUEST,
+    );
+    recordRequest();
+    timer = setTimeout(() => {
+      fail("订阅请求超时，请稍后按系统实际状态重试", -20006);
+    }, 15000);
+
+    // #ifdef APP-PLUS
+    try {
+      nativeRequestSubscribeChannel(ids, (res: NativeResult) => {
+        const outcome = toOutcome(res);
+        if (outcome.ok) {
+          setSubscribed(true);
+          void syncXiaomiSubscribeState();
+        }
+        track(ANALYTICS_EVENTS.XIAOMI_SUBSCRIBE_RESULT, {
+          code: res.code,
+          ok: outcome.ok,
+        });
+        complete(outcome);
+      });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      fail("发起订阅失败：" + msg, -20004);
+    }
+    // #endif
+  })();
 }
 
 /** 把插件的原始结果翻译成业务语义 */
@@ -314,30 +393,55 @@ function toOutcome(res: NativeResult): SubscribeOutcome {
   };
 }
 
-/**
- * 取消订阅。
- *
- * ⚠️ 小米**没有**提供"取消订阅"的 API —— 取消要去系统设置里关。
- * 这里只清本地状态，UI 上应引导用户去「设置 → 通知管理」关闭。
- */
-export function cancelXiaomiSubscribe(): void {
-  setSubscribed(false);
-}
-
-/** CID 绑定成功后补报已授权状态，修复首次上报失败后的长期不一致。 */
-export async function syncXiaomiSubscribeState(): Promise<boolean> {
+/** 打开系统 channel 设置，不在本地伪造取消状态。 */
+export function openXiaomiSubscribeSettings(): boolean {
   if (
-    !isSubscribed() ||
     !isXiaomiSubscribeConfigured() ||
-    !isXiaomiSubscribeSupported()
+    !isXiaomiSubscribeSupported() ||
+    !hasNativeSubscribeApi()
   ) {
     return false;
   }
+  // #ifdef APP-PLUS
   try {
-    await pushApi.reportXiaomiSubscribe(true);
-    return true;
+    return nativeOpenSubscribeChannelSettings(SUBSCRIBE_CHANNEL_ID.trim());
   } catch (e) {
-    console.warn("[xiaomiSubscribe] 补报订阅状态失败", e);
-    return false;
+    console.warn("[xiaomiSubscribe] 打开系统订阅设置失败", e);
   }
+  // #endif
+  return false;
+}
+
+let syncInFlight: Promise<boolean> | null = null;
+
+/** 按系统真实状态同步服务端；并发调用共享同一次请求。 */
+export function syncXiaomiSubscribeState(): Promise<boolean> {
+  if (syncInFlight) return syncInFlight;
+  syncInFlight = (async () => {
+    if (
+      !isXiaomiSubscribeConfigured() ||
+      !isXiaomiSubscribeSupported() ||
+      !hasNativeSubscribeApi()
+    ) {
+      return false;
+    }
+    const state = readSystemSubscribeState();
+    if (state !== "enabled" && state !== "disabled") {
+      return false;
+    }
+    const { useUserStore } = await import("@/stores/user");
+    if (!useUserStore().isLoggedIn) return false;
+
+    setSubscribed(state === "enabled");
+    await pushApi.reportXiaomiSubscribe(state === "enabled");
+    return true;
+  })()
+    .catch((e) => {
+      console.warn("[xiaomiSubscribe] 同步系统订阅状态失败", e);
+      return false;
+    })
+    .finally(() => {
+      syncInFlight = null;
+    });
+  return syncInFlight;
 }
