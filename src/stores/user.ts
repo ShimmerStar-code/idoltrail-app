@@ -376,7 +376,12 @@ export const useUserStore = defineStore('user', () => {
       syncPushToken().catch(() => {})
       return true
     } catch (e: any) {
-      // 缓存 token 真的失效了(refresh 也救不回来)→ request.ts 已 notifySessionExpired
+      const code = Number(e?.code ?? e?.errCode ?? 0)
+      if (![401, 40101, 40102].includes(code)) {
+        // 断网、超时和服务端 5xx 都不是登出依据，保留本地会话供下次恢复。
+        console.warn('[userStore] bootstrapSession temporarily unavailable', e?.errMsg || e?.message || e)
+        return false
+      }
       console.warn('[userStore] bootstrapSession: cached token invalid', e?.errMsg || e?.message || e)
       clear()
       return false

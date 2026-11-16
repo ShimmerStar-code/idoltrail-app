@@ -110,7 +110,17 @@ let preLoginPending: Promise<boolean> | null = null
  * 一旦置位，后续所有探测与自动弹出都直接跳过，避免用户反复看到
  * 一个注定失败的入口。DCloud 后台补开服务后需要「卸载重装」才会恢复。
  */
-let oneKeyDisabledForever = false
+const KEY_ONE_KEY_DISABLED = 'fans:univerify:disabled'
+
+function readOneKeyDisabled(): boolean {
+  try {
+    return uni.getStorageSync(KEY_ONE_KEY_DISABLED) === '1'
+  } catch {
+    return false
+  }
+}
+
+let oneKeyDisabledForever = readOneKeyDisabled()
 
 /** 服务端是否已判定一键登录永久不可用 */
 export function isOneKeyDisabledForever(): boolean {
@@ -120,6 +130,11 @@ export function isOneKeyDisabledForever(): boolean {
 /** 标记一键登录永久不可用（仅由 40027 分支调用） */
 export function disableOneKeyForever(): void {
   oneKeyDisabledForever = true
+  try {
+    uni.setStorageSync(KEY_ONE_KEY_DISABLED, '1')
+  } catch {
+    // 存储失败时仍至少在当前进程内停用
+  }
   preLoginValidUntil = 0
   preLoginPending = null
 }
