@@ -156,7 +156,9 @@
                         },
                         "hms" : {},
                         "mi" : {},
-                        "honor" : {}
+                        "honor" : {},
+                        "vivo" : {},
+                        "oppo" : {}
                     }
                 },
                 "geolocation" : {

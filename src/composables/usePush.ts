@@ -14,7 +14,7 @@
 
 import { pushApi } from "@/api/push";
 import { PUSH_ENABLED } from "@/utils/env";
-import { getDeviceId, getPushPlatform } from "@/utils/device";
+import { getDeviceId, getPushPlatform, getPushVendor } from "@/utils/device";
 import { useNotificationStore } from "@/stores/notification";
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
@@ -690,12 +690,20 @@ async function reportCid(cid: string): Promise<boolean> {
   if (!cid) return false;
   if (reportedCid === cid) return true;
   try {
-    await pushApi.reportPushToken(cid, getDeviceId(), getPushPlatform());
+    await pushApi.reportPushToken(
+      cid,
+      getDeviceId(),
+      getPushPlatform(),
+      getPushVendor(),
+    );
     reportedCid = cid;
     await syncXiaomiSubscribeState();
     console.log("[push] cid 绑定成功", {
       deviceId: getDeviceId(),
       platform: getPushPlatform(),
+      // 厂商必须上报：服务端据此判断是否下发小米专属字段、
+      // 以及「小米未授权」该不该跳过（详见 utils/device.ts 的 getPushVendor）。
+      vendor: getPushVendor(),
     });
     return true;
   } catch (e) {

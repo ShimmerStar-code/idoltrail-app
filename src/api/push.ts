@@ -1,11 +1,16 @@
 // 推送 token 上报 / 解绑。
 //
 // 后端契约：
-//   POST   /api/v1/user/devices/push-token  { device_id, push_token, push_platform, push_provider }
+//   POST   /api/v1/user/devices/push-token  { device_id, push_token, push_platform, push_vendor, push_provider }
 //   DELETE /api/v1/user/devices/push-token?device_id=xxx
+//
+// ⚠️ push_vendor 必须上报：
+//   小米订阅类消息只允许下发给已授权的**小米**设备，服务端要先判断厂商；
+//   只报 platform（ios/android/harmony）分不出厂商 ⇒ 服务端只能把 Android
+//   一律当小米 ⇒ 华为/荣耀/vivo/OPPO 的安卓用户每一条系统推送都被丢弃。
 
 import { request } from '@/utils/request'
-import { getDeviceId, getPushPlatform } from '@/utils/device'
+import { getDeviceId, getPushPlatform, getPushVendor } from '@/utils/device'
 
 export const pushApi = {
   /** 上报（覆盖式 upsert）本机的 uni-push cid */
@@ -13,6 +18,7 @@ export const pushApi = {
     pushToken: string,
     deviceId = getDeviceId(),
     platform = getPushPlatform(),
+    vendor = getPushVendor(),
   ): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/user/devices/push-token', {
       method: 'POST',
@@ -20,6 +26,7 @@ export const pushApi = {
         device_id: deviceId,
         push_token: pushToken,
         push_platform: platform,
+        push_vendor: vendor,
         push_provider: 'unipush',
       },
     })

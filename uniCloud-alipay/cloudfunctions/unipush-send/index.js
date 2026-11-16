@@ -23,19 +23,48 @@
  *   }
  *
  * 签名算法必须与 Go 侧 signParams 逐字节一致：
- *   参与签名的 key：appid、clientids、content、payload、title
- *   按 key 升序拼成 "appid=x&clientids=a,b&content=c&payload=...&title=t"，再 HMAC-SHA256(secret, str)。
+ *   参与签名的 key（**固定 8 个，缺一不可**）：
+ *     appid、clientids、content、payload、title、
+ *     xm_channel_id、xm_template_id、xm_template_param
+ *   按 key 升序拼成 "appid=x&clientids=a,b&content=c&payload=...&title=t&xm_channel_id=..."
+ *   再 HMAC-SHA256(secret, str)。
  *   注意 payload 是 Go 侧 marshal 好的字符串，两端都对「该字符串」本身签名，
  *   不重新序列化，避免 JSON 键序不一致导致验签失败。
  *   appid 参与签名是为了防止调用方把请求改指向另一个应用。
+ *
+ * ⚠️ **空值也参与签名**：非小米批次这三个 xm_* 字段是空串，两端都按空串算。
+ *   少一个 key 就会验签失败（code=-1），表现为「日志全绿但一条都推不出去」。
+ *   ⚠️ 同理**不要给这三个字段新增签名 key**（例如 vivo 回执 id）：
+ *   改了 key 集合就必须**同时**更新两端，否则现网云函数与新版后端互相验签失败。
+ *   需要新增「全局一个」的厂商参数时，走环境变量（见下）。
  *
  * 为什么必须签名：
  *   URL 化地址一旦泄露即可被任意调用刷推送额度。用 HMAC 把「只有自建后端能调」
  *   落到密码学上，算法与 univerify-exchange 完全一致。
  *
  * 环境变量（uniCloud 控制台 → 云函数 → unipush-send → 配置 → 环境变量）：
- *   UNIPUSH_APPID  必填，DCloud AppID 字符串，例如 __UNI__F1F9279
- *   UNIPUSH_SECRET 必填，与 Go 侧 UNIPUSH_SECRET 保持一致，建议 ≥32 字节随机串
+ *   UNIPUSH_APPID             必填，DCloud AppID 字符串，例如 __UNI__F1F9279
+ *   UNIPUSH_SECRET            必填，与 Go 侧 UNIPUSH_SECRET 保持一致，建议 ≥32 字节随机串
+ *   UNIPUSH_XM_CHANNEL_ID     小米通知类别 id（/extra.channel_id）。小米侧**硬性要求**：
+ *                             缺了整条消息被拒收（入队成功但设备收不到）。
+ *                             服务端已按厂商分组，只有小米批次才会带这个字段。
+ *   UNIPUSH_XM_TEMPLATE_ID    小米模板 id（/extra/template_id），与 xm_template_param **成对**下发
+ *   UNIPUSH_XM_TEMPLATE_PARAM 小米模板填充参数（/extra.template_param，已序列化 JSON 字符串）
+ *   UNIPUSH_VV_CALLBACK_ID    vivo 回执 id（/extra/callback.id）。**部署期配置**：
+ *                             不进签名 ⇒ 现网云函数与新版后端可以同时在线，
+ *                             不存在「改签名 key 导致全量 code=-1」的风险。
+ *   UNIPUSH_STRATEGY_DEFAULT  通道策略（1=在线走个推/离线走厂商通道，默认 1；
+ *                             2=只走厂商通道，用于验证「厂商通道能不能建通知栏」）
+ *   UNIPUSH_CLICK_TYPE        点击形态：startapp（默认）/ intent / payload / both
+ *   UNIPUSH_TASK_MODE         是否走任务模式 /push/list/cid（默认 true；
+ *                             单播模式设备离线时没有承载离线投递计划 ⇒ 厂商通道拿不到任务）
+ *   UNIPUSH_PAYLOAD_ENCODE    intent 里的 payload 是否 URL 编码（默认 true）
+ *   UNIPUSH_DEBUG_SECRET      调试密钥（可选）：额外带上 debug_secret 才返回发往个推的完整请求体
+ *
+ * ⚠️ 本文件是**唯一真源**（idoltrail-app 仓）：
+ *   idoltrail-server-main/unicloud/cloudfunctions/unipush-send/index.js 是它的**同步副本**，
+ *   存在的意义是「在服务端仓里也能看到完整实现、便于从该仓部署」，
+ *   **不要在副本上直接改** —— 两份的签名 key 集合必须完全一致。
  *
  * 返回：
  *   { "code": 0, "message": "ok", "sent": 2, "failed": 0, "warnings": [], "results": [] }
@@ -576,6 +605,16 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
   if (xmChannelId) {
     upsOptions.XM['/extra.channel_id'] = xmChannelId
   }
+  // vivo 回执 id：带上才能拿到 vivo 侧的到达/折损统计。
+  //
+  // ⚠️ 取自**环境变量**（部署期配置），不是逐条消息参数：
+  //   它是 vivo 开放平台登记的回执 id（全局一个），
+  //   放进请求协议就得改签名 key 集合 ⇒ 现网云函数与新版后端互相验签失败
+  //   ⇒ 全量推送 code=-1。环境变量不影响签名，两端可同时在线。
+  const vvCallbackId = String(process.env.UNIPUSH_VV_CALLBACK_ID || '').trim()
+  if (vvCallbackId) {
+    upsOptions.VV['/extra/callback.id'] = vvCallbackId
+  }
   // settings：strategy 决定走哪条通道，ttl 决定离线保留时长。
   //   default=1 在线走个推通道 / 离线走厂商通道
   //   default=3 只走个推通道（用于验证「请求体本身能否出通知栏」）
@@ -968,20 +1007,34 @@ exports.main = async (event, context) => {
   if (forceNotification) {
     messageExtras.force_notification = true
   }
+  // 各厂商专属参数（Getui ups 槽位）。
+  //
+  // ⚠️ 小米的 /extra.channel_id、模板 id、模板参数只对**小米设备**有意义：
+  //   服务端已按厂商分组下发（小米批次才带这三个字段），
+  //   非小米批次这三个字段为空 ⇒ 这里自然不会塞进 XM 槽位。
+  const androidOptions = {}
   if (xmChannelId) {
-    messageExtras.options = { android: { XM: { '/extra.channel_id': xmChannelId } } }
+    androidOptions.XM = { '/extra.channel_id': xmChannelId }
   }
   if (xmTemplateId) {
-    if (!messageExtras.options) messageExtras.options = { android: { XM: {} } }
-    if (!messageExtras.options.android) messageExtras.options.android = {}
-    if (!messageExtras.options.android.XM) messageExtras.options.android.XM = {}
-    messageExtras.options.android.XM['/extra.template_id'] = xmTemplateId
+    if (!androidOptions.XM) androidOptions.XM = {}
+    androidOptions.XM['/extra.template_id'] = xmTemplateId
   }
   if (xmTemplateParam) {
-    if (!messageExtras.options) messageExtras.options = { android: { XM: {} } }
-    if (!messageExtras.options.android) messageExtras.options.android = {}
-    if (!messageExtras.options.android.XM) messageExtras.options.android.XM = {}
-    messageExtras.options.android.XM['/extra.template_param'] = xmTemplateParam
+    if (!androidOptions.XM) androidOptions.XM = {}
+    androidOptions.XM['/extra/template_param'] = xmTemplateParam
+  }
+  // vivo 回执 id：带上才能拿到 vivo 侧的到达/折损统计。
+  //
+  // ⚠️ 走**环境变量**而不是逐条消息参数：它是 vivo 开放平台登记的回执 id（全局一个）。
+  //   若放进请求协议就得改签名 key 集合 ⇒ 现网云函数与新版后端互相验签失败
+  //   ⇒ 全量推送 code=-1。环境变量不影响签名，两端都能同时在线。
+  const vvCallbackId = String(process.env.UNIPUSH_VV_CALLBACK_ID || '').trim()
+  if (vvCallbackId) {
+    androidOptions.VV = { '/extra/callback.id': vvCallbackId }
+  }
+  if (Object.keys(androidOptions).length > 0) {
+    messageExtras.options = { android: androidOptions }
   }
   // 模板参数与 template_id 必须成对：只有 param 没有 id（或反之）小米侧会拒收。
   if (xmTemplateId && !xmTemplateParam) {
@@ -1011,6 +1064,7 @@ exports.main = async (event, context) => {
     xm_channel_id: xmChannelId || null,
     xm_template_id: xmTemplateId || null,
     xm_template_param_present: !!xmTemplateParam,
+    vv_callback_id: vvCallbackId || null,
     task_mode: useTaskMode,
     payload_encoded: payloadEncoded,
     click_type: clickType,
