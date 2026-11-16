@@ -98,12 +98,13 @@ for (const sha256 of ['a'.repeat(64), null, 'invalid']) {
   });
 }
 
-test('uni1 忽略 verify_sha256 开关，确认后正常安装 APK', async () => {
+test('uni1 带 SHA256 时先校验再安装 APK', async () => {
   const { manager, state } = createHarness('uni1');
-  await manager.showUpdate(packageInfo({ verify_sha256: true, sha256: null }));
+  await manager.showUpdate(packageInfo({ verify_sha256: true, sha256: 'a'.repeat(64) }));
   state.downloads[0].success({ statusCode: 200, tempFilePath: '/cache/update.apk' });
   state.modals[0].success({ confirm: true });
-  assert.equal(state.verifies.length + state.failed.length + state.ready.length + state.restarts, 0);
+  assert.equal(state.verifies.length, 1);
+  assert.equal(state.failed.length + state.ready.length + state.restarts, 0);
   assert.equal(state.installs.length, 1);
 });
 

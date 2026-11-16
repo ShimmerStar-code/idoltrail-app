@@ -154,7 +154,8 @@ function toPackageInfo(info: AppVersionInfo): UniUpgradeCenterResult {
     type: 'native_app',
     store_list: null,
     min_uni_version: null,
-    sha256: null,
+    sha256: info.sha256 || null,
+    verify_sha256: !!info.sha256,
   }
 }
 

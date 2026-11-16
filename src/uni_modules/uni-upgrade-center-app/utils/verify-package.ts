@@ -1,8 +1,7 @@
-// #ifdef UNI-APP-X
 /**
- * uni-app x 安装包 SHA256 校验
+ * 安装包 SHA256 校验（uni-app 与 uni-app x 共用）。
  *
- * 仅当发布记录开启 verify_sha256 时调用；uni1 不支持运行时校验，不参与。
+ * 仅当发布记录提供合法摘要时调用。
  * - sha256 为空：发布配置错误，不可重试
  * - 摘要不匹配或读取失败：文件可能损坏，可重新下载后重试
  */
@@ -34,4 +33,3 @@ export function verifyPackageSha256(filePath : string, sha256 : string | null,
     }
   })
 }
-// #endif

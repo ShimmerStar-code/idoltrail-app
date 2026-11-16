@@ -57,6 +57,7 @@ export interface UniUpgradeCenterResult {
   store_list: unknown[] | null
   min_uni_version: string | null
   sha256: string | null
+  verify_sha256?: boolean | null
 }
 
 /** 任务身份：把一次「检查」与后续的下载/安装/提醒串起来 */

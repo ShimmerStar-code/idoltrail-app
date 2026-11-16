@@ -20,6 +20,8 @@ export interface AppVersionInfo {
   download_url: string
   /** 安装包字节数，0 表示未录入 */
   file_size: number
+  /** APK 的 SHA256；空串表示历史记录未录入，不启用摘要校验 */
+  sha256?: string
   /** 渠道标签，如「内部测试版」；空串表示正式版 */
   channel: string
   /** 是否强制更新：1 时提示不可跳过 */

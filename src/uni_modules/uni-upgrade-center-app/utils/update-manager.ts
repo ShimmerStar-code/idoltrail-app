@@ -6,9 +6,7 @@
 import callCheckVersion, { isWgtPackage } from './call-check-version'
 import type { CheckUpdateOptions, UniUpgradeCenterResult } from './call-check-version'
 import { restart } from './'
-// #ifdef UNI-APP-X
 import { verifyPackageSha256 } from './verify-package'
-// #endif
 // #ifdef APP-ANDROID
 import { createNotificationProgress, finishNotificationProgress, cancelNotificationProgress, CreateNotificationProgressOptions, FinishNotificationProgressOptions } from '@/uni_modules/uts-progressNotification'
 import { probeFileSize } from './download'
@@ -621,9 +619,8 @@ function createManager() : UpdateManager {
           })
         }
       }
-      // 发布端开启 verify_sha256 时，先在安装前校验安装包 SHA256（仅 uni-app x）
+      // 发布记录带 SHA256 时，uni-app 与 uni-app x 都在安装前校验。
       const verifyThenInstall = () => {
-        // #ifdef UNI-APP-X
         if (packageInfo.verify_sha256 == true) {
           verifyPackageSha256(filePath, packageInfo.sha256, () => { install() },
             (message : string, retryable : boolean) => {
@@ -635,7 +632,6 @@ function createManager() : UpdateManager {
             })
           return
         }
-        // #endif
         install()
       }
       uni.showModal({

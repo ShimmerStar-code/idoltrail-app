@@ -137,6 +137,9 @@ jobs:
           "$cli" user login --username "$DCLOUD_USERNAME" --password "$DCLOUD_PASSWORD"
           "$cli" project open --path "$GITHUB_WORKSPACE"
 
+      - name: 升级中心纯 Node 回归
+        run: HBUILDERX_PATH="$RUNNER_TEMP/hbuilderx" node --test uni_modules/uni-upgrade-center-app/tests/*.test.cjs
+
       - name: HBuilder CLI 云打包 APK
         env:
           ANDROID_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
