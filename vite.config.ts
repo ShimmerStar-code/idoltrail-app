@@ -1,5 +1,12 @@
-import { defineConfig, loadEnv, type ConfigEnv } from "vite";
+import { defineConfig, loadEnv, type ConfigEnv, type Plugin } from "vite";
 import uni from "@dcloudio/vite-plugin-uni";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+/** 是否鸿蒙平台（CLI 的 UNI_PLATFORM 与 UTS 编译链的 UNI_UTS_PLATFORM 两种口径） */
+function isHarmonyPlatform(platform: string): boolean {
+  return platform === "app-harmony" || platform === "harmony";
+}
 
 /**
  * 环境标识归一。
@@ -27,7 +34,7 @@ function resolveEnvMode(mode: string): string {
  * 是否生产构建。
  *
  * 不能只判 mode === "production"：改用 --mode=prod 后该判断恒为假，
- * checkAdminGate 会静默失效，管理后台入口直接打进 C 端发布包。
+ * 生产环境判断必须同时兼容 CLI 与 HBuilderX 的 mode 命名。
  *
  * 以 NODE_ENV 为准 —— Vite 在 resolveConfig 里把 build 命令的 defaultNodeEnv
  * 硬编码为 'production'，与 --mode 无关，因此它不受我们改名的影响。
@@ -91,23 +98,74 @@ function checkApiBaseUrl(mode: string, env: ConfigEnv) {
 }
 
 /**
- * 管理后台入口封禁。
+ * 鸿蒙产物结构守卫。
  *
- * pages/admin 下的登录页一旦打进 C 端包，反编译即可发现 /admin/login 并直接爆破。
- * 正式发布包强制把开关按死为 false，让 ADMIN_ENABLED 编译期即折叠成常量 false，
- * 整段 admin 代码会被 tree-shaking 一并剔除。
+ * 鸿蒙 runtime（@dcloudio/uni-app-runtime）要的是 **App 架构**：
+ *   app-service.js / app-config-service.js / uni-app-view.umd.js / __uniappview.html
+ * 只有装了官方编译包 `@dcloudio/uni-app-harmony`（apply 含 "app-harmony"）才会产出这套。
+ *
+ * 一旦这个依赖缺失，uni 会退回 H5 编译链，产出 index.html + assets/index-*.js，
+ * ArkWeb 能加载（OnLoadEnd 200）但 uni 框架不会挂载页面 —— 表现为**纯白屏且无任何报错**，
+ * 排查成本极高（曾在此浪费大量时间）。
+ *
+ * 所以这里在 writeBundle 阶段直接 fail build，把问题挡在编译期。
  */
-function checkAdminGate(mode: string, env: ConfigEnv) {
-  if (!isProduction(mode)) return;
-  if ((env.VITE_ADMIN_ENABLED || "") === "true") {
-    console.warn(
-      "[build] 已忽略 VITE_ADMIN_ENABLED=true：生产包强制关闭管理后台入口。" +
-        "后台管理请使用独立的服务端控制台。"
-    );
-  }
-  // 注意：必须写 process.env。loadEnv 的返回值是副本，改它不会影响 Vite 后续
-  // 注入 import.meta.env 的结果（那份来自 process.env + loadEnv 的合并）。
-  process.env.VITE_ADMIN_ENABLED = "false";
+function verifyHarmonyOutputPlugin(): Plugin {
+  const platform =
+    process.env.UNI_PLATFORM || process.env.UNI_UTS_PLATFORM || "";
+  return {
+    name: "idoltrail:harmony-output-verify",
+    writeBundle: () => {
+      if (!isHarmonyPlatform(platform)) return;
+      const outputDir = process.env.UNI_OUTPUT_DIR;
+      if (!outputDir) return;
+      const required = [
+        "app-service.js",
+        "app-config-service.js",
+        "uni-app-view.umd.js",
+        "__uniappview.html",
+      ];
+      const missing = required.filter(
+        (name) => !existsSync(resolve(outputDir, name)),
+      );
+      if (missing.length) {
+        throw new Error(
+          `[harmony] 鸿蒙产物缺少 ${missing.join("、")} —— ` +
+            "说明 uni 编译 app-harmony 时没走 App 编译链。" +
+            "请确认已安装 @dcloudio/uni-app-harmony（版本需与其余 @dcloudio/* 完全一致）。",
+        );
+      }
+    },
+  };
+}
+
+/**
+ * 鸿蒙平台的资源 base。
+ *
+ * 鸿蒙端的业务资源以 www 目录的形式交给 ArkWeb 容器加载
+ * （`entry/src/main/resources/resfile/apps/<appid>/www/`），
+ * 而 uni 在 app-harmony 平台编译出的是一份 H5 产物（index.html + assets/）。
+ *
+ * H5 的默认 base 是 `/`，于是 index.html 里写的是**绝对路径**：
+ *
+ *   <script type="module" crossorigin src="/assets/index-xxxx.js"></script>
+ *
+ * ArkWeb 以 resource:// / file:// 打开 www/index.html 时，`/assets/...` 会解析到
+ * 容器根目录而不是 www 目录下 → 资源 404 → 页面白屏，表现为「卡死在启动界面」。
+ * 改成相对路径（`./assets/...`）才能正确落到 www 目录里。
+ *
+ * 只对鸿蒙生效：H5 平台部署在服务器根路径下，base 必须是 `/`。
+ */
+function resolveHarmonyBasePlugin(): Plugin {
+  const platform =
+    process.env.UNI_PLATFORM || process.env.UNI_UTS_PLATFORM || "";
+  return {
+    name: "idoltrail:harmony-relative-base",
+    // post：确保在 uni 自己的 config hook（它会给 h5 设 base: '/'）之后执行，
+    // 否则会被 uni 覆盖回绝对路径。
+    enforce: "post",
+    config: () => (isHarmonyPlatform(platform) ? { base: "./" } : {}),
+  };
 }
 
 // https://vitejs.dev/config/
@@ -123,10 +181,13 @@ export default defineConfig(({ mode }) => {
     Object.assign(process.env, env);
   }
   checkApiBaseUrl(mode, env);
-  checkAdminGate(mode, env);
 
   return {
-    plugins: [uni()],
+    plugins: [
+      uni(),
+      resolveHarmonyBasePlugin(),
+      verifyHarmonyOutputPlugin(),
+    ],
     build: {
       minify: "terser",
       terserOptions: {

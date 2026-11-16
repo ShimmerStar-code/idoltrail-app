@@ -1,0 +1,18 @@
+{
+  // 必须与 hvigor/hvigor-config.json5 的 modelVersion 完全一致，
+  // 且非空。DevEco 26（hvigor）的 modelVersionCheck 要求两处都有且相等，
+  // 缺一个就直接报 00303024 Configuration Error：
+  // "The project structure and configuration need to be upgraded before use."
+  //
+  // ⚠️ 本目录会被 HBuilderX 整文件覆盖到工程根 oh-package.json5，
+  // 模板自带的 modelVersion 与 dependencies 都会被覆盖掉，所以这里必须写全：
+  //   - modelVersion：与 hvigor-config.json5 一致（5.0.0）
+  //   - dependencies：模板里还有 hmr-for-uni-app（本地 har），
+  //     缺了它 ArkTS 的 `import '@uni_modules/hmr-for-uni-app'` 会得到 undefined，
+  //     EntryAbility.onWindowStageCreate 里 hmr.init() 直接抛 TypeError 导致应用闪退。
+  "modelVersion": "5.0.0",
+  "dependencies": {
+    "@dcloudio/uni-app-runtime": "5.36.2026111201",
+    "@uni_modules/hmr-for-uni-app": "./libs/uni_modules__hmr_for_uni_app.har"
+  }
+}
