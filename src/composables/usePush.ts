@@ -31,14 +31,19 @@ function pushEnabled(): boolean {
   return PUSH_ENABLED;
 }
 
-/** uni-push 插件是否真的装上了（装了才有这些 API） */
+/**
+ * uni-push 插件是否真的装上了（装了才有这些 API）。
+ *
+ * ⚠️ 这里**刻意不做条件编译**：
+ *   官方条件编译宏表里 `APP-PLUS` 只覆盖 Android/iOS，
+ *   鸿蒙（HarmonyOS Next）用 `APP-HARMONY` —— 而 `APP-HARMONY` 在本项目
+ *   编译 app-harmony 时**不成立**（uni-app 传统条件编译只认 `APP-PLUS` 系）。
+ *   ⇒ 之前用 `#ifdef APP-PLUS` 判断，鸿蒙恒走「未集成」分支：
+ *   getPushClientId / onPushMessage 全部不可用（鸿蒙收不到任何推送）。
+ *   运行时 typeof 检查对 Android/iOS/鸿蒙/其它端**都正确**。
+ */
 function pluginReady(): boolean {
-  // #ifdef APP-PLUS
   return typeof (uni as any).getPushClientId === "function";
-  // #endif
-  // #ifndef APP-PLUS
-  return false;
-  // #endif
 }
 
 /**
@@ -108,12 +113,17 @@ const PUSH_CHANNEL_ID = "idoltrail_push";
 /**
  * 创建 Android 通知渠道。
  *
- * 只在 Android 执行：iOS 无渠道概念。
+ * 只在 Android 执行：iOS 无渠道概念，鸿蒙（HarmonyOS Next）用系统通知，
+ * 没有这套 channel API。
  * 幂等：Android 侧重复 setPushChannel 不会重建渠道（官方说明渠道一旦建立不可改配置），
  * 所以每次启动调用是安全的。
+ *
+ * ⚠️ 这里只用 `#ifdef ANDROID`（不套 APP-PLUS）：
+ *   鸿蒙编译时 APP-PLUS 宏不成立 ⇒ 整个函数会被剔除，
+ *   而 initPush 里是无条件调用它的 ⇒ 会变成「调用不存在的函数」编译失败。
+ *   保留函数体 + 宏内空实现，鸿蒙侧调用是安全的空操作。
  */
 function ensurePushChannel() {
-  // #ifdef APP-PLUS
   // #ifdef ANDROID
   try {
     const manager = (uni as any).getChannelManager();
@@ -126,7 +136,6 @@ function ensurePushChannel() {
   } catch (e) {
     console.warn("[push] 创建通知渠道失败", e);
   }
-  // #endif
   // #endif
 }
 
@@ -453,11 +462,15 @@ export function initPush() {
   if (inited) return;
   inited = true;
 
-  // #ifdef APP-PLUS
-  // 依赖前提：manifest.json 已配置 app-plus.distribute.sdkConfigs.push.unipush
-  // = { version:"2", offline:true }，编译器才会注入 @dcloudio/uni-push 的入口，
-  // 运行时才会注册 uni.getPushClientId（pluginReady() 检查的就是它）。
-  // 缺任一项，initPush 会在上面的 pluginReady() 处直接静默 return。
+  // 依赖前提（各端各自勾选）：
+  //   Android/iOS：manifest.json → app-plus.distribute.sdkConfigs.push.unipush
+  //                = { version:"2", offline:true }，编译器才会注入 @dcloudio/uni-push
+  //   鸿蒙：      manifest.json → app-harmony.distribute.modules.uni-push
+  //   缺任一项，initPush 会在上面的 pluginReady() 处直接静默 return。
+  //
+  // ⚠️ 下面这段**不能**包在 `#ifdef APP-PLUS` 里：
+  //   鸿蒙编译时 APP-PLUS 宏不成立（鸿蒙用 APP-HARMONY），
+  //   整块被剔除 ⇒ 鸿蒙既不注册 onPushMessage、也不取 cid（收不到任何推送）。
   //
   // uni.onPushMessage 是 uni-push 2.0 的官方消息回调：
   //   type=receive —— App 在前台时收到消息（在线推送，不依赖厂商通道）
@@ -486,10 +499,14 @@ export function initPush() {
     console.warn("[push] onPushMessage 注册失败", e);
   }
 
+  // #ifdef APP-PLUS
   // plus.push 兜底：与上面的 onPushMessage 互为补充，由 handleClickOnce /
   // handleForegroundOnce 去重后不会重复处理。
   // 刻意保留是因为 onPushMessage 并非在所有基座 / ROM 上都稳定派发，
   // 一旦只有它而没有兜底，前台消息与被杀后拉起的点击都会静默丢失，且无从排查。
+  //
+  // ⚠️ 这一段只在 Android/iOS 生效：plus.push 是 5+ App 的原生 API，
+  //   鸿蒙没有 plus 运行时（鸿蒙走上面的 uni.onPushMessage）。
   try {
     plus.push.addEventListener("receive", (msg: any) =>
       handleForegroundOnce(msg),
@@ -498,8 +515,10 @@ export function initPush() {
   } catch (e) {
     console.warn("[push] plus.push 事件注册失败", e);
   }
+  // #endif
 
   // 通知渠道（Android 8+）：必须先建好渠道，厂商通道通知才不会落到默认渠道。
+  // 内部有 ANDROID 宏与 try/catch，鸿蒙/iOS 调用是安全的空操作。
   ensurePushChannel();
 
   // ── 注册前置：登录之前就把 uni-push 的 SDK 注册跑起来 ──────────────
@@ -528,7 +547,6 @@ export function initPush() {
     // syncPushToken 内部会判登录态，未登录时是 no-op。
     void syncPushToken();
   });
-  // #endif
 }
 
 /** onShow 时把冷启动缓存的点击事件补跳掉 */
