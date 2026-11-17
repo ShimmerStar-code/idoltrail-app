@@ -77,6 +77,22 @@
   鸿蒙推送的厂商凭据在 **DCloud 后台**配置（不在 manifest 里）。
 - 鸿蒙没有 `plus.*`，所以 `plus.push` 兜底不适用；只走 `uni.onPushMessage`。
 - 服务端对鸿蒙 cid 无需特殊处理：厂商判定只看 `push_vendor`（鸿蒙机多为华为/荣耀 ⇒ 非小米）。
+- ⚠️ **必须补 `ohos.permission.APP_TRACKING_CONSENT` 权限**，否则鸿蒙上 uni-push
+  初始化被拒（读 OAID 失败）⇒ **取不到 cid ⇒ 离线推送完全不通**（日志里连个推
+  SDK 的初始化日志都没有）。官方依据：uniapp.dcloud.net.cn/tutorial/harmony/runbuild.html
+  （权限写在 `harmony-configs/entry/src/main/module.json5` 的 `module.requestPermissions`）。
+- ⚠️ **鸿蒙不需要「订阅弹窗」**（那是 MIUI 特有）：华为侧要求的是在 AGC 后台
+  **申请消息类型（自分类）+ 场景说明**，并保证「下发内容与场景一致、下发对象是
+  订阅用户」；我们本来就只推给订阅者 ⇒ 天然满足。
+  ⚠️ 但 AGC 里写的场景必须与实现一致（写了的「日程提醒/加入系统日历」我们还没做
+  ⇒ 要么实现，要么改掉文案，否则审核/核查有风险）。
+- ⚠️ **`harmony-configs` 是整文件覆盖**（覆盖发生在 HBuilderX 生成工程之后）：
+  - 覆盖 `entry/src/main/module.json5` ⇒ DCloud 自动注入的
+    `metadata`（GETUI_APPID / client_id / GETUI_VERIFY_APPID）会被冲掉
+    ⇒ **必须在我们那份里写回**（后台换凭据时要同步）。
+  - `entry/src/main/resources/base/element/string.json` 是**纯 JSON**（不是 json5）
+    ⇒ **不能写注释**（写了报 `11203002 Config Error`）；`.json5` 才允许注释。
+  - 覆盖文件要**写全模板原有条目**，少一条 ⇒ `$string:xxx` 解析不到 ⇒ 编译失败。
 
 ### 鸿蒙：必须装 `@dcloudio/uni-app-harmony`（缺了就是白屏）
 
