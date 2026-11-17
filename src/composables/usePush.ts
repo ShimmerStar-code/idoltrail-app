@@ -15,6 +15,7 @@
 import { pushApi } from "@/api/push";
 import { PUSH_ENABLED } from "@/utils/env";
 import { getDeviceId, getPushPlatform, getPushVendor } from "@/utils/device";
+import { getAccessToken } from "@/utils/storage";
 import { useNotificationStore } from "@/stores/notification";
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
@@ -22,9 +23,23 @@ import { syncXiaomiSubscribeState } from "@/utils/xiaomiSubscribe";
 
 // 注：本文件与 stores/user.ts 曾相互 import，靠「顶层不执行」侥幸不出错，
 // 但 Vite 构建会因此告警 Circular chunk，且 chunk 求值顺序不可控。
-// 现在改为在本文件内**惰性引入** user store（见 syncPushToken / unbindPushToken），
-// 模块级已不再 import stores/user.ts，循环已断开。新增代码请保持这个结构：
-// 需要 user store 时用 `await import(...)`，不要在文件顶部静态 import。
+//
+// 现在**彻底不依赖 user store**：登录态改读 storage 里的 access token
+// （见 utils/storage.ts 的 getAccessToken）—— user store 只被 stores/user.ts
+// 单向引用，循环彻底断开。
+//
+// ⚠️ 为什么**不用** `await import("@/stores/user")` 惰性引入：
+//   官方口径「App 平台要求单文件（output.format = iife），动态 import 会触发
+//   代码分割」，App 端本来就不该有动态 import；
+//   而 Vite 为动态 import 生成的预加载助手里有
+//   `new URL("app-service.js", document.baseURI)` ——
+//   **逻辑层既没有 URL 也没有 document**（鸿蒙 JS 引擎），
+//   动态 import 一执行就抛 `ReferenceError` ⇒ 逻辑层初始化中断
+//   （页面卡死 + `initPush()` 没跑 ⇒ 推送回调不注册、cid 取不到）。
+//   实测（2026-11-17 云真机日志）：
+//     com.idoltrail.app.hm/JSAPP: ReferenceError: URL is not defined
+//
+//   ⇒ 新增代码请保持这个结构：**不要在本工程引入动态 import**。
 
 /** 推送总开关，读取收口在 utils/env.ts。'false' / 未定义 → 全部走 no-op */
 function pushEnabled(): boolean {
@@ -664,12 +679,14 @@ function requestPushClientId(): Promise<string> {
  */
 export async function syncPushToken(): Promise<boolean> {
   if (!pushEnabled()) return false;
-  // 惰性引入：user store 在登录/刷新成功后反过来调本模块上报 cid，
-  // 若这里再静态 import 就构成循环依赖（stores/user -> composables/usePush
-  // -> stores/user），Vite 构建会告警且 chunk 求值顺序不可控。
-  const { useUserStore } = await import("@/stores/user");
-  const userStore = useUserStore();
-  if (!userStore.isLoggedIn) {
+  // 登录态判定：读 storage 里的 access token（不依赖 user store，避免循环依赖
+  // 与动态 import —— 动态 import 会让 Vite 注入 document.baseURI 的预加载代码，
+  // 在鸿蒙逻辑层直接抛 ReferenceError，详见本文件顶部注释）。
+  //
+  // ⚠️ 口径比 user store 的 isLoggedIn 略宽（store 还要求已拉到 user 信息、
+  //   且不需要补签协议）：这里只要有有效 access token 就允许上报 cid。
+  //   上报接口本身带 token、由后端鉴权，多上报一次不会串号。
+  if (!getAccessToken()) {
     // 未登录是正常状态（游客浏览）。注册已在 initPush 时前置完成，
     // 这里只是「不绑定」—— 等用户登录成功后会自动补一次绑定。
     pushDiagOnce("anon", "[push] 跳过 cid 绑定：当前未登录");
@@ -733,10 +750,9 @@ async function reportCid(cid: string): Promise<boolean> {
 /** 登出 / 切换账号时解绑，避免把上一个账号的通知推给本机用户 */
 export async function unbindPushToken(): Promise<void> {
   if (!pushEnabled()) return;
-  // 同 syncPushToken：惰性引入以避开与 user store 的循环依赖
-  const { useUserStore } = await import("@/stores/user");
-  const userStore = useUserStore();
-  if (!userStore.accessToken) return;
+  // 同 syncPushToken：读 storage 判登录态，不依赖 user store（也不引入动态 import，
+  // 理由见本文件顶部注释）。
+  if (!getAccessToken()) return;
   try {
     await pushApi.unbindPushToken(getDeviceId());
   } catch (e) {

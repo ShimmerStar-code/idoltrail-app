@@ -39,6 +39,34 @@
   ⚠️ **不能用 `console.log` 的文案做判据**：生产构建开了 `drop_console`，
   console 的参数字面量会被 tree-shake 掉（曾因此误判「代码没编进去」）。
 
+### 逻辑层禁止动态 import（鸿蒙没有 `document`、没有全局 `URL`）
+
+- **现象**（2026-11-17 云真机日志）：鸿蒙商用版（HarmonyOS NEXT）上 App **卡死**，
+  日志只有一行：
+  ```
+  com.idoltrail.app.hm/JSAPP: ReferenceError: URL is not defined
+  ```
+  连带症状：铃铛未读数不刷新、`initPush()` 没跑、`onPushMessage` 没注册、cid 取不到。
+- **根因**：`await import(...)` 会让 Vite 生成动态 import 的**预加载助手**：
+  ```js
+  new URL("app-service.js", document.baseURI).href
+  ```
+  而**逻辑层跑在 ArkTS 的 JS 引擎里，既没有 `document` 也没有全局 `URL`**
+  （社区版 OpenHarmony 模拟器上有，所以只在真机/云真机暴露）
+  ⇒ 逻辑层初始化中断 ⇒ 页面卡死 + 推送全链路失效。
+- **官方口径**：App 平台要求单文件（`output.format = iife`），**动态 import 会触发代码分割**，
+  本来就不该用 ⇒ 一律静态 import。
+- **本工程的处理**：
+  - `usePush.ts` / `xiaomiSubscribe.ts` 里原本用 `await import("@/stores/user")`
+    判登录态 ⇒ 改为读 `utils/storage.ts` 的 `getAccessToken()`
+    （顺带彻底断开 `stores/user ↔ usePush` 的循环依赖）。
+  - `vite.config.ts` 注入 `URL` polyfill（**兜底**，正常路径已无 `new URL`）。
+  - `vite.config.ts` 的 `verifyHarmonyOutputPlugin()` 增加**构建期守卫**：
+    逻辑层产物里出现 `new URL(` / `document.` 就 **fail build**，
+    防止将来有人引入动态 import 时只能靠真机日志才发现。
+- **红线**：本工程**禁止 `await import(...)`**。需要"避免循环依赖"时，
+  用「读 storage」或「调整依赖方向」，不要用动态 import。
+
 ### 鸿蒙推送：uni-push 2.0 **支持鸿蒙**（别再按「鸿蒙没有推送」处理）
 
 - 编译器侧已声明鸿蒙的 uni-push extapi

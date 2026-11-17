@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv, type ConfigEnv, type Plugin } from "vite";
 import uni from "@dcloudio/vite-plugin-uni";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /** 是否鸿蒙平台（CLI 的 UNI_PLATFORM 与 UTS 编译链的 UNI_UTS_PLATFORM 两种口径） */
@@ -28,6 +28,71 @@ const MODE_ALIAS: Record<string, string> = {
 
 function resolveEnvMode(mode: string): string {
   return MODE_ALIAS[mode] ?? mode;
+}
+
+/**
+ * 注入到**每个产物最前面**的 URL polyfill。
+ *
+ * ## 为什么需要
+ *
+ * 鸿蒙（HarmonyOS NEXT 商用版）的 JS 引擎没有全局 `URL`，也没有 `document`，
+ * 而 **Vite 的动态 import 预加载助手**里正好有：
+ *
+ *     new URL("app-service.js", document.baseURI).href
+ *
+ * 只要产物里存在动态 import（`await import(...)`），这段就会被执行 →
+ * `ReferenceError: URL is not defined` → **逻辑层初始化中断**：
+ * 页面停在白屏（用户反馈"卡死"）、`initPush()` 没执行 →
+ * `uni.onPushMessage` 没注册、cid 取不到、铃铛未读数不刷新。
+ *
+ * 云真机日志实证（2026-11-17）：
+ *   com.idoltrail.app.hm/JSAPP: ReferenceError: URL is not defined
+ *
+ * ## 为什么放 banner 而不是 main.ts
+ *
+ * 逻辑层产物是单文件 IIFE（App 平台要求），banner 位于 IIFE 之前，
+ * **必然早于所有模块代码执行**；
+ * 而写在 main.ts 里要依赖 ESM 的 import 求值顺序，遇到模块提升/摇树就可能失效
+ * （实测：独立 polyfill 模块在鸿蒙产物里根本没进去）。
+ *
+ * ## 实现
+ *
+ * 只实现 Web 标准 URL 里被实际用到的部分（构造 + 常用只读属性 + toString）。
+ * 标准环境（有原生 URL）下**完全不覆盖**。
+ */
+const URL_POLYFILL_BANNER = `;(function(){if(typeof globalThis.URL==="function")return;function p(i,b){var h=String(i==null?"":i).trim();if(b&&!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(h)){var B=String(b).trim();var M=/^([a-zA-Z][a-zA-Z0-9+.-]*:)\\x2f\\x2f([^/?#]*)([^?#]*)(\\?[^#]*)?(#.*)?$/.exec(B);if(M){var s=M[1],a=M[2],p=M[3]||"",q=M[4]||"",r=M[5]||"";if(h.charAt(0)==="/")h=s+"//"+a+h;else if(h.charAt(0)==="?")h=s+"//"+a+p+h;else if(h.charAt(0)==="#")h=s+"//"+a+p+q+h;else h=s+"//"+a+p.replace(/[^/]*$/,"")+h;}}var m=/^([a-zA-Z][a-zA-Z0-9+.-]*:)\\x2f\\x2f([^/?#]*)([^?#]*)(\\?[^#]*)?(#.*)?$/.exec(h);if(!m){var hi=h.indexOf("#"),hf=hi>=0?h.slice(hi):"",hn=hi>=0?h.slice(0,hi):h,qi=hn.indexOf("?"),qs=qi>=0?hn.slice(qi):"",pa=qi>=0?hn.slice(0,qi):hn;return{protocol:"",host:"",hostname:"",port:"",pathname:pa,search:qs,hash:hf,origin:"null",username:"",password:""};}var pr=m[1],au=m[2],pth=m[3]||"",se=m[4]||"",ha=m[5]||"",us="",pw="",ho=au,at=au.lastIndexOf("@");if(at>=0){var cr=au.slice(0,at);ho=au.slice(at+1);var ci=cr.indexOf(":");us=ci>=0?cr.slice(0,ci):cr;pw=ci>=0?cr.slice(ci+1):"";}var hn2=ho,po="",co=ho.lastIndexOf(":");if(co>=0&&ho.indexOf("]")<co){hn2=ho.slice(0,co);po=ho.slice(co+1);}return{protocol:pr,host:ho,hostname:hn2,port:po,pathname:pth||"/",search:se,hash:ha,origin:pr+"//"+ho,username:us,password:pw};}function U(i,b){this._p=p(i,b);}Object.defineProperties(U.prototype,{protocol:{get:function(){return this._p.protocol}},host:{get:function(){return this._p.host}},hostname:{get:function(){return this._p.hostname}},port:{get:function(){return this._p.port}},pathname:{get:function(){return this._p.pathname}},search:{get:function(){return this._p.search}},hash:{get:function(){return this._p.hash}},origin:{get:function(){return this._p.origin}},username:{get:function(){return this._p.username}},password:{get:function(){return this._p.password}},href:{get:function(){return this.toString()}}});U.prototype.toString=function(){var x=this._p,s=x.protocol?x.protocol+"//"+x.host:"";if(x.username)s+=x.password?x.username+":"+x.password+"@":x.username+"@";s+=x.pathname||"";s+=x.search||"";s+=x.hash||"";return s;};U.createObjectURL=function(){return"";};U.revokeObjectURL=function(){};try{globalThis.URL=U;}catch(e){console.warn("[polyfill] URL install failed",e);}})();`;
+
+/**
+ * 注入 URL polyfill + 关闭 modulepreload polyfill。
+ *
+ * ⚠️ 必须用 plugin 的 `config` 钩子（而不是直接写在 build 里）：
+ *   uni-app 的 vite 插件会**接管 build 配置**，写在用户 config 的
+ *   `build.rollupOptions.output.banner` / `build.modulePreload` 会被它覆盖掉
+ *   （实测：直接写在 build 里，产物里既没有 polyfill，`new URL(` 也仍在）。
+ *
+ * `enforce: "post"` ⇒ 本插件的配置在 uni 插件之后合并 ⇒ 后者覆盖前者 ✓。
+ */
+function urlPolyfillPlugin(): Plugin {
+  return {
+    name: "idoltrail:url-polyfill",
+    enforce: "post",
+    config() {
+      return {
+        build: {
+          // 逻辑层没有 document ⇒ Vite 的 modulepreload polyfill
+          // （new URL("app-service.js", document.baseURI)）会抛 ReferenceError。
+          modulePreload: {
+            polyfill: false,
+          },
+          rollupOptions: {
+            output: {
+              banner: URL_POLYFILL_BANNER,
+            },
+          },
+        },
+      };
+    },
+  };
 }
 
 /**
@@ -130,11 +195,45 @@ function verifyHarmonyOutputPlugin(): Plugin {
       );
       if (missing.length) {
         throw new Error(
-          `[harmony] 鸿蒙产物缺少 ${missing.join("、")} —— ` +
-            "说明 uni 编译 app-harmony 时没走 App 编译链。" +
-            "请确认已安装 @dcloudio/uni-app-harmony（版本需与其余 @dcloudio/* 完全一致）。",
+          `[harmony] 产物缺少 ${missing.join("、")} —— ` +
+            "说明 uni 编译 app-harmony 时没走 App 架构，" +
+            "请确认已安装 @dcloudio/uni-app-harmony 且版本与其余 @dcloudio/* 完全一致。",
         );
       }
+
+      // ── 逻辑层不能引用 document / new URL ────────────────────────
+      //
+      // 逻辑层跑在 ArkTS 的 JS 引擎里：**没有 document，也没有全局 URL**
+      // （鸿蒙商用版；社区版模拟器上有，所以问题只在真机/云真机暴露）。
+      //
+      // 一旦产物里出现 `new URL(...)` / `document.xxx`，来源几乎必然是
+      // **Vite 为动态 import 生成的预加载助手**：
+      //
+      //     new URL("app-service.js", document.baseURI).href
+      //
+      // 它一执行就抛 `ReferenceError: URL is not defined` ⇒ 逻辑层初始化中断
+      // ⇒ 页面卡死 + initPush() 没跑（推送回调不注册、cid 取不到）。
+      //
+      // 官方口径「App 平台要求单文件（output.format = iife），动态 import
+      // 会触发代码分割」⇒ **本工程不允许出现动态 import**，
+      // 这里在构建期直接拦住，避免回归时只能靠真机日志才发现。
+      const logicLayer = resolve(outputDir, "app-service.js");
+      if (existsSync(logicLayer)) {
+        const code = readFileSync(logicLayer, "utf8");
+        const offenders: string[] = [];
+        if (/new\s+URL\s*\(/.test(code)) offenders.push("new URL(");
+        if (/\bdocument\s*\./.test(code)) offenders.push("document.");
+        if (offenders.length) {
+          throw new Error(
+            `[harmony] 逻辑层产物引用了 ${offenders.join(" / ")} —— ` +
+              "鸿蒙逻辑层没有 document 与全局 URL，执行到就会抛 ReferenceError " +
+              "（表现为页面卡死 + 推送全链路失效）。" +
+              "来源通常是动态 import（Vite 的 modulepreload 预加载助手）：" +
+              "请改用静态 import（本工程禁止 await import(...)）。",
+          );
+        }
+      }
+
     },
   };
 }
@@ -187,12 +286,37 @@ export default defineConfig(({ mode }) => {
       uni(),
       resolveHarmonyBasePlugin(),
       verifyHarmonyOutputPlugin(),
+      urlPolyfillPlugin(),
     ],
     build: {
       minify: "terser",
+      // 关掉 Vite 的 modulepreload polyfill。
+      //
+      // ⚠️ 必须关：那段 polyfill 会用 `new URL("app-service.js", document.baseURI)`
+      // 预加载动态 import 的依赖，而**逻辑层既没有 URL 也没有 document**
+      // （鸿蒙 JS 引擎）⇒ 动态 import 一执行就抛 ReferenceError，逻辑层初始化中断。
+      // App 端本来也不需要 modulepreload（没有 <link rel=modulepreload>）。
+      modulePreload: {
+        polyfill: false,
+      },
+      rollupOptions: {
+        output: {
+          // 注入 URL polyfill（必须在所有模块之前执行）。
+          // 详见 URL_POLYFILL_BANNER 的注释。
+          banner: URL_POLYFILL_BANNER,
+        },
+      },
       terserOptions: {
         compress: {
-          drop_console: true,   // 生产包去掉 console.log/warn
+          // 生产包去掉 console.log/warn。
+          //
+          // ⚠️ VITE_KEEP_CONSOLE=1 时保留（默认关闭，行为不变）：
+          //   排查「线上包为什么没反应」时需要看日志，而鸿蒙真机/云真机上
+          //   JS console **会进 hilog**（tag JSAPP）⇒ 带日志的包能直接读到
+          //   `[push] 预注册完成` / `[push] 取不到 cid` 这类诊断。
+          //   只在需要排查时临时打开，别常态化打开（包体会变大、日志会刷屏）。
+          // ⚠️ env 的值是**字符串**，"false" 也是真值 ⇒ 必须显式比较。
+          drop_console: env.VITE_KEEP_CONSOLE !== "true",
           drop_debugger: true,
         },
       },

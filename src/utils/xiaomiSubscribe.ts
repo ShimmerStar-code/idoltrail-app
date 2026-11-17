@@ -24,6 +24,7 @@ import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 import { pushApi } from "@/api/push";
 import { ensureSystemPermission } from "@/utils/privacy";
+import { getAccessToken } from "@/utils/storage";
 
 // UTS 插件只在 App 平台存在，H5 / 小程序端 import 不到 → 用条件编译隔离。
 // 类型声明见 src/types/xiaomi-subscribe.d.ts。
@@ -429,8 +430,16 @@ export function syncXiaomiSubscribeState(): Promise<boolean> {
     if (state !== "enabled" && state !== "disabled") {
       return false;
     }
-    const { useUserStore } = await import("@/stores/user");
-    if (!useUserStore().isLoggedIn) return false;
+      // 登录态判定：读 storage 的 access token。
+      //
+      // ⚠️ 不要用 `await import("@/stores/user")`：
+      //   App 平台要求单文件（output.format = iife），动态 import 会让 Vite
+      //   注入 `new URL(..., document.baseURI)` 的预加载代码，
+      //   而**逻辑层没有 document**（鸿蒙 JS 引擎）⇒ 抛 ReferenceError
+      //   ⇒ 逻辑层初始化中断（页面卡死 + 推送全链路不工作）。
+      //   详见 src/composables/usePush.ts 顶部注释。
+      if (!getAccessToken()) return false;
+
 
     setSubscribed(state === "enabled");
     await pushApi.reportXiaomiSubscribe(state === "enabled");
