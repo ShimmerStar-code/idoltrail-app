@@ -1141,6 +1141,16 @@ exports.main = async (event, context) => {
           sent += batch.length
           const result = { batch: i, size: batch.length, ok: true, errCode: 0, errMsg: 'success' }
           if (direct.taskid) result.taskId = direct.taskid
+          // request_id：个推侧本次下发的唯一号，**华为等厂商侧也用它关联**
+          // （个推转发给厂商时会把同一个 request_id 带过去）⇒
+          // 排查「个推说 successed_offline、厂商侧却说没收到」时，
+          // 拿这个值去华为 AGC 查即可定位到具体那一次下发。
+          //
+          // ⚠️ 之前没往外透 ⇒ 只能去个推后台翻明细才能拿到，
+          //   现在日志与返回结果里都带上，服务端也可以落库。
+          if (direct.requestBody && direct.requestBody.request_id) {
+            result.request_id = direct.requestBody.request_id
+          }
           // 逐 cid 送达状态（入队瞬间的回执快照）。
           // ⚠️ 可能为空：Getui 在这一步不一定回明细（任务尚未真正投递时）。
           //   空不表示失败，服务端应理解为「暂无可用回执」，而不是「全部失败」。
@@ -1152,6 +1162,7 @@ exports.main = async (event, context) => {
           results.push(result)
           console.log(
             `[unipush-send] batch ${i} (direct notification) ok, ${batch.length} 台, taskid=${direct.taskid || ''}` +
+            (result.request_id ? `, request_id=${result.request_id}` : '') +
             (result.delivery_summary
               ? `, 回执 delivered=${result.delivery_summary.delivered} ignored=${result.delivery_summary.ignored} failed=${result.delivery_summary.failed}`
               : ', 回执暂不可用')
