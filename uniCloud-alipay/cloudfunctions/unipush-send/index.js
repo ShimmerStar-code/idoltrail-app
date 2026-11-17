@@ -207,6 +207,19 @@ function verify(event) {
     xmChannelId: xmChannelId,
     xmTemplateId: xmTemplateId,
     xmTemplateParam: xmTemplateParam,
+    // hasXmFields：请求里**是否存在** xm_* 字段（区别于「值为空」）。
+    //
+    // ⚠️ 这是"是否小米批次"的判据：服务端按厂商分组下发，
+    //   小米批次会显式带这三个 key；其它厂商的请求里**根本没有**这些 key。
+    //   下发时据此决定要不要使用小米专属字段与环境变量兜底
+    //   （否则会给华为/OPPO/vivo 的消息塞上小米的 channel_id 与模板 id）。
+    //
+    // ⚠️ 不参与签名：签名口径固定 8 个 key，缺省按空串算，两端一致。
+    hasXmFields:
+      !!(event &&
+        (event.xm_channel_id !== undefined ||
+          event.xm_template_id !== undefined ||
+          event.xm_template_param !== undefined)),
     debugRequestBody: debugRequestBody
   }
 }
@@ -971,9 +984,23 @@ exports.main = async (event, context) => {
   // 取值优先级：**请求参数 > 环境变量**。
   //   请求参数已在 verify() 里校验过签名（受生产密钥保护），所以按请求覆盖是安全的；
   //   环境变量作为缺省值，保证老调用方（不传该参数）行为不变。
-  const xmChannelId = String(
-    (v && v.xmChannelId) || process.env.UNIPUSH_XM_CHANNEL_ID || ''
-  ).trim()
+    const xmChannelId = String(
+      // ⚠️ 只有**请求里显式带了** xm_* 字段（= 服务端判定为「小米批次」才下发）
+      // 才使用环境变量兜底。
+      //
+      // 为什么：服务端已按厂商分组下发 —— 非小米批次（华为/OPPO/vivo/鸿蒙…）
+      // 的请求里**根本没有** xm_channel_id / xm_template_id 这两个 key。
+      // 若这里无条件用 env 兜底，就会把**小米的 /extra.channel_id 与模板 id**
+      // 塞进发往其它厂商的请求 ⇒ 厂商侧收到不认识的厂商专属字段，
+      // 可能判为参数非法直接拒收（而个推仍回 successed_offline ⇒ 极难排查）。
+      //
+      // ⚠️ 小米批次的取值口径**完全不变**（服务端会显式带上这三个字段），
+      //   所以小米的下发形态不受影响。
+      v && v.hasXmFields
+        ? (v && v.xmChannelId) || process.env.UNIPUSH_XM_CHANNEL_ID || ''
+        : ''
+    ).trim()
+
 
   // 小米模板 id（/extra.template_id）与模板填充参数（/extra.template_param）。
   //
@@ -981,12 +1008,18 @@ exports.main = async (event, context) => {
   // 只带 channel_id 会被小米侧拒收（入队成功但设备收不到，且服务端无错误日志）。
   //
   // 取值优先级同 channel_id：**请求参数 > 环境变量**。
-  const xmTemplateId = String(
-    (v && v.xmTemplateId) || process.env.UNIPUSH_XM_TEMPLATE_ID || ''
-  ).trim()
-  const rawTemplateParam = String(
-    (v && v.xmTemplateParam) || process.env.UNIPUSH_XM_TEMPLATE_PARAM || ''
-  )
+    const xmTemplateId = String(
+      // 同上：非小米批次不得使用环境变量兜底（见 xmChannelId 处注释）。
+      v && v.hasXmFields
+        ? (v && v.xmTemplateId) || process.env.UNIPUSH_XM_TEMPLATE_ID || ''
+        : ''
+    ).trim()
+    const rawTemplateParam = String(
+      v && v.hasXmFields
+        ? (v && v.xmTemplateParam) || process.env.UNIPUSH_XM_TEMPLATE_PARAM || ''
+        : ''
+    )
+
   // 模板参数净化：小米对值有硬性约束（禁 emoji/禁 \p{So}/长度≤128/禁纯空格），
   // 违反会被整条拒收且无任何日志 ⇒ 统一在下发前净化。
   const xmTemplateParam = sanitizeTemplateParam(rawTemplateParam, warnings)
