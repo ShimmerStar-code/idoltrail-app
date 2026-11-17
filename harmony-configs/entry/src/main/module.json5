@@ -1,0 +1,89 @@
+{
+  // 鸿蒙权限声明（覆盖 HBuilderX 自动生成的 entry/src/main/module.json5）。
+  //
+  // ⚠️ 为什么必须覆盖：DCloud 的鸿蒙工程模板默认只声明 ohos.permission.INTERNET，
+  //    而官方明确要求：**uniPush 初始化时需要读取 OAID，对应
+  //    ohos.permission.APP_TRACKING_CONSENT 权限**
+  //    （uniapp.dcloud.net.cn/tutorial/harmony/runbuild.html）
+  //    缺它 ⇒ 鸿蒙上 uni-push 初始化被拒 ⇒ 取不到 cid ⇒ 离线推送完全不通
+  //    （鸿蒙真机/云真机日志里连个推 SDK 的初始化日志都没有）。
+  //
+  // ⚠️ HBuilderX 会把 harmony-configs 下的内容**整文件覆盖**到鸿蒙工程，
+  //    所以这里必须写全（少写一项 ⇒ 模板里的 abilities/pages 等丢失 ⇒ 编译失败）。
+  //    本文件基于 HBuilderX 5.36 的模板生成；升级 HBuilderX 后请重新核对一次。
+  //
+  // ⚠️ metadata（GETUI_APPID / client_id / GETUI_VERIFY_APPID）由 HBuilderX
+  //    按 DCloud 后台的鸿蒙推送配置自动注入，**不要在这里手写**（写死会与
+  //    后台配置不一致，且属于凭据）。
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "phone"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:layered_image",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:startIcon",
+        "startWindowBackground": "$color:start_window_background",
+        "exported": true,
+        "skills": [
+          {
+            "entities": [
+              "entity.system.home"
+            ],
+            "actions": [
+              "action.system.home"
+            ]
+          }
+        ]
+      }
+    ],
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.INTERNET"
+      },
+      {
+        // uni-push 初始化读 OAID 所需（鸿蒙的"跟踪同意"权限）。
+        // reason 文案定义在 entry/src/main/resources/base/element/string.json 的
+        // Reason_TRACKING（同一目录下的覆盖文件）。
+        "name": "ohos.permission.APP_TRACKING_CONSENT",
+        "reason": "$string:Reason_TRACKING",
+        "usedScene": {
+          "when": "inuse"
+        }
+      }
+    ],
+    // ⚠️ 这三项原本由 HBuilderX 在生成鸿蒙工程时按 DCloud 后台的鸿蒙推送配置
+    //    自动注入（uni-push 的个推 AppID / 华为 AGC client_id / 校验 AppID）。
+    //    但 HBuilderX 的覆盖顺序是「先生成工程 → 再用 harmony-configs 整文件覆盖」
+    //    ⇒ 我们一旦覆盖 module.json5，它们就会被冲掉 ⇒ 必须在这里写回。
+    //
+    // ⚠️ 属**应用标识**（不是私钥/密钥），但仍请注意：
+    //    若在 DCloud 后台更换了鸿蒙推送凭据，这里必须同步更新，
+    //    否则鸿蒙上 uni-push 初始化会拿不到通道（离线推送不通）。
+    "metadata": [
+      {
+        "name": "GETUI_APPID",
+        "value": "8LSaaD9EOF85iM46pa3mM"
+      },
+      {
+        "name": "client_id",
+        "value": "6917620190054968736"
+      },
+      {
+        "name": "GETUI_VERIFY_APPID",
+        "value": "0Zjxd09Myh6Hh6FmEHGvTA"
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  // 鸿蒙字符串资源（覆盖 HBuilderX 自动生成的 entry/src/main/resources/base/element/string.json）。
+  //
+  // ⚠️ 为什么必须覆盖：APP_TRACKING_CONSENT 权限的 reason 引用
+  //    $string:Reason_TRACKING，而模板里没有这条文案 ⇒ 不补会编译失败
+  //    （找不到字符串资源）。
+  //
+  // ⚠️ HBuilderX 整文件覆盖 ⇒ 必须写全模板原有条目（少一条 ⇒
+  //    $string:module_desc / EntryAbility_desc / EntryAbility_label 解析不到 ⇒ 编译失败）。
+  //    本文件基于 HBuilderX 5.36 的模板生成；升级 HBuilderX 后请重新核对一次。
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "module description"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "description"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "$string:app_name"
+    },
+    {
+      "name": "Reason_TRACKING",
+      "value": "用于生成设备标识，以便向您投递活动订阅提醒"
+    }
+  ]
+}
