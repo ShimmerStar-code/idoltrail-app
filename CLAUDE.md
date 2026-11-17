@@ -18,6 +18,38 @@
 - 微信小程序由**独立代码库**维护，不在本工程内编译，详见 CLAUDE.md 顶部说明。
 - 不要引入 `uni.getMenuButtonBoundingClientRect()`（小程序专属），导航栏尺寸统一走 `src/utils/system.ts` 的 `getNavBarMetrics()`。
 
+### 条件编译：`APP-PLUS` 在鸿蒙编译时**不成立**（踩过：鸿蒙推送整段失效）
+
+- 官方条件编译宏表里，鸿蒙（HarmonyOS Next）是 `APP-HARMONY`；
+  而**传统 uni-app（uni-app js）的条件编译只认 `APP-PLUS` 系**（Android/iOS）。
+  ⇒ 编译 `app-harmony` 时 `#ifdef APP-PLUS` 的代码会被**整段剔除**，
+  `#ifndef APP-PLUS` 的代码会被**整段保留**。
+- 后果示例（2026-11 修掉的 P0）：`usePush.ts` 把推送初始化包在 `#ifdef APP-PLUS` 里
+  ⇒ 鸿蒙产物里 `pluginReady()` 恒为 false（判定「未集成 uni-push 2.0」）、
+  `onPushMessage` 不注册、`getPushClientId` 不调用 ⇒ **鸿蒙收不到任何推送，也收不到点击**。
+- **规则**：
+  - 凡是用 `uni.*` 的**跨端能力**（uni-push 的 `getPushClientId` / `onPushMessage` /
+    `createPushMessage`、`uni.getSystemInfoSync` 等）→ **不要包在 `APP-PLUS` 里**，
+    改用运行时 `typeof` 判断（这样 Android/iOS/鸿蒙都对）。
+  - 只有 `plus.*` 原生 API 才需要 `APP-PLUS` 包裹（鸿蒙没有 plus 运行时）。
+  - 被 `#ifdef` 包住的**函数整体消失**时，函数体外若有调用点会直接编译失败 ⇒
+    保留函数体、把宏收窄到函数内部（如 `ensurePushChannel` 只留 `#ifdef ANDROID`）。
+- **验证手法**（比读源码可靠）：编译后 grep 产物 `dist/build/app-harmony/app-service.js`
+  里的关键 API 名字符串（`getPushClientId` / `onPushMessage` / `createPushMessage`）。
+  ⚠️ **不能用 `console.log` 的文案做判据**：生产构建开了 `drop_console`，
+  console 的参数字面量会被 tree-shake 掉（曾因此误判「代码没编进去」）。
+
+### 鸿蒙推送：uni-push 2.0 **支持鸿蒙**（别再按「鸿蒙没有推送」处理）
+
+- 编译器侧已声明鸿蒙的 uni-push extapi
+  （`node_modules/@dcloudio/uni-app-harmony/dist/uni.compiler.js` 里
+  `plugin: "uni-push"` → `getPushClientId` / `onPushMessage` / `offPushMessage` /
+  `createPushMessage` / `setAppBadgeNumber`）。
+- App 侧必须勾选 **`app-harmony.distribute.modules.uni-push`**（`src/manifest.json`），
+  鸿蒙推送的厂商凭据在 **DCloud 后台**配置（不在 manifest 里）。
+- 鸿蒙没有 `plus.*`，所以 `plus.push` 兜底不适用；只走 `uni.onPushMessage`。
+- 服务端对鸿蒙 cid 无需特殊处理：厂商判定只看 `push_vendor`（鸿蒙机多为华为/荣耀 ⇒ 非小米）。
+
 ### 鸿蒙：必须装 `@dcloudio/uni-app-harmony`（缺了就是白屏）
 
 **这是鸿蒙白屏的第一根因，优先级高于本节其它所有条目。**
