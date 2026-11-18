@@ -65,7 +65,7 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import { useNotificationStore } from '@/stores/notification'
-import { notificationTypeLabel, notificationTypeColor } from '@/api/notification'
+import { notificationTypeLabel, notificationTypeColor, notificationTargetUrl } from '@/api/notification'
 import type { Notification, NotificationType } from '@/types/notification'
 
 const props = defineProps<{
@@ -89,11 +89,11 @@ watch(() => props.visible, async (val) => {
 
 async function onItemClick(item: Notification) {
   await notifStore.markRead(item.id)
-  if (item.relatedId) {
-    emit('close')
-    // relatedType 统一关联到活动，均跳转到活动详情页
-    uni.navigateTo({ url: `/pages/event/detail?id=${item.relatedId}` })
-  }
+  const url = notificationTargetUrl(item)
+  if (!url) return
+  emit('close')
+  // 跳转口径与消息页、推送点击一致（relatedType 分派 + source=notification）
+  uni.navigateTo({ url })
 }
 
 async function onMarkAllRead() {

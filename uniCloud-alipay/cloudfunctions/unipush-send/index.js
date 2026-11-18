@@ -78,9 +78,30 @@
 // 而不是部分成功 —— 表现为「部分用户莫名其妙收不到」。
 // 留 20% 余量，代价只是多一次请求。
 const BATCH_SIZE = 400
-// 官方限制：title < 20，content < 50，payload < 800 字符
-const MAX_TITLE = 20
-const MAX_CONTENT = 50
+// ── 文案长度上限 ──
+//
+// ⚠️ 这三个是**自设上限**，不是平台硬限制（2026-11 核实并放宽）。
+//
+// 旧值 20 / 50 的来源查清楚了 —— 它们是**别的通道**的限制，被误套到了通知栏：
+//   · 20：微信订阅消息 thing 字段上限（后端 notificationTypeTip 的 ≤20 字，
+//     有单测守卫），以及小米**模板消息** keywords 的字数上限；
+//   · 50：来源不明，同样是自设。
+// 而 Android 通知栏本身**没有**通用字符长度限制（折叠一行、展开多行，
+// 显示多少由系统/ROM 决定）；个推 REST API 对 notification.title/body
+// 的上限也在 100 字符量级，远大于 20。
+//
+// ⇒ 旧配置的实际后果：活动名超过 14 字时，「活动名 · 时间变更」的**类型词被整段截掉**，
+// 用户在通知栏里看到多条一模一样的消息，分不清是时间变了还是场地变了。
+//
+// 现在放宽到 60 / 120：
+//   · 标题上限 60 > 「类型（≤5 字）+ ｜ + 常见活动名（≤20 字）」，绝大多数通知无需截断；
+//   · 正文上限 120，够写完「旧值 → 新值」的完整结论；
+//   · 仍留足余量，避免触到个推/厂商侧的硬上限导致**整批丢弃**（不是截断）。
+//
+// ⚠️ 小米模板参数另有独立上限（XM_TEMPLATE_PARAM_MAX_LEN，见下），
+//   那条是小米官方约束（1～128 字符），不在这里放宽。
+const MAX_TITLE = 60
+const MAX_CONTENT = 120
 const MAX_PAYLOAD = 800
 
 const crypto = require('crypto')
@@ -229,12 +250,33 @@ function verify(event) {
  *
  * 超长不会被 DCloud 拒绝而是整批丢弃，这里截断保证通知一定能送达，
  * 同时把截断事实放进 warnings，由服务端写日志，便于发现前端文案失控。
+ *
+ * ⚠️ 砍尾部对**标题**是有代价的：旧文案格式是「活动名 · 类型」，
+ * 活动名一长就把类型整段截掉，用户看到多条长得一模一样的通知。
+ * 现在标题格式改成「类型｜活动名」（类型在前），砍尾部只会削掉活动名尾巴，
+ * 不会丢类型；标题另外走 clampTitle（中间截断）保留首尾。
  */
 function clamp(str, max, warnings, label) {
   const chars = Array.from(str) // 按码点切，避免截断 emoji 产生乱码
   if (chars.length <= max) return str
   warnings.push(`${label} 超长（${chars.length}），已截断至 ${max}`)
   return chars.slice(0, max).join('')
+}
+
+/**
+ * 标题超长时**中间截断**并加省略号，保留首尾。
+ *
+ * 为什么不用砍尾部：标题首部是类型（「时间变更｜…」），尾部是活动名里
+ * 最有辨识度的部分（「…巡回演唱会」）。两头都值得留。
+ */
+function clampTitle(str, max, warnings, label) {
+  const chars = Array.from(str)
+  if (chars.length <= max) return str
+  warnings.push(`${label} 超长（${chars.length}），已中间截断至 ${max}`)
+  if (max <= 1) return chars.slice(0, max).join('')
+  const head = Math.floor((max - 1) / 2)
+  const tail = max - 1 - head
+  return chars.slice(0, head).join('') + '…' + chars.slice(chars.length - tail).join('')
 }
 
 /**
@@ -946,7 +988,7 @@ exports.main = async (event, context) => {
     console.warn('[unipush-send] appid mismatch:', v.appid, '!=', appid)
   }
 
-  const title = clamp(v.title, MAX_TITLE, warnings, 'title')
+  const title = clampTitle(v.title, MAX_TITLE, warnings, 'title')
   const content = clamp(v.content, MAX_CONTENT, warnings, 'content')
   const payload = shrinkPayload(v.payload, warnings)
 

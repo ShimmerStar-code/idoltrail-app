@@ -30,10 +30,17 @@ export type NotificationType =
   | 'venue_change'   // 场地变更
   | 'time_change'    // 时间变更
   | 'artist_change'  // 阵容变更
-  | 'event_cancel'   // 活动取消
+  | 'event_cancel'   // 活动取消（活动仍可见，详情页标记「已取消」）
+  | 'event_unpublish' // 活动下架（回到草稿，用户不可见，通知跳首页）
+  | 'event_removed'  // 活动移除（记录已删除，用户不可见，通知跳首页）
   | 'new_event'      // 新活动
-  | 'info_change'    // 活动信息变更 / 下架
+  | 'info_change'    // 活动信息变更
   | 'session_change' // 场次变更（新增/取消场次或演出时间点）
+  // ── 用户自身行为产生的消息（2026-11 新增）────────────────────
+  | 'submission_result'   // 投稿审核结果
+  | 'subscription_result' // 订阅 / 退订回执（**仅站内**，不外发）
+  | 'announcement'        // 平台公告 / 广播
+  | 'security_alert'      // 账号安全提醒
 
 export interface NotificationListEnvelope {
   total: number
@@ -44,6 +51,11 @@ export interface NotificationListEnvelope {
 
 export interface UnreadCountResponse {
   count: number
+  /**
+   * 按消息类型分组的未读数（后端 P1-10 新增）。
+   * 没有未读的类型不出现在 map 里；缺失时按空对象处理。
+   */
+  byType?: Partial<Record<NotificationType, number>>
 }
 
 /** 按通知类型细分的开关集合（值为该类型是否接收系统推送） */
@@ -62,7 +74,14 @@ export const DEFAULT_NOTIFICATION_TYPES: NotificationTypeSettings = {
   time_change: true,
   artist_change: true,
   event_cancel: true,
+  event_unpublish: true,
+  event_removed: true,
   new_event: true,
   info_change: true,
   session_change: true,
+  submission_result: true,
+  // 仅站内类型：保留键位以满足 Record 全量，但服务端不会拿它做外发过滤。
+  subscription_result: true,
+  announcement: true,
+  security_alert: true,
 }

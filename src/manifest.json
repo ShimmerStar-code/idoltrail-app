@@ -2,8 +2,8 @@
     "name" : "idoltrail",
     "appid" : "__UNI__F1F9279",
     "description" : "演唱会、音乐节、见面会等偶像活动信息订阅平台~",
-    "versionName" : "0.1.2",
-    "versionCode" : "102",
+    "versionName" : "0.1.3",
+    "versionCode" : 103,
     "transformPx" : false,
     "app-plus" : {
         "usingComponents" : true,
@@ -121,12 +121,28 @@
      本 App 未接入任何广告追踪（"idfa": false，代码中无 ATT 调用）。
      声明 ATT 用途却不请求授权，是 App Store 审核的常见拒审点。 */
                 "privacyDescription" : {
-                    "NSCameraUsageDescription" : "用于拍摄活动海报，便于上传到个人主页",
+                    "NSCameraUsageDescription" : "用于拍摄活动海报，便于情报上传",
                     "NSPhotoLibraryUsageDescription" : "用于从相册选择图片作为头像",
                     /* 城市定位：iOS 用系统 CoreLocation，首次调用 uni.getLocation 时由系统弹窗授权。
                        文案必须与实际用途一致，且必须真正申请权限——
                        声明了不申请、或申请了不声明，都会被 App Store 审核挑刺。 */
-                    "NSLocationWhenInUseUsageDescription" : "用于根据您所在城市为您预选本地演出，可随时在系统设置中关闭"
+                    "NSLocationWhenInUseUsageDescription" : "用于根据您所在城市为您预选本地演出，可随时在系统设置中关闭",
+                    "NSPhotoLibraryAddUsageDescription" : "用于保存活动海报",
+                    "NSMicrophoneUsageDescription" : "不需要",
+                    "NSLocationAlwaysUsageDescription" : "不需要",
+                    "NSLocationAlwaysAndWhenInUseUsageDescription" : "根据您的位置推荐附近的活动",
+                    "NSCalendarsUsageDescription" : "方便用户将活动时间加入日历提醒",
+                    "NSContactsUsageDescription" : "不需要",
+                    "NSBluetoothPeripheralUsageDescription" : "不需要",
+                    "NSBluetoothAlwaysUsageDescription" : "不需要",
+                    "NSSpeechRecognitionUsageDescription" : "不需要",
+                    "NSRemindersUsageDescription" : "不需要",
+                    "NSMotionUsageDescription" : "不需要",
+                    "NSHealthUpdateUsageDescription" : "不需要",
+                    "NSHealthShareUsageDescription" : "不需要",
+                    "NSAppleMusicUsageDescription" : "",
+                    "NFCReaderUsageDescription" : "",
+                    "NSHealthClinicalHealthRecordsShareUsageDescription" : ""
                 }
             },
             /* uni-push 2.0 的两个开关由**编译器**读取
@@ -157,8 +173,7 @@
                         "hms" : {},
                         "mi" : {},
                         "honor" : {},
-                        "vivo" : {},
-                        "oppo" : {}
+                        "vivo" : {}
                     }
                 },
                 "geolocation" : {
@@ -169,15 +184,12 @@
                 "maps" : {},
                 "oauth" : {
                     "univerify" : {}
-                },
-                "share" : {
-                    "weixin" : {
-                        "appid" : "wxa5fe9cc08ce49a84",
-                        "UniversalLinks" : ""
-                    }
                 }
             },
-            /* 分享说明：src/utils/share.ts 走 plus.share.sendWithSystem 调起系统分享面板，
+            /* ⚠️ 微信分享 SDK 配置已移除（2026-11）：
+                   分享走 plus.share.sendWithSystem（系统分享面板），**不依赖微信/QQ/微博 SDK**
+                   ⇒ 留着这段只会让云打包多打一个微信 SDK、绑一个用不到的 appid。
+                   微信小程序在独立代码库（idoltrail-wechat）处理，App 端不再接入微信 SDK。 *//* 分享说明：src/utils/share.ts 走 plus.share.sendWithSystem 调起系统分享面板，
                不依赖微信 / QQ / 微博 SDK，因此这里不需要任何 sdkConfigs 配置。
                若日后要接三方内部分享，需在此填入各厂商 appid / appsecret。
 			   图标说明：源图是 app-icons/1024x1024.png（1024x1024，保留原始清晰度供后续再加工），
@@ -298,9 +310,36 @@
     "app-harmony" : {
         "distribute" : {
             "bundleName" : "com.idoltrail.app.hm",
+            "signingConfigs" : {
+                "default" : {
+                    "certpath" : "c:\\Users\\trunk\\AppData\\Roaming\\HBuilder X\\extensions\\launcher\\agc-certs\\1794798226434.cer",
+                    "keyAlias" : "debugKey",
+                    "keyPassword" : "0000001BBC1F1BB3692C89465C5515EA9A34AE1BB0C60C919947C1E4CD982D4AF0621015CC3678C52723CB",
+                    "profile" : "c:\\Users\\trunk\\AppData\\Roaming\\HBuilder X\\extensions\\launcher\\agc-certs\\1794798226434.p7b",
+                    "signAlg" : "SHA256withECDSA",
+                    "storeFile" : "c:\\Users\\trunk\\AppData\\Roaming\\HBuilder X\\extensions\\launcher\\agc-certs\\1794798226434.p12",
+                    "storePassword" : "0000001BBC1F1BB3692C89465C5515EA9A34AE1BB0C60C919947C1E4CD982D4AF0621015CC3678C52723CB"
+                },
+                "release" : {
+                    "certpath" : "idoltrail-hm-release.cer",
+                    "keyAlias" : "idolact",
+                    "keyPassword" : "0000001C09FDA427556E5606C40503111A36D2D20A7988F3A884ADE695DF7C36B00B0E134A478A72DFC6E1AF",
+                    "profile" : "idoltrail-proreleaseRelease.p7b",
+                    "signAlg" : "SHA256withECDSA",
+                    "storeFile" : "idoltrail.p12",
+                    "storePassword" : "0000001CBBC33CEEB13C6E7C9255DC551200B6BCCA1E364B44C0BB937BEE022B9F4161F8B231CF8680E936E2"
+                }
+            },
             "modules" : {
-                "uni-push" : {},
-                "uni-verify" : {}
+                "uni-verify" : {},
+                "uni-push" : {}
+            },
+            "icons" : {
+                "background" : "unpackage/res/icons/1024x1024.png",
+                "foreground" : "unpackage/res/icons/1024x1024.png"
+            },
+            "splashScreens" : {
+                "startWindowIcon" : "unpackage/res/icons/1024x1024.png"
             }
         }
     }

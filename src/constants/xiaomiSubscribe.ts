@@ -8,29 +8,60 @@
 //
 //   本 App 使用「资讯订阅」：用户订阅某个对象 → 对象发生活动变更时推送提醒。
 //
-//   以下值来自小米开发者后台已审核通过的「订阅提醒」channel 与 M12865 模板：
-//   - SUBSCRIBE_CHANNEL_ID  小米分配给本 App 的「资讯订阅」channel id
-//   - TEMPLATE_ID           小米分配的模板 id（订阅类消息必须带模板）
-//   - TEMPLATE_PARAM_KEYS   M12865 的模板变量名
+//   【小米后台实际配置（2026-11 核对）】—— 权威说明见 docs/push-xiaomi-channels.md
+//
+//   通知类别（channel id）—— 每个类别挂一个「消息分类」，模板必须匹配该分类：
+//   - 164658 订阅提醒      资讯订阅(34)  需要模板
+//   - 167030 情报进度提醒  审核进度(96)  需要模板   ← 投稿审核结果
+//   - 167029 账号变动提醒  其他内容(59)  不需要模板 ← 账号安全（**审核中**）
+//
+//   模板（订阅提醒类别下）：
+//   - P25546 聚合通知      {$type$}{$num$}      多条聚合
+//   - P25547 偶像订阅通知  {$type$}{$name$}{$date$}{$city$}{$etype$}{$event$}
+//   - P25548 活动取消通知  {$msg$}{$reason$}
+//   - P25549 场馆活动通知  {$ven$}{$date$}{$type$}
+//   - M12865 资讯更新      {$keywords1$}{$keywords2$}
+//   - M12866 热点资讯      {$keywords1$}{$keywords2$}
+//   - M12867 订阅提醒(聚合) {$keywords1$}{$keywords2$}
+//   审核进度类别下：M12853/54/55（审核中/通过/驳回）
 //
 //   取值错误的后果（都不是崩溃，而是"推了没反应"，很难自查）：
 //   - channel id 填错 → 小米返回 -10002（所有 channelId 无效）
 //   - template id 填错 → 小米侧模板校验失败，消息被丢弃
 //   - 模板变量个数/顺序不对 → 小米侧模板校验失败，消息被丢弃
+//   - **模板与 channel 的消息分类不匹配** → 同样被丢弃
 //
 //   验证入口见 docs/xiaomi-subscribe.md。
 
-/** 小米「资讯订阅-订阅提醒」channel id。 */
+/** 小米「资讯订阅-订阅提醒」channel id（消息分类：资讯订阅 34）。 */
 export const SUBSCRIBE_CHANNEL_ID = "164658";
+
+/**
+ * 小米「情报进度提醒」channel id（消息分类：审核进度 96）。
+ *
+ * 投稿审核结果（通过/驳回）走这个类别 —— 它**不是**订阅提醒，
+ * 用订阅提醒的模板会被小米判为「模板与消息分类不匹配」而丢弃。
+ */
+export const AUDIT_CHANNEL_ID = "167030";
+
+/**
+ * 小米「账号变动提醒」channel id（消息分类：其他内容 59，**不需要模板**）。
+ *
+ * ⚠️ 小米后台该类别仍是「审核中」⇒ 现在**不申请**，
+ * 账号安全提醒暂时挂在订阅提醒类别上。
+ */
+export const ACCOUNT_CHANNEL_ID = "";
 
 /** 单条更新：您订阅的{$keywords1$}更新了: {$keywords2$}。 */
 export const TEMPLATE_ID = "M12865";
 /** 热点资讯：您订阅的{$keywords1$}有热点: {$keywords2$}。 */
 export const HOT_TEMPLATE_ID = "M12866";
-/** 合并更新：您订阅的{$keywords1$}有{$keywords2$}条更新。 */
+/** 合并更新（官方内置，keywords 形状）。 */
 export const SUMMARY_TEMPLATE_ID = "M12867";
+/** 合并更新（自申请聚合通知，具名形状 $type$ / $num$）。 */
+export const AGGREGATE_TEMPLATE_ID = "P25546";
 
-/** 三个模板共用同一组变量名。 */
+/** keywords 型模板（M12865/66/67 等）共用的变量名。 */
 export const TEMPLATE_PARAM_KEYS: string[] = ["keywords1", "keywords2"];
 
 /**

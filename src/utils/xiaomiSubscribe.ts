@@ -16,6 +16,8 @@
 
 import {
   SUBSCRIBE_CHANNEL_ID,
+  AUDIT_CHANNEL_ID,
+  ACCOUNT_CHANNEL_ID,
   MAX_CHANNELS_PER_REQUEST,
   FREQ_LIMIT_WINDOW_MS,
   FREQ_LIMIT_PER_MONTH,
@@ -299,10 +301,20 @@ export function requestXiaomiSubscribe(
       return;
     }
 
-    const ids = [SUBSCRIBE_CHANNEL_ID.trim()].slice(
-      0,
-      MAX_CHANNELS_PER_REQUEST,
-    );
+    // 一次弹窗申请**两个**通知类别：
+    //   164658 订阅提醒（资讯订阅）—— 活动/城市/艺人/场馆的变更提醒
+    //   167030 情报进度提醒（审核进度）—— 投稿审核结果
+    //
+    // ⚠️ 为什么必须一起申请：投稿审核结果走的是**审核进度**消息分类，
+    //   用户没授权那个类别 ⇒ 审核结果推送会被小米拦掉（静默失败）。
+    //   小米单次最多 3 个 channel，这里只有 2 个。
+    const ids = [
+      SUBSCRIBE_CHANNEL_ID.trim(),
+      AUDIT_CHANNEL_ID.trim(),
+      ACCOUNT_CHANNEL_ID.trim(),
+    ]
+      .filter((id) => id.length > 0)
+      .slice(0, MAX_CHANNELS_PER_REQUEST);
     recordRequest();
     timer = setTimeout(() => {
       fail("订阅请求超时，请稍后按系统实际状态重试", -20006);

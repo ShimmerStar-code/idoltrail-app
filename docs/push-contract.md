@@ -20,6 +20,13 @@
 | **R8** | **App 只上报 `cid` + `device_id`**，不传 `prev_cid` 之类"旧 cid" | 旧 cid 由服务端按 `(user_id, device_id)` 覆盖自行消解；多传字段只会让两端契约更容易漂移 |
 | **R9** | App 额外上报 **`push_vendor`（设备厂商）**：`xiaomi` / `huawei` / `honor` / `oppo` / `vivo` / `other` | 小米订阅类消息只允许下发给**已授权的小米设备**，服务端必须先知道厂商；而平台标识只有 ios/android/harmony，**分不出厂商** ⇒ 此前只能把 Android 一律当小米，未授权过滤把华为/荣耀/vivo/OPPO 的每一条系统推送都丢掉（P0：站内通知有、通知栏永远空）。厂商未知（旧版 App 不上报）按**非小米**处理并放行，是安全侧 |
 | **R10** | **小米专属字段只发给小米批次**：`/extra.channel_id`、模板 id、模板参数 | 这些字段对其它厂商无意义；服务端按厂商分组下发（`Message.XMEnabled` 门控），非小米批次请求体里这三个字段为空串（**仍参与签名**，8 个 key 固定） |
+| **R11** | **通知类型枚举是三方同步的**：后端 `model.AllNotificationTypes` ⇄ 后端 `DefaultPushTypes` + `xiaomiSubscribeTypes` ⇄ App `src/types/notification.ts` + `notificationTypeLabel` | 新增类型只改一处 ⇒ 用户收到的新类型**没有中文标签**（前端 fallback 成「通知」）、或**默认关闭**（`push_types` 漏了）、或**小米未授权设备被误投**（`xiaomiSubscribeTypes` 漏了）。后端有单测守住前两处，App 端靠 `Record<NotificationType, …>` 的全量类型约束守住第三处 |
+| **R12** | **推送点击的 url 在 App 侧必须是绝对路径** | 服务端下发的是相对路径（微信 page 口径，`pages/event/detail?id=1`）。App 端 `resolvePushUrl` **必须**补前导斜杠，否则 `navigateTo` 报「page not found」⇒ 点通知跳不动（2026-11 实测：站内点击正常、推送点击无反应） |
+| **R13** | **变更通知必须带「场次」上下文** | 活动模型是「基础信息 + 场次（一个城市一个场次）+ 场次下多个时间点」。同一场活动有北京站、上海站，只说「演出时间已调整」用户不知道说的是哪一场 ⇒ 时间/场地类变更的正文必须带「{城市}站」，小米模板的 `$city$`/`$date$` 也必须取**变更发生的那一场**（不是首个场次） |
+| **R14** | **城市是场次的属性，不是活动的属性** | 一个活动可以同时有北京站、上海站 ⇒ **不存在「活动迁出城市」这种语义**。场次城市被改时，用户眼里是「旧的那场没了 + 新的那场来了」：旧城市发 `session_change`（该场次已取消）、新城市发 `session_change`（新增演出场地）、活动订阅者发一条 `session_change`（说清前后两个城市）。类型口径：`venue_change` = 同一场次内换场馆（城市不变），`session_change` = 场次的增/删/改 |
+| **R15** | **场次增删是强信号，城市订阅者要收** | 「我关注的城市多/少了一场演出」与「活动上线/取消」同级 ⇒ 城市订阅者收到 `session_change`；逐次编辑（时间、阵容、信息、场地）仍只给活动订阅者。旧城市那条只能按**城市名反查**（改完之后该城市已不在活动任何场次里） |
+| **R16** | **小米模板必须与 channel 的消息分类匹配** | 小米的「通知类别（channel id）」下挂一个「消息分类」，**模板必须属于该分类** ⇒ 拿「资讯订阅」的模板发到「审核进度」类别上，消息会被小米**静默丢弃**（云函数成功、设备收不到）。映射：`164658` 订阅提醒（资讯订阅 34）↔ `P25546/47/48/49` + `M12865/66/67`；`167030` 情报进度提醒（审核进度 96）↔ `M12853/54/55`；`167029` 账号变动提醒（其他内容 59）**不需要模板**。完整对照见 [`push-xiaomi-channels.md`](./push-xiaomi-channels.md) |
+| **R17** | **小米模板变量个数必须与模板声明一致** | `M12854`（审核通过）只声明了 `{$keywords1$}` ⇒ 多传 `keywords2` 会被判为变量个数不对而**丢弃整条消息**。同理 `P25546` 是具名形状（`type`/`num`），不能塞 `keywords1/2` |
 
 ### 0.1 「过期 cid」的四种清理来源（全部有据可依）
 
@@ -72,6 +79,15 @@
 | D5 | `force_notification` | **保持 false**（R6）。直连路径本就不用这个开关，扩展库路径才用 |
 | D6 | 通道 id | 小米 `UNIPUSH_XM_CHANNEL_ID`（待申请）**必须与 App 侧 `PUSH_CHANNEL_ID` 一致**（见 `src/composables/usePush.ts`） |
 | D7 | 回传 | 响应必须含 `results[].taskId`（每批一个）与 `results[].delivery[]`（逐 cid 状态）；Server **必须落库**，不得丢弃 |
+| D8 | **文案分层** | Server 同时产出两套文案：`Station*`（站内消息，可展开的详情）与 `Push*`（通知栏，一句话结论）。由 `internal/service/notification_notice.go` 的 `BuildNotice` 统一渲染，**不得**在 handler 里各写各的 |
+| D9 | **标题类型前置** | 通知栏标题格式固定 `{类型}｜{主体}`（如 `时间变更｜李荣浩「无尽」巡回演唱会`）。类型在**前**：标题有长度上限，砍尾部会削掉活动名尾部（可接受），但若类型在尾部，长活动名会把类型整段截掉（不可接受） |
+| D10 | **长度上限是自设值** | 云函数 `MAX_TITLE=60` / `MAX_CONTENT=120` / `MAX_PAYLOAD=800`。⚠️ 这**不是**平台硬限制，是自设的保守值；真实来源与核实过程见 [`push-message-catalog.md`](./push-message-catalog.md) §2。旧值 20/50 来自微信订阅消息 thing 与小米模板 keywords 的限制，被误当成通知栏限制 |
+| D11 | **跳转路径不带前导斜杠** | `payload.url` 形如 `pages/event/detail?id=123`（微信 page 字段口径）。App 端 `resolvePushUrl` 负责补斜杠；Server **不要**加斜杠，否则微信通道会失效 |
+| D12 | **relatedType 反映真实关联实体** | 艺人订阅消息 `artist`、场馆订阅消息 `place`、其余 `event`。App 端按它分派跳转目标；**站内消息落库的 `related_type` 仍固定为 `event`**（admin 按活动关联筛选） |
+| D13 | **小米模板按订阅关系选** | 小米的订阅类消息必须落在**已申请且语义匹配**的模板上，字段是固定语义的：`P25547` 偶像订阅（`$type$ $name$ $date$ $city$ $etype$ $event$`）、`P25549` 场馆活动（`$ven$ $date$ $type$`）、`P25548` 活动取消（`$msg$ $reason$`）、`P25546` 聚合（`$type$ $num$`）、`M12865/66/67` 资讯类（`$keywords1$ $keywords2$`）。**四种订阅关系本来就是分开 dispatch 的**，所以各 dispatch 各自声明模板即可 |
+| D14 | **模板参数形状跟 id 走** | `M` 开头（官方内置资讯类模板）⇒ keywords 形状；`P` 开头（自申请订阅提醒模板）⇒ 具名形状（按角色/类型取字段）。⚠️ 不能只按「订阅关系角色」决定形状 —— 取消模板 `P25548` 审核中期间会临时指向 `M12865`，若形状不变就会渲染成空 |
+| D15 | **模板 id 走环境变量** | `UNIPUSH_XM_TEMPLATE_ARTIST/VENUE/CANCEL/UPDATE/SUMMARY/HOT`。审核不通过时换 id 即可，不改代码 |
+| D16 | **模板参数是消息级的** | 同一批次的 cid **共享**一份模板参数 ⇒ 参数里不能出现「每人不同」的值。艺人订阅按**艺人**分批、场馆订阅按**场馆**分批（各自由独立 dispatch 保证） |
 
 ---
 

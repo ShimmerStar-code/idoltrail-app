@@ -1,9 +1,12 @@
 // 捐赠订单相关类型
 
 // ── 支付渠道（与后端 model.DonationChannel 保持一致）──
+// ⚠️ 与后端 model.DonationChannel 一一对应，**不要删 wx_jsapi / wx_virtual**：
+//   小程序端（独立代码库 idoltrail-wechat）在用这两个渠道，
+//   App 端虽然不发起，但后端仍会回显这些值。
 export type DonationChannel =
-  | 'wx_jsapi' // 微信小程序 JSAPI
-  | 'wx_virtual' // 微信小程序虚拟支付
+  | 'wx_jsapi' // 微信小程序 JSAPI（小程序端专用）
+  | 'wx_virtual' // 微信小程序虚拟支付（小程序端专用）
   | 'wx_app' // 微信 App 支付（Android）
   | 'alipay_app' // 支付宝 App 支付（Android）
   | 'apple_iap' // iOS StoreKit 内购
@@ -22,24 +25,11 @@ export interface DonationOrderRequest {
   channel?: DonationChannel
 }
 
-/** 小程序调起微信支付所需的 6 个字段（从后端 prepay_params 取，V3 JSAPI 备用） */
-export interface JSAPIPrepayParams {
-  appId: string
-  timeStamp: string
-  nonceStr: string
-  /** 形如 "prepay_id=wx201..." */
-  package: string
-  signType: string
-  paySign: string
-}
-
 /** POST /donations 响应 */
 export interface DonationOrderResponse {
   out_trade_no: string
   /** 服务端实际落库的渠道，与请求一致（回显便于排障） */
   channel: DonationChannel
-  /** 仅 wx_jsapi 渠道返回 */
-  prepay_params?: JSAPIPrepayParams
   /**
    * 仅 wx_app 渠道返回；原样透传给
    * `uni.requestPayment({ provider: 'wxpay', orderInfo })`，不可自行解析或重组。

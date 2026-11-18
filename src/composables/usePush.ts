@@ -260,7 +260,14 @@ export function parsePushPayload(raw: RawPushMessage): PushPayload {
 
 /** 依据 payload 计算跳转路径，与站内通知点击保持一致 */
 export function resolvePushUrl(payload: PushPayload): string {
-  if (payload.url) return payload.url;
+  const raw = payload.url || '';
+  // ⚠️ 服务端下发的 url 是**相对路径**（"pages/event/detail?id=1"，
+  //   这是微信订阅消息 page 字段的格式，服务端两处共用一个生成器）。
+  //   而 uni.navigateTo 要求 url 以 "/" 开头 —— 直接透传会报
+  //   "navigateTo:fail page pages/event/detail not found"，
+  //   点击通知**跳不动**（降级 reLaunch 同样失败，只留一行 warn）。
+  //   ⇒ 这里统一补前导斜杠。
+  if (raw) return raw.startsWith('/') ? raw : `/${raw}`;
   const id = payload.relatedId;
   if (id === undefined || id === null || id === "") return "";
   switch (payload.relatedType) {
@@ -283,11 +290,16 @@ export function resolvePushUrl(payload: PushPayload): string {
 export function navigateByPush(payload: PushPayload) {
   const url = resolvePushUrl(payload);
   if (!url) return;
+  // 统一带上 source=notification：活动详情页据此区分「从推送进来」，
+  // 站内消息点击也用同一个值 ⇒ 两条通路的来源归因口径一致（P1-9）。
+  const target = url.includes("?")
+    ? `${url}&source=notification`
+    : `${url}?source=notification`;
   setTimeout(() => {
     uni.navigateTo({
-      url,
+      url: target,
       fail: () => {
-        uni.reLaunch({ url, fail: () => console.warn("[push] 跳转失败", url) });
+        uni.reLaunch({ url: target, fail: () => console.warn("[push] 跳转失败", target) });
       },
     });
   }, 600);
@@ -363,9 +375,15 @@ function handleClick(raw: RawPushMessage) {
   const payload = parsePushPayload(raw);
   console.log("[push] 通知点击", payload);
   // 埋点：推送点击（判断推送是否真的带来回访）
+  //
+  // ⚠️ type 必须取 payload 的**消息类型**（venue_change / time_change / …），
+  //   不是 relatedType（恒为 entity/event/artist/place）。
+  //   早前这里记的是 relatedType ⇒ 两种通路的埋点都分不出 7 种消息类型，
+  //   后台看到的「notification_click.type=event」没有任何分析价值。
   track(ANALYTICS_EVENTS.NOTIFICATION_CLICK, {
     channel: "push",
-    type: String(payload.relatedType || ""),
+    type: String(payload.type || ""),
+    entity: String(payload.relatedType || ""),
   });
   try {
     useNotificationStore().refreshAfterPush();

@@ -47,6 +47,10 @@ export const useNotificationStore = defineStore('notification', () => {
    */
   const loadedCount = ref(0)
   const unreadCount = ref(0)
+  /** 按类型分组的未读数（消息页筛选 chip 的徽标，P1-10） */
+  const unreadByType = ref<Partial<Record<NotificationType, number>>>({})
+  /** 消息页当前筛选的消息类型；空 = 全部 */
+  const filterType = ref<NotificationType | ''>('')
   const loading     = ref(false)
   const settings    = ref<NotificationSettings>({
     pushEnabled: true,
@@ -76,6 +80,10 @@ export const useNotificationStore = defineStore('notification', () => {
    */
   const hasStaleUnread = computed(() => {
     if (list.value.length === 0) return false
+    // 筛选态下不比较：unreadCount 是**全部类型**的未读数，
+    // 而 list 只含当前类型，两者口径不同 ⇒ 差值恒大于 0，
+    // 会让 onShow 每次都重拉第 1 页，用户翻到的位置反复丢失。
+    if (filterType.value) return false
     const localUnread = list.value.filter(n => !n.isRead).length
     return unreadCount.value > localUnread
   })
@@ -115,6 +123,7 @@ export const useNotificationStore = defineStore('notification', () => {
       const res = await notificationApi.unreadCount()
       if (seq !== _unreadSeq) return
       unreadCount.value = res?.count ?? 0
+      unreadByType.value = res?.byType ?? {}
     } catch {
       // 静默失败，不影响主流程
     }
@@ -136,7 +145,7 @@ export const useNotificationStore = defineStore('notification', () => {
     const seq = ++_listSeq
     loading.value = true
     try {
-      const res = await notificationApi.list(page, page_size)
+      const res = await notificationApi.list(page, page_size, filterType.value)
       // 已有更新的请求发出 / 已登出 → 丢弃本次响应
       if (seq !== _listSeq) return
       // request 已拆包 data 字段，res 直接是 { list, total, page, page_size }
@@ -195,12 +204,22 @@ export const useNotificationStore = defineStore('notification', () => {
     if (targets.length === 0 || targets.every(n => n.isRead)) return
     targets.forEach(n => { n.isRead = true })
     if (unreadCount.value > 0) unreadCount.value--
+    // ⚠️ 类型徽标也要同步（2026-11 修 P1）：
+    //   否则消息页的类型 chip 仍显示旧未读数（要下拉刷新才对）。
+    const types = new Set(targets.map(n => n.type))
+    types.forEach(t => {
+      const cur = unreadByType.value[t] ?? 0
+      if (cur > 0) unreadByType.value[t] = cur - 1
+    })
     try {
       await notificationApi.markRead(id)
     } catch {
       // 回滚：把所有被改的实例一起改回去
       targets.forEach(n => { n.isRead = false })
       unreadCount.value++
+      types.forEach(t => {
+        unreadByType.value[t] = (unreadByType.value[t] ?? 0) + 1
+      })
     }
   }
 
@@ -254,12 +273,17 @@ export const useNotificationStore = defineStore('notification', () => {
     const prevTotal = total.value
     const prevLoaded = loadedCount.value
     const prevUnread = unreadCount.value
+    const prevByType = { ...unreadByType.value }
     // 乐观清空：两个列表与所有计数一并归零
     list.value = []
     panelList.value = []
     total.value = 0
     loadedCount.value = 0
     unreadCount.value = 0
+    // ⚠️ 类型徽标也要归零（2026-11 修 P1）
+    Object.keys(unreadByType.value).forEach(k => {
+      unreadByType.value[k as NotificationType] = 0
+    })
     try {
       await notificationApi.clearAll()
       uni.showToast({ title: '已清空全部消息', icon: 'success' })
@@ -270,8 +294,25 @@ export const useNotificationStore = defineStore('notification', () => {
       total.value = prevTotal
       loadedCount.value = prevLoaded
       unreadCount.value = prevUnread
+      // ⚠️ 类型徽标也要回滚（2026-11 修 P1）
+      unreadByType.value = prevByType
       uni.showToast({ title: '清空失败，请重试', icon: 'none' })
     }
+  }
+
+  /**
+   * 切换消息类型筛选（消息页的类型 chip，P1-10）。
+   *
+   * 切换后**清空**当前列表并从第 1 页重拉：不同类型的分页是各自独立的，
+   * 直接把新类型的数据追加到旧列表后面会串页。
+   */
+  async function setFilterType(type: NotificationType | '') {
+    if (filterType.value === type) return
+    filterType.value = type
+    list.value = []
+    loadedCount.value = 0
+    total.value = 0
+    await fetchList(1, 20)
   }
 
   /** 全部已读 */
@@ -282,12 +323,19 @@ export const useNotificationStore = defineStore('notification', () => {
     panelUnread.forEach(n => { n.isRead = true })
     const prevCount = unreadCount.value
     unreadCount.value = 0
+    // ⚠️ 类型徽标也要归零（2026-11 修 P1）：
+    //   否则消息页的类型 chip 仍显示旧的未读数。
+    const prevByType = { ...unreadByType.value }
+    Object.keys(unreadByType.value).forEach(k => {
+      unreadByType.value[k as NotificationType] = 0
+    })
     try {
       await notificationApi.markAllRead()
     } catch {
       unreadItems.forEach(n => { n.isRead = false })
       panelUnread.forEach(n => { n.isRead = false })
       unreadCount.value = prevCount
+      unreadByType.value = prevByType
     }
   }
 
@@ -422,6 +470,8 @@ export const useNotificationStore = defineStore('notification', () => {
     total.value = 0
     loadedCount.value = 0
     unreadCount.value = 0
+    unreadByType.value = {}
+    filterType.value = ''
     // loading 不复位会让登出后的通知面板永远停在骨架屏
     loading.value = false
     settings.value = {
@@ -431,11 +481,12 @@ export const useNotificationStore = defineStore('notification', () => {
   }
 
   return {
-    list, panelList, total, loadedCount, unreadCount, loading, settings,
+    list, panelList, total, loadedCount, unreadCount, unreadByType, filterType, loading, settings,
     showNotifPrompt,
     hasUnread, badgeText, hasReadNotifications, hasStaleUnread, hasMore,
     fetchUnreadCount, fetchList, fetchPanelList, markRead, markAllRead, clearRead, clearAll,
     fetchSettings, updatePushEnabled, updatePushType,
+    setFilterType,
     promptIfNeeded, closeNotifPrompt,
     requestSystemNotifyPermission,
     refreshAfterPush,

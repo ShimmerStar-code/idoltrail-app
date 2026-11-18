@@ -14,11 +14,14 @@ import type {
 } from '@/types/notification'
 
 export const notificationApi = {
-  /** 分页获取通知列表 */
-  list: (page = 1, page_size = 20) =>
-    request<NotificationListEnvelope>('/notifications', { method: 'GET', data: { page, page_size } }),
+  /** 分页获取通知列表；type 非空时只返回该类型（消息页的类型筛选） */
+  list: (page = 1, page_size = 20, type?: NotificationType | '') =>
+    request<NotificationListEnvelope>('/notifications', {
+      method: 'GET',
+      data: { page, page_size, ...(type ? { type } : {}) },
+    }),
 
-  /** 未读通知数（首页 badge 用） */
+  /** 未读通知数（首页 badge 用），同时带按类型的分组未读数 */
   unreadCount: () =>
     request<UnreadCountResponse>('/notifications/unread'),
 
@@ -69,9 +72,15 @@ export const notificationTypeLabel: Record<NotificationType, string> = {
   time_change:   '时间变更',
   artist_change: '阵容变更',
   event_cancel:  '活动取消',
+  event_unpublish: '活动下架',
+  event_removed: '活动移除',
   new_event:     '新活动',
   info_change:   '信息变更',
   session_change: '场次变更',
+  submission_result:   '投稿结果',
+  subscription_result: '订阅回执',
+  announcement:        '平台公告',
+  security_alert:      '账号安全',
 }
 
 /** 通知类型 → 颜色（与 messages.vue 色系保持一致） */
@@ -80,7 +89,53 @@ export const notificationTypeColor: Record<NotificationType, string> = {
   time_change:   'rgba(151,217,216,1)',
   artist_change: 'rgba(128,219,121,1)',
   event_cancel:  'rgba(255,156,171,1)',
+  event_unpublish: 'rgba(255,156,171,1)',
+  event_removed: 'rgba(255,156,171,1)',
   new_event:     'rgba(128,219,121,1)',
   info_change:   'rgba(180,162,255,1)',
   session_change: 'rgba(151,217,216,1)',
+  submission_result:   'rgba(180,162,255,1)',
+  subscription_result: 'rgba(151,217,216,1)',
+  announcement:        'rgba(255,196,120,1)',
+  security_alert:      'rgba(255,156,171,1)',
+}
+
+/**
+ * 通知点击的跳转目标（站内消息与推送共用一套口径）。
+ *
+ * ⚠️ 为什么要按 relatedType 分派：
+ *   站内消息的 relatedType 目前恒为 "event"（服务端落库口径），
+ *   但推送 payload 的 relatedType 会是真实的关联实体
+ *   （艺人订阅消息 → artist，场馆订阅消息 → place）。
+ *   两处若各写一份判断，很容易出现「点推送跳错页」而两边口径不一致。
+ *
+ * 统一带 source=notification：活动详情页据此区分入口，
+ * 站内与推送两条通路的归因口径相同。
+ */
+export function notificationTargetUrl(msg: {
+  relatedType?: string
+  relatedId?: string
+}): string {
+  const id = msg.relatedId
+  // relatedType=home（活动下架/删除）时 relatedId 为空 ⇒ 返回空串不跳转：
+  // 活动详情已不可见，点过去就是 404；消息仍在消息中心可读。
+  if (!id) return ''
+  const type = msg.relatedType || 'event'
+  switch (type) {
+    case 'artist':
+      return `/pages/artist/detail?id=${id}&source=notification`
+    case 'place':
+      return `/pages/place/detail?id=${id}&source=notification`
+    case 'city':
+      // 城市订阅回执：跳该城市的活动列表
+      // ⚠️ 之前没有 city 分支 ⇒ 落到 default「event」，
+      //   拿 region uuid 去跳活动详情（必然跳错）。
+      return `/pages/subscribe/city-events?id=${id}&source=notification`
+    case 'submission':
+      // 投稿回执（驳回）：App 没有投稿详情页 ⇒ 跳「我的」，
+      // 别再落进活动详情（拿投稿 ID 当活动 ID）。
+      return `/pages/profile/index?source=notification`
+    default:
+      return `/pages/event/detail?id=${id}&source=notification`
+  }
 }

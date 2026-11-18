@@ -8,10 +8,12 @@
 //   import { shareApp } from '@/utils/share'
 //   shareApp({ title: 'xxx', url: 'https://...' })
 //
-// 注意：App 的分享能力依赖第三方 App（微信/QQ/微博等）是否安装，
-// 未安装时会被 `plus.runtime.isApplicationInstalled` 过滤掉。
+// 注意：App 的分享能力依赖系统里装了哪些可分享的 App（微信/QQ/微博等），
+// 由系统分享面板（plus.share.sendWithSystem）列出，未安装的不会出现。
+//
+// ⚠️ App 端**不接入微信分享 SDK**：分享面板是系统级的，
+//   微信小程序在独立代码库（idoltrail-wechat）处理。
 
-export type ShareProvider = 'weixin' | 'qq' | 'weibo' | 'system'
 
 export interface ShareOptions {
   title: string
@@ -19,9 +21,6 @@ export interface ShareOptions {
   url?: string
   summary?: string
   imageUrl?: string
-  /** 分享到会话 / 朋友圈 */
-  scene?: 'WXSceneSession' | 'WXSceneTimeline'
-  provider?: ShareProvider
 }
 
 const SHARE_TITLE = 'idoltrail - 演唱会 / 音乐活动信息平台'
