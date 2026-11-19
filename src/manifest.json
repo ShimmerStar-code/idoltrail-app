@@ -173,7 +173,8 @@
                         "hms" : {},
                         "mi" : {},
                         "honor" : {},
-                        "vivo" : {}
+                        "vivo" : {},
+                        "oppo" : {}
                     }
                 },
                 "geolocation" : {
@@ -189,7 +190,8 @@
             /* ⚠️ 微信分享 SDK 配置已移除（2026-11）：
                    分享走 plus.share.sendWithSystem（系统分享面板），**不依赖微信/QQ/微博 SDK**
                    ⇒ 留着这段只会让云打包多打一个微信 SDK、绑一个用不到的 appid。
-                   微信小程序在独立代码库（idoltrail-wechat）处理，App 端不再接入微信 SDK。 *//* 分享说明：src/utils/share.ts 走 plus.share.sendWithSystem 调起系统分享面板，
+                   微信小程序在独立代码库（idoltrail-wechat）处理，App 端不再接入微信 SDK。
+				   分享说明：src/utils/share.ts 走 plus.share.sendWithSystem 调起系统分享面板，
                不依赖微信 / QQ / 微博 SDK，因此这里不需要任何 sdkConfigs 配置。
                若日后要接三方内部分享，需在此填入各厂商 appid / appsecret。
 			   图标说明：源图是 app-icons/1024x1024.png（1024x1024，保留原始清晰度供后续再加工），

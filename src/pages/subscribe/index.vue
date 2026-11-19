@@ -54,6 +54,24 @@
                让窗口化的计算起点与真实滚动位置保持一致 -->
           <view id="sub-scroll-top" class="scroll-anchor" />
 
+          <!--
+            系统推送提醒入口。
+
+            ⚠️ 为什么放在这里（4 个 tab 都可见）：
+              订阅管理页是用户**管理提醒**的地方 ——
+              「我订阅了，但我没收到提醒」的第一答案就在这一页。
+            ⚠️ 为什么「已开启」就隐藏：
+              只保留个人中心的「管理提醒」入口；这里在用户开启后就变成噪音。
+            ⚠️ 为什么用 flush：
+              .scroll-body 本身是 width:95% + margin:auto（自带居中留白），
+              组件再加左右外边距会比下面的内容窄一截。
+          -->
+          <XiaomiSubscribeEntry
+            ref="xiaomiSubscribeEntryRef"
+            flush
+            hide-when-subscribed
+          />
+
           <!-- ── Tab 0 偶像 ── -->
           <template v-if="activeTab === 0">
             <view class="tab-tip">{{ TAB_TIPS[0] }}</view>
@@ -260,6 +278,7 @@ import ScheduleCalendar, {
   type ScheduleItem,
 } from "@/components/Subscribe/ScheduleCalendar.vue";
 import EventCard from "@/components/EventCard/index.vue";
+import XiaomiSubscribeEntry from "@/components/XiaomiSubscribeEntry/index.vue";
 import LoginPrompt from "@/components/LoginPrompt/index.vue";
 import CityPicker from "@/components/CityPicker/index.vue";
 import { useSubscribeStore } from "@/stores/subscribe";
@@ -282,6 +301,10 @@ import { ANALYTICS_EVENTS } from "@/constants/analytics";
 import { useVirtualList } from "@/composables/useVirtualList";
 const userStore = useUserStore();
 const store = useSubscribeStore();
+/** 「系统推送提醒」入口（已订阅时整块隐藏，状态在 onShow 同步） */
+const xiaomiSubscribeEntryRef = ref<InstanceType<
+  typeof XiaomiSubscribeEntry
+> | null>(null);
 const dictStore = useDictionaryStore();
 const isLoggedIn = computed(() => userStore.isLoggedIn);
 
@@ -378,7 +401,9 @@ onMounted(async () => {
 onShow(async () => {
   // 进入「我的订阅」弹一次登录框（见 promptLoginOnce 的说明）
   promptLoginOnce()
-  if (!userStore.isLoggedIn) return;
+  // 同步「系统推送提醒」入口状态（用户可能刚在系统设置里改了开关）
+  xiaomiSubscribeEntryRef.value?.refreshState()
+  if (!userStore.isLoggedIn) return
   await loadAllTabs()
 });
 

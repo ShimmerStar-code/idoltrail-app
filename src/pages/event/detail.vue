@@ -186,7 +186,7 @@
         <!-- 小米订阅提醒入口（2026 消息分类新规）。
              与上面的「收藏活动」是两件事：那是业务订阅，这是系统通道授权。
              组件内部有三重门槛判断，不满足时整块不渲染。 -->
-        <XiaomiSubscribeEntry ref="xiaomiSubscribeEntryRef" />
+        <XiaomiSubscribeEntry ref="xiaomiSubscribeEntryRef" hide-when-subscribed />
 
         <!-- ── 场次信息 ──
              原本是 swiper 轮播，但 swiper 必须写死高度，场次时间一多内容就被

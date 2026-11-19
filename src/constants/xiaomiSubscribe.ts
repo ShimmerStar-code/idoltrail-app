@@ -56,9 +56,22 @@ export const ACCOUNT_CHANNEL_ID = "";
 export const TEMPLATE_ID = "M12865";
 /** 热点资讯：您订阅的{$keywords1$}有热点: {$keywords2$}。 */
 export const HOT_TEMPLATE_ID = "M12866";
-/** 合并更新（官方内置，keywords 形状）。 */
+/**
+ * 合并更新（官方内置，keywords 形状）。
+ *
+ * ⚠️ 当前聚合通知**不用**它（P25546 取代了），保留只是为了标注
+ *   「只有这一种 keywords 模板的第二段语义是条数」——
+ *   M12865 的第二段是正文，两者不能混用。
+ */
 export const SUMMARY_TEMPLATE_ID = "M12867";
-/** 合并更新（自申请聚合通知，具名形状 $type$ / $num$）。 */
+/**
+ * 合并更新（自申请聚合通知，具名形状 $type$ / $num$）。
+ *
+ * ⚠️ $type$ = **订阅对象类型**（偶像 / 场馆 / 活动 / 城市），
+ *   **不是**活动类型（演唱会）—— 模板文案是「您订阅的{$type$}列表有{$num$}条更新」，
+ *   填成「演唱会」会变成「您订阅的演唱会列表有 N 条更新」，语义跑偏。
+ * ⚠️ $num$ = 「对象名 + 总条数」（如「凤凰传奇、周深等7」），不是干巴巴的数字。
+ */
 export const AGGREGATE_TEMPLATE_ID = "P25546";
 
 /** keywords 型模板（M12865/66/67 等）共用的变量名。 */
@@ -76,6 +89,11 @@ export const MAX_CHANNELS_PER_REQUEST = 3;
  *
  *   - 30 秒内最多调用 1 次
  *   - 单 channel 一个月内最多调用 2 次
+ *
+ * ⚠️ 这里必须**严格按小米的额度拦**（2 次），不能放宽：
+ *   本地拦一次 = 省下一次系统额度；一旦放宽，系统侧会默默把额度吃掉，
+ *   而小米**不提供恢复额度的接口** ⇒ 用户下次想申请时就没机会了。
+ *   （额度用完后引导用户去系统设置手动打开订阅开关，见 openXiaomiReminderSettings。）
  */
 export const FREQ_LIMIT_WINDOW_MS = 30 * 1000;
 export const FREQ_LIMIT_PER_MONTH = 2;

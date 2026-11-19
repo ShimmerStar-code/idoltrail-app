@@ -84,6 +84,18 @@
         scroll-y
         class="scroll-body"
       >
+        <!--
+          系统推送提醒入口。
+
+          ⚠️ 为什么放在菜单上方而不是菜单里：
+            菜单是 v-for 驱动的行列表（每项一个图标 + 文字），
+            这张卡有两行文案 + 一个状态按钮，塞进去会破坏菜单的节奏。
+            而它是**说明性**的（告诉用户提醒怎么开、额度还剩几次），位置越靠上越容易被看到。
+        -->
+        <view class="push-entry">
+          <XiaomiSubscribeEntry ref="xiaomiSubscribeEntryRef" flush />
+        </view>
+
         <!-- 菜单 -->
         <view class="menu-section">
           <view
@@ -147,6 +159,7 @@
 <script setup lang="ts">
 import { userApi } from "@/api/user";
 import PageLayout from "@/components/PageLayout/index.vue";
+import XiaomiSubscribeEntry from "@/components/XiaomiSubscribeEntry/index.vue";
 import { useUserStore } from "@/stores/user";
 import { getNavBarMetrics } from "@/utils/system";
 import { getUserAvatarSrc } from "@/utils/avatar";
@@ -155,6 +168,10 @@ import { interestTags } from "@/constants/interests";
 import { onShow } from "@dcloudio/uni-app";
 import { computed, ref } from "vue";
 const statusBarHeight = ref(20);
+/** 「系统推送提醒」入口（个人中心是唯一常驻的位置，状态在 onShow 同步） */
+const xiaomiSubscribeEntryRef = ref<InstanceType<
+  typeof XiaomiSubscribeEntry
+> | null>(null);
 const userStore = useUserStore();
 const user = computed(() => userStore.user);
 const isLoggedIn = computed(() => userStore.isLoggedIn);
@@ -173,6 +190,10 @@ const userAvatarSrc = computed(() => getUserAvatarSrc(user.value ?? undefined));
 onShow(async () => {
   const metrics = getNavBarMetrics();
   statusBarHeight.value = metrics.statusBarHeight + metrics.navBarHeight;
+  // 同步「系统推送提醒」入口状态：
+  // 个人中心是**唯一常驻**的提醒管理入口（其他页面在开启后就隐藏），
+  // 用户可能刚在小米系统设置里改了开关 ⇒ 回来要立刻反映出来。
+  xiaomiSubscribeEntryRef.value?.refreshState();
   if (userStore.isLoggedIn) {
     try {
       const fresh = await userApi.me();
@@ -451,6 +472,10 @@ function copyQQGroup() {
 }
 
 /* ─── Menu ─── */
+/* 系统推送提醒入口：留白与 .menu-section 对齐（24rpx），否则会比菜单项宽一截 */
+.push-entry {
+  padding: 30rpx 24rpx 0;
+}
 .menu-section {
   padding: 30rpx 24rpx 0;
   display: flex;

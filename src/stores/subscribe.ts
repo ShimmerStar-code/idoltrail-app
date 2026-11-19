@@ -15,6 +15,9 @@ import { ref, shallowRef, type Ref } from 'vue'
 import { subscriptionApi } from '@/api/subscription'
 import { track } from '@/utils/analytics'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
+import {
+  requestXiaomiSubscribe,
+} from '@/utils/xiaomiSubscribe'
 import type {
   ArtistCardVO,
   CityCardVO,
@@ -46,6 +49,38 @@ function trackSubscribe(
     action,
     ok: ok ? 1 : 0,
   })
+}
+
+/**
+ * 新增订阅成功后，申请小米推送的订阅授权。
+ *
+ * ⚠️ 为什么在「用户点了订阅」这一刻申请：
+ *   小米 2026 消息分类新规要求订阅类消息**必须由用户主动订阅后才可下发**，
+ *   而「在 App 内点了订阅某个艺人/城市/场馆/活动」是**最明确的主动订阅意图** ——
+ *   此刻弹授权窗转化最高，也不会被当成无缘无故的打扰。
+ *
+ * ⚠️ 为什么只在**新增**订阅时调、取消订阅时不调：
+ *   取消是我们不希望他收通知，此时再问「要不要授权推送」是自相矛盾。
+ *
+ * ⚠️ 为什么全程静默（不弹 toast）：
+ *   小米的授权窗是**系统弹窗**，我们的 App 会退到后台，
+ *   此时弹 uni.showToast 在部分 ROM 上根本显示不出来；
+ *   而且失败不影响「订阅」本身已经成功，没有理由打断用户。
+ */
+function promptXiaomiSubscribe(): void {
+  try {
+    requestXiaomiSubscribe((outcome) => {
+      if (!outcome.ok) {
+        console.warn(
+          '[subscribe] 小米订阅授权未生效',
+          outcome.code,
+          outcome.message,
+        )
+      }
+    })
+  } catch (e) {
+    console.warn('[subscribe] 发起小米订阅授权失败', e)
+  }
 }
 
 export const useSubscribeStore = defineStore('subscribe', () => {
@@ -332,6 +367,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
         myArtists.value = myArtists.value.filter((x) => x.artist.id !== id)
       } else {
         await subscriptionApi.subscribeArtist(id)
+        promptXiaomiSubscribe()
       }
       trackSubscribe('artist', id, had ? 'unsubscribe' : 'subscribe', true)
       return !had
@@ -357,6 +393,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
         myCities.value = myCities.value.filter((x) => x.city.id !== id)
       } else {
         await subscriptionApi.subscribeCity(id, extra)
+        promptXiaomiSubscribe()
       }
       trackSubscribe('city', id, had ? 'unsubscribe' : 'subscribe', true)
       return !had
@@ -382,6 +419,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
         myEventsExpired.value = myEventsExpired.value.filter((x) => x.event.id !== id)
       } else {
         await subscriptionApi.subscribeEvent(id)
+        promptXiaomiSubscribe()
       }
       trackSubscribe('event', String(id), had ? 'unsubscribe' : 'subscribe', true)
       return !had
@@ -410,6 +448,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
         await subscriptionApi.unsubscribeVenue(id)
       } else {
         await subscriptionApi.subscribeVenue(id)
+        promptXiaomiSubscribe()
       }
       trackSubscribe('venue', id, had ? 'unsubscribe' : 'subscribe', true)
       return !had

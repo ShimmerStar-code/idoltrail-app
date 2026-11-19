@@ -25,7 +25,11 @@ import {
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 import { pushApi } from "@/api/push";
-import { ensureSystemPermission } from "@/utils/privacy";
+import {
+  ensureSystemPermission,
+  getSystemPermission,
+  openAppAuthorizeSetting,
+} from "@/utils/privacy";
 import { getAccessToken } from "@/utils/storage";
 
 // UTS 插件只在 App 平台存在，H5 / 小程序端 import 不到 → 用条件编译隔离。
@@ -186,6 +190,37 @@ function monthCount(): number {
   return Number(uni.getStorageSync(KEY_MONTH_COUNT)) || 0;
 }
 
+/**
+ * 本月的订阅授权额度。
+ *
+ * ⚠️ 为什么把它做成「可查询」而不是只在申请失败时才知道：
+ *   小米的额度（每月 2 次）用完就**没法申请**了，而且小米不提供恢复接口。
+ *   所以入口必须**提前告诉用户还剩几次**，并在用完后把人引到系统设置
+ *   让用户自己手动打开订阅开关（那条路不消耗额度）。
+ */
+export type XiaomiSubscribeQuota = {
+  /** 本月已发起过几次 */
+  used: number;
+  /** 本月总次数（小米限制 = 2） */
+  limit: number;
+  /** 还剩几次 */
+  remaining: number;
+  /** 额度是否已用完（用完 ⇒ 不能再弹授权窗） */
+  exhausted: boolean;
+};
+
+/** 读取本月的订阅授权额度。 */
+export function getXiaomiSubscribeQuota(): XiaomiSubscribeQuota {
+  const used = monthCount();
+  const limit = FREQ_LIMIT_PER_MONTH;
+  return {
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    exhausted: used >= limit,
+  };
+}
+
 function recordRequest() {
   uni.setStorageSync(KEY_LAST_REQUEST_AT, String(Date.now()));
   uni.setStorageSync(KEY_MONTH_MARK, currentMonthMark());
@@ -226,7 +261,7 @@ export function checkSubscribeFrequency(): FreqGuard {
   if (used >= FREQ_LIMIT_PER_MONTH) {
     return {
       allowed: false,
-      reason: "本月订阅授权次数已用完（小米限制每月 2 次），请下月再试",
+      reason: "操作太频繁，请稍后再试",
       waitMs: 0,
     };
   }
@@ -237,6 +272,9 @@ export function checkSubscribeFrequency(): FreqGuard {
 
 /**
  * 发起小米订阅授权。
+ *
+ * ⚠️ 只在**用户主动触发**时调用（订阅内容 / 点入口卡片的「开启」按钮）——
+ *   小米的授权每月只有 2 次，绝不能自动消耗。
  *
  * @param onDone 完成回调（无论成功失败都会调用）
  */
@@ -423,6 +461,39 @@ export function openXiaomiSubscribeSettings(): boolean {
   }
   // #endif
   return false;
+}
+
+/**
+ * 引导用户去系统设置**手动开启**订阅提醒。
+ *
+ * ⚠️ 为什么需要这条兜底（2026-11）：
+ *   小米的订阅授权**每月只有 2 次机会**，用完就没了（小米不提供恢复接口）。
+ *   额度用完后，用户仍然可以自己在系统设置里把「订阅提醒」这个通知渠道的
+ *   开关打开 —— 这条路**不消耗**小米授权额度。
+ *
+ * ⚠️ 跳哪个设置页：
+ *   - App 的通知权限总开关被关 ⇒ 跳 **App 权限设置**（在那里开通知总开关）
+ *   - 总开关是开的、只是渠道开关被关 ⇒ 跳 **通知渠道设置**（在那里开「订阅提醒」）
+ */
+export async function openXiaomiReminderSettings(): Promise<
+  "app" | "channel" | "failed"
+> {
+  if (!isXiaomiSubscribeConfigured() || !isXiaomiSubscribeSupported()) {
+    return "failed";
+  }
+  // 通知权限总开关被关 ⇒ 跳 App 权限设置。
+  const granted = await getSystemPermission("notification").catch(() => true);
+  if (!granted) {
+    openAppAuthorizeSetting();
+    return "app";
+  }
+  // 总开关是开的 ⇒ 跳渠道设置，让用户手动打开「订阅提醒」。
+  if (openXiaomiSubscribeSettings()) {
+    return "channel";
+  }
+  // 包内没有对应 API（老基座）⇒ 退回到 App 权限设置，总比什么都不做强。
+  openAppAuthorizeSetting();
+  return "app";
 }
 
 let syncInFlight: Promise<boolean> | null = null;

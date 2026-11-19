@@ -133,6 +133,18 @@
           <text class="feed-more" @click="goEventList">查看全部 ›</text>
         </view>
 
+        <!--
+          系统推送提醒入口。
+
+          ⚠️ 为什么放这里而不是头部（.head）：
+            .head 是 flex-shrink:0 的固定头部，塞卡片会永久挤压首屏 feed。
+          ⚠️ 为什么「已开启」就隐藏：
+            入口在未订阅时是「提醒用户去开」的转化位；用户开了之后
+            通知栏有通知、铃铛有未读数，入口继续占位只是噪音
+            ⇒ 只在个人中心保留「管理提醒」入口。
+        -->
+        <XiaomiSubscribeEntry ref="xiaomiSubscribeEntryRef" hide-when-subscribed />
+
         <template v-if="homeStore.loading && !feedEvents.length">
           <EventCardSkeleton v-for="i in 4" :key="`sk-${i}`" />
         </template>
@@ -243,6 +255,7 @@ import CategorySheet from "@/components/CategorySheet/index.vue";
 import EventCard from "@/components/EventCard/index.vue";
 import EventCardSkeleton from "@/components/EventCard/Skeleton.vue";
 import NotificationPanel from "@/components/NotificationPanel/index.vue";
+import XiaomiSubscribeEntry from "@/components/XiaomiSubscribeEntry/index.vue";
 import CityPicker from "@/components/CityPicker/index.vue";
 import { useHomeStore } from "@/stores/home";
 import { useArtistStore } from "@/stores/artist";
@@ -517,6 +530,10 @@ async function reloadFeed(opts: { reset?: boolean } = {}) {
 // 精选/过期派生状态每次渲染按「今天」判定；nowTick 仅在 onShow 时自增，
 // 用于跨天回到本页能即时剔除新过期的条目。
 const nowTick = ref(0);
+/** 「系统推送提醒」入口（已订阅时整块隐藏，状态在 onShow 同步） */
+const xiaomiSubscribeEntryRef = ref<InstanceType<
+  typeof XiaomiSubscribeEntry
+> | null>(null);
 const feedEvents = computed(() => {
   void nowTick.value;
   const l = homeStore.feed?.list ?? [];
@@ -949,6 +966,9 @@ onShow(() => {
   // 不重置滚动位置：从详情页返回时用户多半还停在刚才看的那一条。
   reloadFeed({ reset: false });
   refreshSubscriptionState();
+  // 同步「系统推送提醒」入口的状态：
+  // 用户可能刚在小米系统设置里把订阅开关关了/开了 ⇒ 入口要不要出现得跟着变。
+  xiaomiSubscribeEntryRef.value?.refreshState();
   // 热门配置：首次进入时拉一次（store 内部去重，重复调用不会多打接口）
   void hotStore.load();
   void nextTick(() => measureScrollHeight());
