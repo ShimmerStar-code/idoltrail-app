@@ -53,6 +53,25 @@
  *   UNIPUSH_VV_CALLBACK_ID    vivo 回执 id（/extra/callback.id）。**部署期配置**：
  *                             不进签名 ⇒ 现网云函数与新版后端可以同时在线，
  *                             不存在「改签名 key 导致全量 code=-1」的风险。
+ *   UNIPUSH_HM_CATEGORY       鸿蒙（HarmonyOS NEXT）通道的**默认**消息分类 category
+ *                             （push_channel.harmony.notification.category），
+ *                             默认 SUBSCRIPTION（华为已审核通过的订阅类自分类权益）。
+ *                             个别类型按代码内 HM_CATEGORY_BY_TYPE 映射覆盖：
+ *                             security_alert→ACCOUNT（账号动态权益）、
+ *                             submission_result/announcement→MARKETING（未申请权益，不得冒用）。
+ *   UNIPUSH_HO_IMPORTANCE     荣耀（HONOR）消息分类 importance（NORMAL=服务与通讯 /
+ *                             LOW=资讯营销）。**默认不带**（荣耀默认按营销类）；
+ *                             需荣耀开发者平台「消息自分类权益」开通后才可配 NORMAL，
+ *                             未开通就带属违规套用。同样走环境变量、不进签名。
+ *   UNIPUSH_OP_CATEGORY       OPPO 内容与营销（公信）通道的分类（NEWS / CONTENT /
+ *                             MARKETING / SOCIAL），默认 CONTENT（内容推荐）；
+ *                             announcement 固定映射 MARKETING。
+ *                             notify_level 恒为 1（2/16 属通讯与服务通道能力，未申请）。
+ *                             走环境变量、不进签名。
+ *   UNIPUSH_OP_CHANNEL_ID     OPPO 公信渠道 id（OPUSH 后台登记），
+ *                             默认 push_oplus_category_content。
+ *                             ⚠️ 客户端必须创建同名渠道（usePush.ts 的
+ *                             ensurePushChannel），否则该字段不生效。
  *   UNIPUSH_STRATEGY_DEFAULT  通道策略（1=在线走个推/离线走厂商通道，默认 1；
  *                             2=只走厂商通道，用于验证「厂商通道能不能建通知栏」）
  *   UNIPUSH_CLICK_TYPE        点击形态：startapp（默认）/ intent / payload / both
@@ -514,6 +533,76 @@ function parseBoolEnv(name, defaultValue) {
   return raw === '1' || raw === 'true' || raw === 'yes'
 }
 
+// 鸿蒙（HarmonyOS NEXT）离线通道的消息分类 category。
+//
+// 依据华为已审核通过的**两类**自分类权益（2026-11），按通知类型映射：
+//
+//   · 「订阅」（SUBSCRIPTION）：订阅对象（偶像/活动/场馆/城市）的变更、
+//     新活动上线、订阅状态更新 —— 本应用绝大多数通知类型；
+//   · 「账号动态」（ACCOUNT）：账号安全提醒（security_alert）。
+//
+// ⚠️ 不在权益范围内的类型（投稿审核结果 submission_result、平台公告
+//   announcement）必须显式给 MARKETING：
+//   华为明确「携带未开通权益的 category 属于违规，将面临限制应用发送消息
+//   等处罚」—— 宁可按资讯营销（条数受限、提醒降级）也不能冒用订阅类。
+//
+// 类型来自 payload.type（服务端 dispatchBatch 写入），云函数自己解析，
+// **不进签名 key 集合** ⇒ 现网云函数与新版后端可同时在线，无验签风险。
+//
+// 默认类（SUBSCRIPTION）可用环境变量 UNIPUSH_HM_CATEGORY 覆盖；
+// 空值按 SUBSCRIPTION 处理：category 是个推 harmony.notification 的必填字段，
+// 「不设」没有合法语义（会被华为降级），所以不给「留空」这个选项。
+const HM_CATEGORY_BY_TYPE = {
+  security_alert: 'ACCOUNT',
+  submission_result: 'MARKETING',
+  announcement: 'MARKETING'
+}
+
+function resolveHmCategory(payloadObj) {
+  const t = payloadObj && typeof payloadObj === 'object' ? String(payloadObj.type || '').trim() : ''
+  if (Object.prototype.hasOwnProperty.call(HM_CATEGORY_BY_TYPE, t)) {
+    return HM_CATEGORY_BY_TYPE[t]
+  }
+  return String(process.env.UNIPUSH_HM_CATEGORY || '').trim() || 'SUBSCRIPTION'
+}
+
+// OPPO 消息分类（/channel_id + /category + /notify_level）。
+//
+// OPPO 把消息分为「内容与营销」（公信，默认通道，**无需申请**）与
+// 「通讯与服务」（私信，需单独申请 —— 本项目未申请）。
+// 公信通道的分类取值：NEWS（新闻资讯）/ CONTENT（内容推荐）/
+// MARKETING（平台活动）/ SOCIAL（社交动态）等。
+//
+// channel_id 是 OPUSH 后台登记的渠道 id（当前为 push_oplus_category_content）：
+//   ⚠️ OPPO 要求**客户端创建同名通知渠道**（见 App 端 usePush.ts 的
+//   ensurePushChannel），否则离线消息的 /channel_id 不生效，
+//   消息落不到登记的分类渠道上。
+//
+// ⚠️ notify_level 必须显式给 1（仅通知栏）：
+//   个推默认 2（通知栏+锁屏），而 2 / 16（+横幅+震动+铃声）按 OPPO 规则
+//   属于**通讯与服务通道**的能力，未申请就带会被拒收或判罚。
+//
+// 默认 CONTENT（内容推荐，与「订阅偶像活动信息推送」语义最近）；
+// 平台公告（announcement）→ MARKETING（平台活动）。
+// 默认值可用环境变量 UNIPUSH_OP_CATEGORY / UNIPUSH_OP_CHANNEL_ID 覆盖
+// （如将来申请到通讯与服务通道，改成对应分类并同步调整 notify_level）。
+const OP_CATEGORY_BY_TYPE = {
+  announcement: 'MARKETING'
+}
+
+function resolveOpCategory(payloadObj) {
+  const t = payloadObj && typeof payloadObj === 'object' ? String(payloadObj.type || '').trim() : ''
+  if (Object.prototype.hasOwnProperty.call(OP_CATEGORY_BY_TYPE, t)) {
+    return OP_CATEGORY_BY_TYPE[t]
+  }
+  return String(process.env.UNIPUSH_OP_CATEGORY || '').trim().toUpperCase() || 'CONTENT'
+}
+
+// OPPO 公信渠道 id（OPUSH 后台登记），可用环境变量覆盖。
+function resolveOpChannelId() {
+  return String(process.env.UNIPUSH_OP_CHANNEL_ID || '').trim() || 'push_oplus_category_content'
+}
+
 // 取 appid：优先请求传入，其次环境变量。
 function resolvedAppidGuess(event) {
   const fromEvent = String((event && event.appid) || '').trim()
@@ -670,6 +759,30 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
   if (vvCallbackId) {
     upsOptions.VV['/extra/callback.id'] = vvCallbackId
   }
+  // 荣耀（HONOR）消息分类：/android/notification/importance = LOW / NORMAL。
+  //
+  // 荣耀把消息分为「服务与通讯」（NORMAL：锁屏+通知栏+铃声震动，量级宽）与
+  // 「资讯营销」（LOW / 未携带：静默通知、只进下拉通知栏、按应用类型限条数）。
+  // 不带该字段时荣耀**默认按营销类处理** —— 订阅通知会被静默折叠。
+  //
+  // ⚠️ 环境变量门控（默认不带）：importance=NORMAL 需要荣耀开发者平台的
+  //   「消息自分类权益」已开通（与华为 SUBSCRIPTION 同类性质的申请）。
+  //   权益未开通就带 NORMAL 属违规套用，会被荣耀处罚 ⇒ 确认开通后再配
+  //   UNIPUSH_HO_IMPORTANCE=NORMAL。
+  // 角标 badgeClass 与安卓华为同为应用入口 Activity，恒带无害。
+  upsOptions.HO = {
+    '/android/notification/badge/badgeClass': 'io.dcloud.PandoraEntry',
+    '/android/notification/badge/addNum': 1
+  }
+  const hoImportance = String(process.env.UNIPUSH_HO_IMPORTANCE || '').trim().toUpperCase()
+  if (hoImportance === 'NORMAL' || hoImportance === 'LOW') {
+    upsOptions.HO['/android/notification/importance'] = hoImportance
+  }
+  // OPPO 消息分类（内容与营销通道，默认通道无需申请）。
+  // channel_id / category / notify_level=1 的取值约束见 resolveOpCategory 的注释。
+  upsOptions.OP['/channel_id'] = resolveOpChannelId()
+  upsOptions.OP['/category'] = resolveOpCategory(payloadObj)
+  upsOptions.OP['/notify_level'] = 1
   // settings：strategy 决定走哪条通道，ttl 决定离线保留时长。
   //   default=1 在线走个推通道 / 离线走厂商通道
   //   default=3 只走个推通道（用于验证「请求体本身能否出通知栏」）
@@ -706,6 +819,28 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
         ups: {
           notification: notification,
           options: upsOptions
+        }
+      },
+      // 鸿蒙（HarmonyOS NEXT）厂商通道。
+      //
+      // ⚠️ category 是个推 harmony.notification 的**必填**字段，取值必须与
+      //   华为侧审核通过的自分类权益一致（当前为 SUBSCRIPTION，订阅类）；
+      //   缺了它整条 harmony 段无效，华为把消息按资讯营销（MARKETING）归类。
+      //
+      // ⚠️ click_type 不能与安卓共用同一个值：鸿蒙通道只支持
+      //   want / startapp / payload，**不支持 intent**。这里固定 startapp
+      //   （打开应用首页）；将来要「点通知跳 App 内页」需改用 want
+      //   （bundleName + parameters），并与鸿蒙端参数解析对齐后再开。
+      harmony: {
+        notification: {
+          title: title,
+          body: content,
+          category: resolveHmCategory(payloadObj),
+          click_type: 'startapp'
+        },
+        options: {
+          // 鸿蒙角标（/payload/notification/badge），与安卓华为角标对应。
+          HW: { '/payload/notification/badge': { addNum: 1 } }
         }
       }
     }
@@ -1108,6 +1243,23 @@ exports.main = async (event, context) => {
   if (vvCallbackId) {
     androidOptions.VV = { '/extra/callback.id': vvCallbackId }
   }
+  // 荣耀消息分类与角标：与直连路径（sendNotificationDirect）同一口径，
+  // importance 由 UNIPUSH_HO_IMPORTANCE 门控（需荣耀自分类权益已开通）。
+  const hoOptions = {
+    '/android/notification/badge/badgeClass': 'io.dcloud.PandoraEntry',
+    '/android/notification/badge/addNum': 1
+  }
+  const hoImportance = String(process.env.UNIPUSH_HO_IMPORTANCE || '').trim().toUpperCase()
+  if (hoImportance === 'NORMAL' || hoImportance === 'LOW') {
+    hoOptions['/android/notification/importance'] = hoImportance
+  }
+  androidOptions.HO = hoOptions
+  // OPPO 消息分类（内容与营销通道，与直连路径同一口径）。
+  androidOptions.OP = {
+    '/channel_id': resolveOpChannelId(),
+    '/category': resolveOpCategory(payload),
+    '/notify_level': 1
+  }
   if (Object.keys(androidOptions).length > 0) {
     messageExtras.options = { android: androidOptions }
   }
@@ -1140,6 +1292,10 @@ exports.main = async (event, context) => {
     xm_template_id: xmTemplateId || null,
     xm_template_param_present: !!xmTemplateParam,
     vv_callback_id: vvCallbackId || null,
+    hm_category: resolveHmCategory(payload),
+    ho_importance: String(process.env.UNIPUSH_HO_IMPORTANCE || '').trim().toUpperCase() || null,
+    op_category: resolveOpCategory(payload),
+    op_channel_id: resolveOpChannelId(),
     task_mode: useTaskMode,
     payload_encoded: payloadEncoded,
     click_type: clickType,

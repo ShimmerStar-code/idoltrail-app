@@ -126,6 +126,16 @@ const PUSH_FOREGROUND_NOTIFICATION = true;
 const PUSH_CHANNEL_ID = "idoltrail_push";
 
 /**
+ * OPPO 公信渠道 id（内容与营销 - 内容推荐）。
+ *
+ * ⚠️ 这是 App 与 OPUSH 后台的硬契约：OPPO 要求**客户端创建与后台登记
+ *   同名的通知渠道**，离线消息携带的 /channel_id 才会落到该渠道上
+ *   （分类、提醒级别才生效）。渠道 id 变更必须两侧同步改：
+ *   云函数侧走环境变量 UNIPUSH_OP_CHANNEL_ID（默认值与本常量一致）。
+ */
+const OPPO_CHANNEL_ID = "push_oplus_category_content";
+
+/**
  * 创建 Android 通知渠道。
  *
  * 只在 Android 执行：iOS 无渠道概念，鸿蒙（HarmonyOS Next）用系统通知，
@@ -146,6 +156,13 @@ function ensurePushChannel() {
     manager.setPushChannel({
       channelId: PUSH_CHANNEL_ID,
       channelDesc: "活动通知",
+      importance: 4,
+    });
+    // OPPO 公信渠道：与 OPUSH 后台登记的渠道 id 同名（OPPO 硬性要求），
+    // 其它 Android 机型上多建一个渠道无害。
+    manager.setPushChannel({
+      channelId: OPPO_CHANNEL_ID,
+      channelDesc: "内容推荐",
       importance: 4,
     });
   } catch (e) {

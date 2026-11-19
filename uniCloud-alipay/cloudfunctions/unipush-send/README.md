@@ -18,6 +18,10 @@ HTTP 推送端点，只能经本函数中转。
    | --- | --- | --- |
    | `UNIPUSH_APPID` | 是 | DCloud AppID，如 `__UNI__F1F9279` |
    | `UNIPUSH_SECRET` | 是 | 与 Go 侧 `UNIPUSH_SECRET` 一致，建议 ≥32 字节随机串 |
+   | `UNIPUSH_HM_CATEGORY` | 否 | 鸿蒙通道**默认**消息分类 category（`push_channel.harmony.notification.category`），默认 `SUBSCRIPTION`（华为已审核通过的订阅类自分类权益）。个别类型由代码内 `HM_CATEGORY_BY_TYPE` 覆盖：`security_alert`→`ACCOUNT`（账号动态权益），`submission_result`/`announcement`→`MARKETING`（未申请对应权益，不得冒用订阅类）。 |
+   | `UNIPUSH_HO_IMPORTANCE` | 否 | 荣耀消息分类 importance（`NORMAL`=服务与通讯 / `LOW`=资讯营销）。**默认不带**（荣耀按营销类静默处理）；需荣耀开发者平台「消息自分类权益」开通后才可配 `NORMAL`，未开通就带属违规套用。 |
+   | `UNIPUSH_OP_CATEGORY` | 否 | OPPO 内容与营销（公信）通道的分类（`NEWS` / `CONTENT` / `MARKETING` / `SOCIAL`），默认 `CONTENT`（内容推荐）；`announcement` 固定映射 `MARKETING`。公信通道无需申请；`notify_level` 恒为 1（2/16 属通讯与服务通道能力，本项目未申请）。 |
+   | `UNIPUSH_OP_CHANNEL_ID` | 否 | OPPO 公信渠道 id（OPUSH 后台登记），默认 `push_oplus_category_content`。⚠️ 客户端必须创建同名渠道（`usePush.ts` 的 `ensurePushChannel`），否则该字段不生效。 |
 
 3. 本目录 `config.json` 已写死 `path: "/idoltrail/unipush-send"`，
    右键本目录 → **创建 URL 化服务** 后地址即由它拼出：
