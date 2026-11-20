@@ -1,0 +1,17 @@
+import { HarmonyOpenUrlResult, OpenHarmonyUrl } from '../interface.uts'
+
+/**
+ * iOS 不使用本插件。
+ *
+ * iOS 走 `plus.runtime.openURL`（HTML5+ 能力，见 src/utils/openExternal.ts）。
+ *
+ * 这里保留实现只是为了满足「每个平台都要有同名导出」的编译要求。
+ */
+export const openHarmonyUrl : OpenHarmonyUrl = function (url : string, onDone : (result : HarmonyOpenUrlResult) => void) {
+	onDone({
+		success: false,
+		supported: false,
+		code: -3,
+		message: '非鸿蒙平台，不支持'
+	} as HarmonyOpenUrlResult)
+}

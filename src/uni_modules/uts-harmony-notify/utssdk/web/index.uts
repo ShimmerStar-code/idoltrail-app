@@ -1,0 +1,15 @@
+import { HarmonyNotifyPermissionResult, RequestHarmonyNotifyPermission, IsHarmonyNotifyEnabled } from '../interface.uts'
+
+/** H5 / 小程序端没有系统通知权限概念。 */
+export const isHarmonyNotifyEnabled : IsHarmonyNotifyEnabled = function () : boolean {
+	return false
+}
+
+export const requestHarmonyNotifyPermission : RequestHarmonyNotifyPermission = function (onDone : (result : HarmonyNotifyPermissionResult) => void) {
+	onDone({
+		granted: false,
+		supported: false,
+		code: -3,
+		message: '非鸿蒙平台，不支持'
+	} as HarmonyNotifyPermissionResult)
+}

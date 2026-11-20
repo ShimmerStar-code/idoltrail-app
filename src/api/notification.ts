@@ -132,9 +132,11 @@ export function notificationTargetUrl(msg: {
       //   拿 region uuid 去跳活动详情（必然跳错）。
       return `/pages/subscribe/city-events?id=${id}&source=notification`
     case 'submission':
-      // 投稿回执（驳回）：App 没有投稿详情页 ⇒ 跳「我的」，
-      // 别再落进活动详情（拿投稿 ID 当活动 ID）。
-      return `/pages/profile/index?source=notification`
+      // 投稿回执（驳回）：App 没有投稿详情页，驳回原因已在消息正文里。
+      // ⚠️ 不要返回 /pages/profile/index：那是 tabBar 页，
+      //   调用处的 uni.navigateTo 必然失败（can not navigateTo a tabbar page），
+      //   且没有 fail 回调 ⇒ 用户点了毫无反应。
+      return ''
     default:
       return `/pages/event/detail?id=${id}&source=notification`
   }

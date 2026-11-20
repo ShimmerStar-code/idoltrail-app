@@ -1,0 +1,11 @@
+import { HarmonyOpenUrlResult, OpenHarmonyUrl } from '../interface.uts'
+
+/** H5 / 小程序端没有系统开链接能力。 */
+export const openHarmonyUrl : OpenHarmonyUrl = function (url : string, onDone : (result : HarmonyOpenUrlResult) => void) {
+	onDone({
+		success: false,
+		supported: false,
+		code: -3,
+		message: '非鸿蒙平台，不支持'
+	} as HarmonyOpenUrlResult)
+}

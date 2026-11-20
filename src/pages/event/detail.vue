@@ -183,10 +183,10 @@
           </view>
         </view>
 
-        <!-- 小米订阅提醒入口（2026 消息分类新规）。
+        <!-- 系统推送提醒统一入口（通知权限 + App 内开关 + 小米订阅授权）。
              与上面的「收藏活动」是两件事：那是业务订阅，这是系统通道授权。
-             组件内部有三重门槛判断，不满足时整块不渲染。 -->
-        <XiaomiSubscribeEntry ref="xiaomiSubscribeEntryRef" hide-when-subscribed />
+             三项全满足时整块隐藏，只在个人中心保留常驻入口。 -->
+        <PushRemindEntry ref="pushRemindEntryRef" hide-when-satisfied />
 
         <!-- ── 场次信息 ──
              原本是 swiper 轮播，但 swiper 必须写死高度，场次时间一多内容就被
@@ -460,9 +460,15 @@
         </view>
       </view>
 
-      <view v-else class="empty">{{
-        store.loading ? "加载中..." : "活动信息不存在"
-      }}</view>
+      <!-- 空态：活动不存在或已下架（加载中走骨架屏，两者互斥）。
+           只在**内容区**出现一次（旧的「活动信息不存在」空态曾与它同时渲染）。
+           避免旧空态与新空态同时渲染出两段互相矛盾的文案。
+           文案不下「已下架」的定论：接口失败（网络抖动）也会走到这里。 -->
+      <view v-else-if="!store.loading" class="unavailable">
+        <text class="unavailable-title">活动不存在或已下架</text>
+        <text class="unavailable-desc">你可以在消息中心查看这条通知的完整内容</text>
+        <view class="unavailable-btn" @click="goNotificationCenter">查看消息中心</view>
+      </view>
     </view>
 
     <!-- 场次日历：点场次的日期行弹出 -->
@@ -481,7 +487,7 @@
 <script setup lang="ts">
 import PageLayout from "@/components/PageLayout/index.vue";
 import SessionCalendar from "@/components/SessionCalendar/index.vue";
-import XiaomiSubscribeEntry from "@/components/XiaomiSubscribeEntry/index.vue";
+import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
 import { getArtistAvatarSrc } from "@/utils/avatar";
 import { useEventStore } from "@/stores/event";
 import { useSubscribeStore } from "@/stores/subscribe";
@@ -519,8 +525,8 @@ const CHIP_LIMIT = 6;
 const expanded = ref(false);
 const statusBarHeight = ref(uni.getWindowInfo?.()?.statusBarHeight ?? 44);
 const navRightPadding = ref(16);
-const xiaomiSubscribeEntryRef = ref<InstanceType<
-  typeof XiaomiSubscribeEntry
+const pushRemindEntryRef = ref<InstanceType<
+  typeof PushRemindEntry
 > | null>(null);
 
 /** 复制侵权举报邮箱（详情页底部免责声明的入口） */
@@ -529,6 +535,16 @@ function copyReportEmail() {
     data: REPORT_EMAIL,
     success: () => uni.showToast({ title: "举报邮箱已复制", icon: "none" }),
   });
+}
+
+/**
+ * 活动不可用（已下架/已删除）时去消息中心。
+ *
+ * 推送点进来的活动可能已经下架 ⇒ 详情页拿不到数据。
+ * 这时**不要**把用户留在空白页，通知正文仍在消息中心里可读。
+ */
+function goNotificationCenter() {
+  uni.navigateTo({ url: "/pages/profile/messages" });
 }
 
 onMounted(() => {
@@ -608,7 +624,7 @@ const todayYmdStr = computed(() => {
 });
 onShow(() => {
   todayTick.value += 1;
-  xiaomiSubscribeEntryRef.value?.refreshState();
+  pushRemindEntryRef.value?.refreshState();
 });
 
 function isSessionExpired(session: EventSession, now?: Date): boolean {
@@ -1111,6 +1127,33 @@ const noticeIsGeneric = computed(
 .page {
   min-height: 100vh;
   padding-bottom: 60rpx;
+}
+
+/* ── 活动不可用空态（已下架 / 已删除）── */
+.unavailable {
+  padding: 160rpx 48rpx 48rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16rpx;
+}
+.unavailable-title {
+  font-size: 32rpx;
+  color: #333;
+  font-weight: 600;
+}
+.unavailable-desc {
+  font-size: 26rpx;
+  color: #999;
+  text-align: center;
+}
+.unavailable-btn {
+  margin-top: 24rpx;
+  padding: 18rpx 44rpx;
+  border-radius: 999rpx;
+  background: #f2f3f5;
+  font-size: 28rpx;
+  color: #333;
 }
 
 /* ── NavBar ── */
@@ -1922,13 +1965,6 @@ const noticeIsGeneric = computed(
   font-size: 20rpx;
   color: #e86c8a;
   margin-top: 4rpx;
-}
-
-.empty {
-  text-align: center;
-  padding: 120rpx 0;
-  color: #aaa;
-  font-size: 28rpx;
 }
 
 /* ── 骨架屏 ── */

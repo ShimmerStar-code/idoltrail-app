@@ -1,0 +1,64 @@
+/**
+ * 系统日历写入封装（HarmonyOS）。
+ *
+ * ── 为什么需要这个插件 ────────────────────────────────────────────────
+ *
+ * 之前 `src/utils/calendar.ts` 调的是 `plus.calendar.createEvent`，
+ * 但 **HTML5+ 根本没有 Calendar 模块**（官方 API 清单里不存在，
+ * 标准基座 APK 的 `io/dcloud/feature/*` 也没有 calendar），
+ * ⇒ `plus.calendar` 恒为 undefined ⇒ Android / iOS / 鸿蒙**全部**必现
+ * `Cannot read property "createEvent" of undefined`。
+ *
+ * ⇒ 这里改用各端**真实存在**的能力：
+ *   · 鸿蒙：`calendarManager.editEvent()`（@kit.CalendarKit）
+ *     —— 系统会拉起**预填好的日历编辑界面**，用户点「保存」才真正写入，
+ *        返回值 > 0 表示已保存，= 0 表示用户取消；
+ *   · Android：`Intent.ACTION_INSERT` + `content://com.android.calendar/Event`
+ *     —— 拉起系统日历 App 并预填表单，用户点「保存」写入（纯 JS，无需插件）；
+ *   · iOS：系统只提供 `calshow://` 深链（打不开预填表单），
+ *     只能拉起日历 App 由用户自行添加。
+ *
+ * ── 语义统一 ──────────────────────────────────────────────────────────
+ *
+ * 三个平台都是「**拉起系统日历 → 用户确认 → 才写入**」，
+ * 本 App **不持有**日历数据、不读取用户既有日程。
+ */
+
+/** 待写入的日历事件 */
+export type CalendarEventOptions = {
+	/** 标题（演出名称） */
+	title: string
+	/** 开始时间（毫秒时间戳） */
+	startTime: number
+	/** 结束时间（毫秒时间戳） */
+	endTime: number
+	/** 是否全天事件 */
+	allDay: boolean
+	/** 地点 */
+	location?: string
+	/** 备注 */
+	description?: string
+}
+
+/** 写入结果 */
+export type CalendarWriteResult = {
+	/** 用户是否已在系统日历里保存了这条事件 */
+	saved: boolean
+	/**
+	 * 结果码（插件自定义，便于排查）：
+	 *   0      已保存
+	 *   1      用户取消了保存
+	 *  -1      调用失败（权限被拒 / 系统日历不可用 / 内部错误）
+	 *  -3      非鸿蒙平台，不支持
+	 */
+	code: number
+	/** 人类可读的原因 */
+	message: string
+}
+
+/**
+ * 拉起系统日历写入一条事件。
+ *
+ * ⚠️ 回调是**异步**的（系统表单由用户操作后才回调），调用后必须等 onDone。
+ */
+export type CalendarWrite = (options: CalendarEventOptions, onDone: (result: CalendarWriteResult) => void) => void

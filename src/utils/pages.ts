@@ -83,6 +83,22 @@ export function switchTabPage(url: string): void {
  * - 普通页面用 redirectTo（不堆积页面栈）
  * - 失败 fallback 到 /pages/profile/index
  */
+/**
+ * 安全返回上一页：栈里有上一页才 navigateBack，
+ * 否则（页面由 reLaunch / 推送直达，是栈里唯一一页）切到兜底 tab 页。
+ *
+ * 裸调 uni.navigateBack() 在「栈里只有一页」时静默失败（返回键按了没反应）——
+ * 典型场景：推送点击经 reLaunch 直达消息中心，消息中心成了栈根。
+ * fallbackTab 传**离当前页语义最近**的 tab 页（个人中心子页 → /pages/profile/index）。
+ */
+export function goBackOrTab(fallbackTab: string = '/pages/home/index'): void {
+  if (getCurrentPages().length > 1) {
+    uni.navigateBack()
+  } else {
+    switchTabPage(fallbackTab)
+  }
+}
+
 export function restorePage(s: PageSnapshot) {
   const url = buildUrl(s)
   const fallback = () => uni.switchTab({ url: '/pages/profile/index' })

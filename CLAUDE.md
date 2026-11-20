@@ -450,7 +450,7 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 
 ### 弹层与提示
 
-- 弹窗打开期间的错误提示一律**内联展示**，不要用 `uni.showToast`：`LoginModal` / `PrivacyPopup` / `CityPicker` / `NotificationPromptModal` 均已改为内联文案。
+- 弹窗打开期间的错误提示一律**内联展示**，不要用 `uni.showToast`：`LoginModal` / `PrivacyPopup` / `CityPicker` / `PushRemindEntry` 均已改为内联文案。
 - `src/App.vue` 里 `uni-toast` / `uni-modal` 被提升到 `z-index: 10000`，高于所有 popup 的 9999。新增全局弹层时注意层级顺序。
 - 弹窗关闭动画结束再弹 toast 时，加 `setTimeout`（约 350–400ms）。
 
@@ -565,7 +565,7 @@ Android 启动图是**原生层**资源（Activity 的 `windowBackground`），�
     node scripts/gen-tabbar-icons.mjs
     ```
     产物已入库，正常开发不需要跑。
-- **新页面必须用 `<PageLayout>` 包裹**。`LoginModal` / `PrivacyPopup` / `NotificationPromptModal` 由 `PageLayout` 挂载，不在 `App.vue` 的 template 里。
+- **新页面必须用 `<PageLayout>` 包裹**。`LoginModal` / `PrivacyPopup` 由 `PageLayout` 挂载，不在 `App.vue` 的 template 里。
 - 分包：`pages/event`、`pages/place`、`pages/search`、`pages/agreement`。
 
 ### 样式红线
@@ -709,6 +709,172 @@ v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltr
   **[`docs/unipush-offline.md`](docs/unipush-offline.md)**。
 - `stores/user.ts` ↔ `composables/usePush.ts` 的循环依赖已断开：后者改为
   `await import('@/stores/user')` 惰性引入。新增代码保持这个结构，不要在顶部静态 import。
+
+
+### 推送修复要点（鸿蒙 / 安卓，2026-11-20）
+
+- **通知权限（2026-11-20 终版策略：启动不申请，常驻卡片按需申请）**：
+  uni-push 的 `uni.onPushMessage(cb, { requestPermission: true })` 只在
+  **Android 13+** 有效，鸿蒙上是空操作（实测注册后 `notificationAuthorized`
+  仍是 `'not determined'`、系统弹窗从未出现）。
+  ⇒ 现已**不在启动/登录时申请任何通知权限**（不传 requestPermission、
+  也没有站内授权弹窗），统一由常驻的「系统推送提醒」卡片
+  `components/PushRemindEntry`（首页 / 活动详情 / 订阅管理 / 个人中心）
+  承担提醒与申请：
+    · 卡片按三项判定「全部满足」：系统通知权限（`getSystemPermission`）、
+      App 内推送总开关（后端 pushEnabled）、小米订阅提醒
+      （仅小米/红米/POCO 设备，`isSubscribed()`）；
+    · 点击时按缺口逐个补：权限走 `ensureSystemPermission`
+      （可申请 → 系统弹窗；鸿蒙用 UTS 插件 `uts-harmony-notify` 的
+      `notificationManager.requestEnableNotification`；已永久拒绝 → 「去设置」），
+      后端开关 → `updatePushEnabled(true)` + `syncPushToken()`，
+      小米订阅 → `requestXiaomiSubscribeWithConfirm`（先弹预告 modal
+      说明「系统将弹授权框、拒绝也烧额度」，用户确认后才真正发起；
+      每月 2 次额度，用完引导去设置）；
+    · 系统通知权限若在**本次点击中**刚被授予，流程到此为止、提示
+      「再点一次开启」—— 不在同一次点击里连环弹小米授权框
+      （两个系统弹窗连出，用户极易在第二个框习惯性点拒绝而白烧额度）。
+    · 小米设备判定在 `isXiaomiSubscribeSupported()` 里（平台 Android +
+      品牌含 xiaomi/redmi/poco）：⚠️ 只看 Android 不够 —— unipush 全量
+      内置 xmp，OPPO/vivo/华为机上 native 能力探测一样是 true，
+      但发起订阅只会回 -100，且 `readSystemSubscribeState` 在非 MIUI 上
+      查不到 mipush 渠道会误报 disabled（卡片永远显示缺小米订阅、
+      还会把假状态上报服务端）。
+    · 通知管理页（`pages/profile/notifications.vue`）除系统权限行外，
+      小米设备还有「订阅提醒（小米）」渠道状态行：可申请时按钮为
+      「开启」（同样走 WithConfirm 预告），已开/额度用完/老基座为
+      「去设置」（`openXiaomiReminderSettings` 自动选跳渠道设置或 App 权限页）。
+    · 全满足 ⇒ 内容页整块隐藏（`hide-when-satisfied`），
+      **个人中心常驻**并显示「管理提醒」进通知管理页；
+    · 组件必须始终挂载（内部 v-if 隐藏），onShow 时调 `refreshState()`
+      同步系统设置里的改动。
+  ⚠️ 鸿蒙系统授权弹窗**终身只弹一次**，denied 后只有「去设置」一条路，
+  不要在任何启动路径上浪费这次机会。
+  ⚠️ 原 `NotificationPromptModal` / `promptIfNeeded` / `hasNotifPrompted`
+  已随本策略删除，不要再加回启动/登录弹窗。
+- **点击通知不跳转**：厂商通道的 `click_type=startapp` 语义是「只启动应用、不带跳转参数」
+  ⇒ 点通知只打开 App，跳不到活动详情（**鸿蒙与安卓都中招**）。
+  云函数默认点击形态已改为 `both`（intent + payload 双写）；⚠️ 云端环境变量
+  `UNIPUSH_CLICK_TYPE` 优先级更高，云端若配着 `startapp` 会覆盖默认值
+  （云函数会在 warnings 里提示）。鸿蒙段额外带 `payload`（鸿蒙不支持 intent）。
+  客户端兜底：`handleClickOnce` 拿不到 payload 时**进消息中心**
+  （`fallbackToNotificationCenter`），覆盖所有品牌与所有通道形态。
+  ⚠️ 消息中心路径是 `/pages/profile/messages`（**不是** `/pages/profile/notifications`
+  —— 那是「通知管理」开关页，进去只有一堆开关、看不到任何通知正文，
+  正好让「丢了 payload 的推送点击」这个主场景落空）。
+  ⚠️ **不要**改成「跳最新一条未读」：那会把用户带到**另一条**通知的活动上（误导），
+  且那个活动可能已下架 ⇒ 落到打不开的详情页。
+  `resolvePushUrl` 在「无 relatedId」或「relatedType 未知」时同样返回消息中心路径。
+- **活动已下架**：推送指向的活动可能已下架 ⇒ 详情页取不到数据。
+  活动详情页新增空态 + 「查看消息中心」按钮
+  （`pages/event/detail.vue` 的 `goNotificationCenter`），不留空白页。
+  ⚠️ 空态**只能渲染一处**：旧的 `v-else`「活动信息不存在」与新空态曾**同时**出现
+  ⇒ 屏幕上两段互相矛盾的文案 + 一个按钮。现在合并进同一个 `v-else` 块
+  （`loading` → "加载中..."；否则 → "活动不存在或已下架" + 按钮）。
+  ⚠️ 文案不下「已下架」的定论：接口失败（网络抖动）也会走到同一个空态。
+- **角标只增不减**：服务端每条消息都带 badge +1（云函数安卓 HW 段 / 鸿蒙段各一处），
+  而 App 内「清空全部消息」只删服务端数据 ⇒ 系统角标不降。
+  现由 App 端用**服务端未读数**覆盖：鸿蒙 `uni.setAppBadgeNumber(n)`（仅鸿蒙支持，0 = 清除）、
+  安卓/iOS `plus.setBadgeNumber(n)`；在 `fetchUnreadCount` 成功后、`unreadCount` 变化、
+  `clearAll` / `markAllRead` 成功后同步。
+- **云函数的布尔开关一律写死，不做环境变量**（2026-11-20）：
+  `DIRECT_NOTIFICATION` / `USE_TASK_MODE` / `FORCE_NOTIFICATION` /
+  `ALLOW_LEGACY_FALLBACK` / `PAYLOAD_ENCODE` 五个技术开关的正确值是**唯一**的，
+  配错就是「日志全绿 + 回执 successed_offline + 用户啥也收不到」的静默故障
+  ⇒ 直接写成代码常量（云函数 `unipush-send/index.js` 的常量区）。
+  只保留多值调试开关的环境变量入口：`UNIPUSH_STRATEGY_DEFAULT`（默认 1）、
+  `UNIPUSH_CLICK_TYPE`（默认 both）。
+  ⚠️ **部署时必须删掉云端残留的 `UNIPUSH_CLICK_TYPE=startapp`**：环境变量优先级
+  高于代码默认值，不删的话本次 `both` 修复不生效（只会在 warnings 里留一行提示）。
+  云函数侧真正必填只有 **APPID / SECRET**（+ 调试用的 DEBUG_SECRET）；
+  `UNIPUSH_XM_CHANNEL_ID` / `UNIPUSH_XM_TEMPLATE_ID` 可留作兜底
+  （服务端每次都会带这两个值 ⇒ 云函数侧兜底实际不触发）。
+- **小米模板参数不要用环境变量配**（2026-11-20 更正）：
+  `UNIPUSH_XM_TEMPLATE_PARAM` **不该配**，同理
+  `UNIPUSH_XM_TEMPLATE_ARTIST/VENUE/CANCEL/UPDATE/SUMMARY/HOT/AUDIT_*` 也不用配。
+  原因：**服务端已经按模板形状自动生成配套参数**
+  （`internal/service/notification_xiaomi.go` 的 `resolveXMTemplateVars` /
+  `BuildXMTemplateVars`）：M 开头模板用 `{$keywords1$}{$keywords2$}`，
+  P 开头用 `{$name$}{$date$}` / `{$msg$}{$reason$}` 等**具名**形状，
+  模板 id 本身也有内置默认（`xmTemplateID(envValue, fallback)`，
+  默认值全是小米后台已报备过的 id）。
+  ⇒ 配一个通用 env 兜底反而危险：选到 P 开头模板时**变量名对不上**，
+  小米侧照样拒收（比"缺参数"更隐蔽：看着配了却无效），
+  而且 env 兜底**不经过**云函数的 `sanitizeTemplateParam` 净化（去 emoji / 长度 1~128）。
+  ⇒ 分工原则：**凭据/报备 ID 走 env；行为开关写死；模板变量由服务端按模板形状生成。**
+- **旧 cid 堆积**：鸿蒙上 device_id 每次冷启动都可能变 ⇒ 同一台设备在 `user_devices` 里堆多行，
+  下发时旧 cid 全被当目标（实测一次 `target_n=11`，其中 7 个是同一台机器的历史 cid）。
+  现：App 上报 push-token 时补设备指纹（device_type/device_model/os_version/app_version），
+  服务端 `SavePushToken` 作废「同指纹且超 1 小时未活跃」的旧 cid，
+  `ListPushTargets` 同指纹只保留最近活跃的一条；存量由 migration `0086` 清理。
+  ⚠️ **指纹去重只对鸿蒙生效，且必须带 1 小时活跃窗口**（2026-11-20 修正）：
+  指纹 = 机型 + 系统版本 + 平台 + 设备类型，而「同型号 + 同系统版本」的两台手机
+  指纹**完全相同**（家庭共用/双机很常见）⇒ 无差别去重会让另一台**静默收不到**推送
+  （且与 `SavePushToken` 的窗口口径不一致，属于对旧行为的回归）。
+  安卓/iOS 恢复旧行为（每台设备都推）；鸿蒙侧同指纹的另一条若仍在活跃窗口内
+  ⇒ 判为「另一台此刻正在用」⇒ 两台都推。判定收敛在 `shouldSkipSameFingerprint()`。
+  ⚠️ **鸿蒙上 `device_model` 取不到**（`getSystemInfoSync().model` 为空，鸿蒙无 plus 运行时），
+  指纹靠 `os_version`（如 `OpenHarmony-7.0.0.105`）区分 ⇒ 同版本双机指纹相同，
+  靠上面的活跃窗口兜底。发版后查 `user_devices` 的 `device_model` / `os_version`
+  两列确认非空。
+
+### 鸿蒙通知权限：为什么安卓有「申请弹窗」而鸿蒙没有（2026-11-20 修）
+
+**现象**（云真机日志 `2026-11-20 13_30_08.log`）：
+- 全日志 `requestEnableNotification` / `requestNotificationPermission` **0 命中**
+  ⇒ App 从未调用过鸿蒙的通知授权 API；
+- 用户是**自己手动**去设置里开的：
+  `13:29:24 Settings → systemui_notification_settings` →
+  `13:29:25 通知管理` → `13:29:29 NumBadgeManager onEnabledNotificationChanged … enable: true`
+  （同一时刻还有 `Ans: BannerControl com.idoltrail.app.hm, notification not allowed.`）
+- 推送链路本身**没问题**：13:29:55 HMS 推送正常展示、13:30:00 点击拉起 App
+  ⇒ 缺的只是「通知权限」。
+
+**根因**：`src/utils/privacy.ts` 里通知权限的三件套
+（`requestNotificationPermission` / `ensureSystemPermission` / `openAppAuthorizeSetting`）
+**全部被 `#ifdef APP-PLUS` 包住**，而 `APP-PLUS` 在鸿蒙编译时**不成立**
+⇒ 鸿蒙编译后：
+- `ensureSystemPermission` 走 `#ifndef APP-PLUS` 分支 → **恒 `resolve(true)`**
+  ⇒ 「开启通知」按钮点了等于「已授权」，既不弹系统框、也不弹那句
+  「未授予通知权限，将无法收到提醒」的 toast；
+- `openAppAuthorizeSetting` 整个函数体被剔除 → **空函数** ⇒ 「去设置」点了没反应；
+- `querySystemPermission` 同理恒 `null` ⇒ 状态也查不到。
+
+**⇒ 结论：不是「鸿蒙没有这个逻辑」，是这段逻辑被条件编译整块剔除了。**
+
+**修法**（已落地）：
+1. 「所有 App 端都要跑」的逻辑一律用 `#ifdef APP`
+   （`APP-PLUS` 只给 `plus.*` 原生 API 用）。⚠️ 官方宏表确认：
+   `APP` = 安卓/iOS/**鸿蒙**，`APP_HARMONY` = 仅鸿蒙，`APP_PLUS` = 仅安卓/iOS。
+   编译器实现见 `node_modules/@dcloudio/uni-cli-shared/dist/preprocess/context.js`
+   （`platform === 'app-harmony'` → `APP = true; APP_HARMONY = true; APP_PLUS = false`）。
+2. `querySystemPermission` 去掉 `#ifdef APP-PLUS`：`uni.getAppAuthorizeSetting`
+   **鸿蒙也有实现**（内部用 `notificationManager.isNotificationEnabledSync()` 填
+   `notificationAuthorized`）。⚠️ DCloud 那个实现有 bug：通知关闭时返回的是
+   `'not determined'` 而不是 `'denied'` ⇒ 我们的判定必须按「是否等于 'authorized'」，
+   不能按「是否等于 'denied'」。
+3. 新增 UTS 插件 `src/uni_modules/uts-harmony-notify`：
+   鸿蒙的通知权限**不是** abilityAccessCtrl 的 user_grant 权限，
+   `uni.requestSystemPermission` 对它无效；唯一入口是
+   `notificationManager.requestEnableNotification(context)`（系统「允许通知」弹窗）。
+   插件的 app-harmony 实现直接调它，安卓/iOS/H5 是空实现。
+   插件的 `@dcloudio/uni-app-runtime` 依赖由编译器自动写进
+   `build-profile.json5` 的 `arkOptions.runtimeOnly`，不用手写。
+4. `openAppAuthorizeSetting` 去掉 `#ifdef APP-PLUS`：
+   鸿蒙**也有** `uni.openAppAuthorizeSetting`（DCloud 运行时实现：拉起
+   「设置 → 应用信息 → 本应用」页，页里有通知开关）⇒ 鸿蒙用户被拒绝后仍有自救路径。
+   安卓的 plus.android 兜底单独抽成 `openAndroidAppSettingFallback()`
+   （**避免条件编译嵌套**）。
+
+**⚠️ 鸿蒙的系统弹窗一辈子只弹一次**：用户点「禁止」后系统不再弹
+（错误码 1600004）⇒ 申请失败时**只能**引导去系统设置，不能反复重试。
+
+**验证手法**（编译产物 grep，别看 console 文案——生产构建开了 `drop_console`）：
+```bash
+uni build -p app-harmony --mode=prod
+# 期望：harmonyos / requestHarmonyNotifyPermission / uts-harmony-notify 都 >0，
+#      POST_NOTIFICATIONS = 0（安卓分支被正确剔除）
+```
 
 ## 消息推送逻辑（站内消息 + 系统推送）
 

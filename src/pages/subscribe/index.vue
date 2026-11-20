@@ -66,10 +66,10 @@
               .scroll-body 本身是 width:95% + margin:auto（自带居中留白），
               组件再加左右外边距会比下面的内容窄一截。
           -->
-          <XiaomiSubscribeEntry
-            ref="xiaomiSubscribeEntryRef"
+          <PushRemindEntry
+            ref="pushRemindEntryRef"
             flush
-            hide-when-subscribed
+            hide-when-satisfied
           />
 
           <!-- ── Tab 0 偶像 ── -->
@@ -278,7 +278,7 @@ import ScheduleCalendar, {
   type ScheduleItem,
 } from "@/components/Subscribe/ScheduleCalendar.vue";
 import EventCard from "@/components/EventCard/index.vue";
-import XiaomiSubscribeEntry from "@/components/XiaomiSubscribeEntry/index.vue";
+import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
 import LoginPrompt from "@/components/LoginPrompt/index.vue";
 import CityPicker from "@/components/CityPicker/index.vue";
 import { useSubscribeStore } from "@/stores/subscribe";
@@ -302,8 +302,8 @@ import { useVirtualList } from "@/composables/useVirtualList";
 const userStore = useUserStore();
 const store = useSubscribeStore();
 /** 「系统推送提醒」入口（已订阅时整块隐藏，状态在 onShow 同步） */
-const xiaomiSubscribeEntryRef = ref<InstanceType<
-  typeof XiaomiSubscribeEntry
+const pushRemindEntryRef = ref<InstanceType<
+  typeof PushRemindEntry
 > | null>(null);
 const dictStore = useDictionaryStore();
 const isLoggedIn = computed(() => userStore.isLoggedIn);
@@ -402,7 +402,7 @@ onShow(async () => {
   // 进入「我的订阅」弹一次登录框（见 promptLoginOnce 的说明）
   promptLoginOnce()
   // 同步「系统推送提醒」入口状态（用户可能刚在系统设置里改了开关）
-  xiaomiSubscribeEntryRef.value?.refreshState()
+  pushRemindEntryRef.value?.refreshState()
   if (!userStore.isLoggedIn) return
   await loadAllTabs()
 });
@@ -537,22 +537,29 @@ async function loadScheduleData() {
   }
 }
 
-/** 一键写入系统日历：给用户一个「不在 App 里也能被提醒」的理由 */
+/** 一键加入系统日历：给用户一个「不在 App 里也能被提醒」的理由 */
 async function onAddToCalendar(item: ScheduleItem) {
   try {
-    await addToSystemCalendar({
+    const outcome = await addToSystemCalendar({
       title: item.title,
       startDate: item.startDate,
       endDate: item.endDate,
       location: item.city,
       description: "来自 idoltrail App 的演出日程",
     });
-    track(ANALYTICS_EVENTS.AGENDA_ADD, { event_id: item.id, ok: 1 });
-    uni.showToast({ title: "已加入系统日历", icon: "success" });
+    // ok=1 表示流程已发起、系统日历侧已接收（含 Android/iOS 拉起表单待确认）；
+    // 用户主动取消记 0。
+    const ok = outcome.status === 'cancelled' ? 0 : 1;
+    track(ANALYTICS_EVENTS.AGENDA_ADD, { event_id: item.id, ok });
+    uni.showToast({
+      title: outcome.message,
+      icon: outcome.status === 'saved' ? 'success' : 'none',
+      duration: 2500,
+    });
   } catch (e: any) {
     track(ANALYTICS_EVENTS.AGENDA_ADD, { event_id: item.id, ok: 0 });
     uni.showToast({
-      title: e?.message || "写入失败，请检查日历权限",
+      title: e?.message || "加入日历失败",
       icon: "none",
       duration: 2500,
     });

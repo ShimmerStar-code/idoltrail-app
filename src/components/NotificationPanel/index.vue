@@ -90,8 +90,10 @@ watch(() => props.visible, async (val) => {
 async function onItemClick(item: Notification) {
   await notifStore.markRead(item.id)
   const url = notificationTargetUrl(item)
-  if (!url) return
+  // 无论有没有跳转目标都先收面板：无目标（投稿驳回、活动已下架）时
+  // 通知正文已在面板/消息中心可读，留着面板反而像「点了没反应」。
   emit('close')
+  if (!url) return
   // 跳转口径与消息页、推送点击一致（relatedType 分派 + source=notification）
   uni.navigateTo({ url })
 }

@@ -93,7 +93,7 @@
             而它是**说明性**的（告诉用户提醒怎么开、额度还剩几次），位置越靠上越容易被看到。
         -->
         <view class="push-entry">
-          <XiaomiSubscribeEntry ref="xiaomiSubscribeEntryRef" flush />
+          <PushRemindEntry ref="pushRemindEntryRef" flush />
         </view>
 
         <!-- 菜单 -->
@@ -159,7 +159,7 @@
 <script setup lang="ts">
 import { userApi } from "@/api/user";
 import PageLayout from "@/components/PageLayout/index.vue";
-import XiaomiSubscribeEntry from "@/components/XiaomiSubscribeEntry/index.vue";
+import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
 import { useUserStore } from "@/stores/user";
 import { getNavBarMetrics } from "@/utils/system";
 import { getUserAvatarSrc } from "@/utils/avatar";
@@ -169,8 +169,8 @@ import { onShow } from "@dcloudio/uni-app";
 import { computed, ref } from "vue";
 const statusBarHeight = ref(20);
 /** 「系统推送提醒」入口（个人中心是唯一常驻的位置，状态在 onShow 同步） */
-const xiaomiSubscribeEntryRef = ref<InstanceType<
-  typeof XiaomiSubscribeEntry
+const pushRemindEntryRef = ref<InstanceType<
+  typeof PushRemindEntry
 > | null>(null);
 const userStore = useUserStore();
 const user = computed(() => userStore.user);
@@ -193,7 +193,7 @@ onShow(async () => {
   // 同步「系统推送提醒」入口状态：
   // 个人中心是**唯一常驻**的提醒管理入口（其他页面在开启后就隐藏），
   // 用户可能刚在小米系统设置里改了开关 ⇒ 回来要立刻反映出来。
-  xiaomiSubscribeEntryRef.value?.refreshState();
+  pushRemindEntryRef.value?.refreshState();
   if (userStore.isLoggedIn) {
     try {
       const fresh = await userApi.me();

@@ -143,7 +143,7 @@
             通知栏有通知、铃铛有未读数，入口继续占位只是噪音
             ⇒ 只在个人中心保留「管理提醒」入口。
         -->
-        <XiaomiSubscribeEntry ref="xiaomiSubscribeEntryRef" hide-when-subscribed />
+        <PushRemindEntry ref="pushRemindEntryRef" hide-when-satisfied />
 
         <template v-if="homeStore.loading && !feedEvents.length">
           <EventCardSkeleton v-for="i in 4" :key="`sk-${i}`" />
@@ -255,7 +255,7 @@ import CategorySheet from "@/components/CategorySheet/index.vue";
 import EventCard from "@/components/EventCard/index.vue";
 import EventCardSkeleton from "@/components/EventCard/Skeleton.vue";
 import NotificationPanel from "@/components/NotificationPanel/index.vue";
-import XiaomiSubscribeEntry from "@/components/XiaomiSubscribeEntry/index.vue";
+import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
 import CityPicker from "@/components/CityPicker/index.vue";
 import { useHomeStore } from "@/stores/home";
 import { useArtistStore } from "@/stores/artist";
@@ -531,8 +531,8 @@ async function reloadFeed(opts: { reset?: boolean } = {}) {
 // 用于跨天回到本页能即时剔除新过期的条目。
 const nowTick = ref(0);
 /** 「系统推送提醒」入口（已订阅时整块隐藏，状态在 onShow 同步） */
-const xiaomiSubscribeEntryRef = ref<InstanceType<
-  typeof XiaomiSubscribeEntry
+const pushRemindEntryRef = ref<InstanceType<
+  typeof PushRemindEntry
 > | null>(null);
 const feedEvents = computed(() => {
   void nowTick.value;
@@ -968,7 +968,7 @@ onShow(() => {
   refreshSubscriptionState();
   // 同步「系统推送提醒」入口的状态：
   // 用户可能刚在小米系统设置里把订阅开关关了/开了 ⇒ 入口要不要出现得跟着变。
-  xiaomiSubscribeEntryRef.value?.refreshState();
+  pushRemindEntryRef.value?.refreshState();
   // 热门配置：首次进入时拉一次（store 内部去重，重复调用不会多打接口）
   void hotStore.load();
   void nextTick(() => measureScrollHeight());

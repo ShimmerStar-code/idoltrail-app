@@ -97,6 +97,7 @@ import { DISCLAIMER_FULL, REPORT_EMAIL } from "@/constants/disclaimer";
 import { getEffectiveVersion } from "@/utils/agreementContent";
 import { checkAppUpdate } from "@/utils/appUpdate";
 import { getAppVersion } from "@/utils/device";
+import { goBackOrTab } from "@/utils/pages";
 
 // 协议版本取**当前生效版本**（服务端版本比包内新时以服务端为准），
 // 不用包内常量 —— 否则 App 已经拉到新政策，这里还显示旧版本号。
@@ -104,7 +105,7 @@ const privacyVersion = ref(getEffectiveVersion("privacy_policy"));
 const agreementVersion = ref(getEffectiveVersion("user_agreement"));
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
-function goBack() { uni.navigateBack(); }
+function goBack() { goBackOrTab('/pages/profile/index'); }
 const statusBarHeight = ref(getStatusBarHeight());
 const sending = ref(false);
 

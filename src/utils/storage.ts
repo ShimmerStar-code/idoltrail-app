@@ -89,15 +89,6 @@ export function clearCachedUser() {
   uni.removeStorageSync(KEY_USER)
 }
 
-// 微信通知授权弹窗：记录是否已向该用户弹过，避免每次登录都弹
-const KEY_NOTIF_PROMPTED = 'fans:notif:prompted'
-export function hasNotifPrompted(): boolean {
-  return !!uni.getStorageSync(KEY_NOTIF_PROMPTED)
-}
-export function setNotifPrompted() {
-  uni.setStorageSync(KEY_NOTIF_PROMPTED, '1')
-}
-
 // 401 回跳：登录成功后想把用户带回原页面，先把 pageSnapshot 存这里
 const KEY_RETURN_TO = 'fans:auth:returnTo'
 export function setReturnTo(snapshot: object) {

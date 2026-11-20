@@ -168,6 +168,7 @@ import { eventApi, EVENT_SORT_OPTIONS, type EventSort } from "@/api/event"
 import { track } from "@/utils/analytics"
 import { ANALYTICS_EVENTS } from "@/constants/analytics"
 import { cityQueryValue, resolveCityCodes } from "@/utils/cityFilter"
+import { goBackOrTab } from "@/utils/pages"
 const store = useEventStore()
 const statusBarHeight = ref(20)
 
@@ -598,7 +599,7 @@ async function onCitySelected(city: { name: string; id: string; code: string }) 
 }
 
 function goBack() {
-  uni.navigateBack()
+  goBackOrTab("/pages/home/index")
 }
 
 function toDetail(id: number) {

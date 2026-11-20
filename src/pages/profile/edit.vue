@@ -173,12 +173,13 @@
 import { ref, computed, onMounted } from "vue";
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
-function goBack() { uni.navigateBack(); }
+function goBack() { goBackOrTab('/pages/profile/index'); }
 import { onLoad } from "@dcloudio/uni-app";
 import { useUserStore } from "@/stores/user";
 import { userApi } from "@/api/user";
 import { getNavBarMetrics } from "@/utils/system";
 import { getUserAvatarSrc } from "@/utils/avatar";
+import { goBackOrTab } from "@/utils/pages";
 import PageLayout from "@/components/PageLayout/index.vue";
 import { INTEREST_TAGS, INTERESTS_MAX_COUNT } from "@/constants/interests";
 const GENDER_LABELS = ["保密", "男", "女"];
@@ -196,7 +197,7 @@ const today = new Date().toISOString().slice(0, 10);
 onLoad(() => {
   if (!userStore.isLoggedIn) {
     uni.showToast({ title: "请先登录", icon: "none" });
-    setTimeout(() => uni.navigateBack(), 600);
+    setTimeout(() => goBackOrTab('/pages/profile/index'), 600);
   }
 });
 
@@ -310,12 +311,12 @@ async function save() {
       (fresh.interests?.length ?? 0) === 0
     ) {
       uni.showToast({ title: "标签需服务端更新后生效", icon: "none" });
-      setTimeout(() => uni.navigateBack(), 1200);
+      setTimeout(() => goBackOrTab('/pages/profile/index'), 1200);
       return;
     }
 
     uni.showToast({ title: "保存成功", icon: "success" });
-    setTimeout(() => uni.navigateBack(), 800);
+    setTimeout(() => goBackOrTab('/pages/profile/index'), 800);
   } catch (err: any) {
     // request.ts 对 API 错误已弹 toast（含昵称重复提示）；仅兜底网络层异常
     if (err?.message && !err.message.includes("request")) {

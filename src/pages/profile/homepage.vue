@@ -277,6 +277,7 @@ import { publicUserApi, socialApi } from '@/api/social'
 import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
 import { getUserAvatarSrc } from '@/utils/avatar'
+import { goBackOrTab } from '@/utils/pages'
 import { openExternalUrl } from '@/utils/openExternal'
 import { sharePage } from '@/utils/share'
 import {
@@ -400,7 +401,7 @@ onLoad((options) => {
   } else {
     if (!userStore.isLoggedIn) {
       uni.showToast({ title: '请先登录', icon: 'none' })
-      setTimeout(() => uni.navigateBack(), 600)
+      setTimeout(() => goBackOrTab('/pages/profile/index'), 600)
       return
     }
     uid.value = userStore.user?.id ?? ''

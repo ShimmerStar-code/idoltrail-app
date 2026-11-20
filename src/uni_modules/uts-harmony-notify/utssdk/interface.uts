@@ -1,0 +1,55 @@
+/**
+ * HarmonyOS 系统通知权限申请封装。
+ *
+ * ── 为什么需要这个插件 ────────────────────────────────────────────────
+ *
+ * 鸿蒙的「发送通知」**不是** abilityAccessCtrl 的 user_grant 权限，
+ * 因此 `uni.requestSystemPermission` 对它无效；唯一的申请入口是：
+ *
+ *     notificationManager.requestEnableNotification(context: UIAbilityContext)
+ *
+ * 它会拉起系统「允许 idoltrail 发送通知？」弹窗。
+ * DCloud 的 uni-app 运行时没有把它包成 `uni.*` API，
+ * 而 `uni.onPushMessage(cb, { requestPermission: true })` 那条隐式路径
+ * 在真机上并不保证弹窗（2026-11-20 云真机日志：全日志零次
+ * `requestEnableNotification` 调用，用户只能自己去设置里手动打开）。
+ *
+ * ⇒ 这里直接用 UTS 插件调官方 API，把申请行为变成**显式、可控、可观测**的。
+ *
+ * ── 鸿蒙的系统弹窗只有一次机会 ────────────────────────────────────────
+ *
+ * `requestEnableNotification` 的系统弹窗**一辈子只弹一次**：
+ *   · 用户点「允许」→ 永久生效；
+ *   · 用户点「禁止」/ 关闭 → 之后不再弹窗，调用直接失败（错误码 1600004）。
+ * ⇒ 被拒绝后 App 侧只能引导用户去「设置 → 应用和元服务 → 应用名 → 通知」，
+ *   本插件只负责「发起申请 + 读状态」，跳转由业务层用
+ *   `uni.openAppAuthorizeSetting()`（鸿蒙有实现）完成。
+ */
+
+/** 通知权限申请结果 */
+export type HarmonyNotifyPermissionResult = {
+	/** 是否已授予通知权限 */
+	granted: boolean
+	/** 当前平台是否支持（false = 非鸿蒙 / 插件未生效） */
+	supported: boolean
+	/**
+	 * 结果码（插件自定义，便于排查）：
+	 *   0      已授予（本来就开着，或用户本次点了「允许」）
+	 *  -1      调用失败（内部错误 / 无 UIAbilityContext）
+	 *  -2      用户未授予（拒绝，或系统已不再弹窗）
+	 *  -3      非鸿蒙平台，不支持
+	 */
+	code: number
+	/** 人类可读的原因（排查用） */
+	message: string
+}
+
+/**
+ * 发起系统通知权限申请。
+ *
+ * ⚠️ 回调是**异步**的（系统弹窗由用户操作后才回调），调用后必须等 onDone。
+ */
+export type RequestHarmonyNotifyPermission = (onDone: (result: HarmonyNotifyPermissionResult) => void) => void
+
+/** 读取当前通知开关状态（true = 已允许发通知） */
+export type IsHarmonyNotifyEnabled = () => boolean

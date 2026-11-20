@@ -166,6 +166,7 @@ import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
 import type { Artist } from "@/types/artist";
 import { getNavBarMetrics } from "@/utils/system";
+import { goBackOrTab } from "@/utils/pages";
 import { onLoad } from "@dcloudio/uni-app";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useVirtualList } from "@/composables/useVirtualList";
@@ -492,7 +493,7 @@ async function onRefresh() {
 }
 
 function goBack() {
-  uni.navigateBack();
+  goBackOrTab("/pages/artist/list");
 }
 
 function toDetail(id: string) {

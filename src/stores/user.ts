@@ -273,8 +273,8 @@ export const useUserStore = defineStore('user', () => {
     }
     // 登录成功后把本机 cid 上报给后端，建立 App 推送通道
     syncPushToken().catch(() => {})
-    // 登录成功后询问是否开启系统通知（弹过一次后不再弹）
-    useNotificationStore().promptIfNeeded().catch(() => {})
+    // 通知权限不在这里申请（2026-11-20 起）：启动/登录不打扰，
+    // 统一由常驻的「系统推送提醒」卡片（PushRemindEntry）按需引导。
     // 401 回跳：仅在 storage 里有 snapshot 时执行；冷启动 / 普通 requireLogin 没有
     const snap = getReturnTo<PageSnapshot>()
     if (snap) {

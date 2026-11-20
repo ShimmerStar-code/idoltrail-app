@@ -16,6 +16,7 @@ import { pushApi } from "@/api/push";
 import { PUSH_ENABLED } from "@/utils/env";
 import { getDeviceId, getPushPlatform, getPushVendor } from "@/utils/device";
 import { getAccessToken } from "@/utils/storage";
+import { isHarmonyRuntime } from "@/utils/privacy";
 import { useNotificationStore } from "@/stores/notification";
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
@@ -143,14 +144,23 @@ const OPPO_CHANNEL_ID = "push_oplus_category_content";
  * 幂等：Android 侧重复 setPushChannel 不会重建渠道（官方说明渠道一旦建立不可改配置），
  * 所以每次启动调用是安全的。
  *
- * ⚠️ 这里只用 `#ifdef ANDROID`（不套 APP-PLUS）：
- *   鸿蒙编译时 APP-PLUS 宏不成立 ⇒ 整个函数会被剔除，
- *   而 initPush 里是无条件调用它的 ⇒ 会变成「调用不存在的函数」编译失败。
- *   保留函数体 + 宏内空实现，鸿蒙侧调用是安全的空操作。
+ * ⚠️ **平台判定必须放在运行时（`plus.os.name`），不能用 `#ifdef ANDROID`。**
+ *   本工程的编译管线**不认 `ANDROID` 这个宏**（只认 `APP`/`APP-PLUS`/`APP-HARMONY`
+ *   与 `APP-ANDROID`，后者只有 `-p app-android` 平台才成立，而发版用的是 `-p app`）：
+ *   `#ifdef ANDROID` 在 **Android 与鸿蒙两端都是 false** ⇒ 整段被剔除
+ *   ⇒ **Android 从未创建过通知渠道**，厂商通道携带的 channelId 落到默认渠道
+ *   （并可能被按「营销」分类限量）。
+ *   踩坑记录：2026-11-20 产物 grep 实测，`getChannelManager`/`setPushChannel`
+ *   在 Android 产物里同样 ABSENT。
+ *
+ *   运行时判定的写法与 privacy.ts / xiaomiSubscribe.ts 一致：
+ *   `plus.os.name` 是 HTML5+ 的运行时分流依据，与条件编译宏无关。
  */
 function ensurePushChannel() {
-  // #ifdef ANDROID
+  // #ifdef APP-PLUS
   try {
+    // iOS 没有 Android 的通知渠道概念（鸿蒙也没有），先分流掉。
+    if (plus.os.name !== "Android") return;
     const manager = (uni as any).getChannelManager();
     if (!manager || typeof manager.setPushChannel !== "function") return;
     manager.setPushChannel({
@@ -239,9 +249,6 @@ export function pushCapability(): {
   };
 }
 
-/** 冷启动时通知栏点进来时，cid 还没拿到前收到的点击事件，先缓存起来 */
-let pendingClick: PushPayload | null = null;
-
 interface RawPushMessage {
   type?: string;
   title?: string;
@@ -275,6 +282,17 @@ export function parsePushPayload(raw: RawPushMessage): PushPayload {
   }
 }
 
+/**
+ * 消息中心页面路径（推送无法定位到具体内容时的**唯一**出口）。
+ *
+ * ⚠️ 为什么兜底是「消息中心」而不是「猜一个活动详情」：
+ *   厂商通道的点击不一定带得到 payload（鸿蒙 startapp、部分安卓 ROM 丢 extras），
+ *   此时若去猜「最新一条未读」⇒ 会把用户带到**另一条**通知的活动上（误导），
+ *   而且那个活动还可能已下架 ⇒ 用户看到的是打不开的详情页。
+ *   ⇒ 定位不到就进消息中心，让用户自己选要看哪一条。
+ */
+const NOTIFICATION_CENTER_PATH = "/pages/profile/messages";
+
 /** 依据 payload 计算跳转路径，与站内通知点击保持一致 */
 export function resolvePushUrl(payload: PushPayload): string {
   const raw = payload.url || '';
@@ -286,7 +304,10 @@ export function resolvePushUrl(payload: PushPayload): string {
   //   ⇒ 这里统一补前导斜杠。
   if (raw) return raw.startsWith('/') ? raw : `/${raw}`;
   const id = payload.relatedId;
-  if (id === undefined || id === null || id === "") return "";
+  if (id === undefined || id === null || id === "") {
+    // 没有任何可定位信息 ⇒ 消息中心（不是空字符串，也不是瞎猜的活动详情）
+    return NOTIFICATION_CENTER_PATH;
+  }
   switch (payload.relatedType) {
     case "event":
       return `/pages/event/detail?id=${id}`;
@@ -295,8 +316,8 @@ export function resolvePushUrl(payload: PushPayload): string {
     case "place":
       return `/pages/place/detail?id=${id}`;
     default:
-      // 后端未带 relatedType 时按站内通知的既有约定，一律跳活动详情
-      return `/pages/event/detail?id=${id}`;
+      // relatedType 未知（投稿审核结果、平台公告等）⇒ 消息中心
+      return NOTIFICATION_CENTER_PATH;
   }
 }
 
@@ -381,8 +402,17 @@ function createLocalNotification(raw: RawPushMessage) {
     cover: false,
     delay: 0,
   };
-  // #ifdef ANDROID
-  options.channelId = PUSH_CHANNEL_ID;
+  // ⚠️ 平台判定同样必须放在运行时：`#ifdef ANDROID` 在 Android 与鸿蒙两端都是
+  //   false（编译管线不认这个宏），用它会导致 Android 上本地通知**不带 channelId**
+  //   ⇒ 落到默认渠道。详见 ensurePushChannel 的注释。
+  // #ifdef APP-PLUS
+  try {
+    if (plus.os.name === "Android") {
+      options.channelId = PUSH_CHANNEL_ID;
+    }
+  } catch (e) {
+    console.warn("[push] 设置通知渠道失败", e);
+  }
   // #endif
   (uni as any).createPushMessage(options);
 }
@@ -489,10 +519,131 @@ function handleClickOnce(raw: RawPushMessage) {
     return;
   }
   if (!payload.relatedId && !payload.url) {
-    pendingClick = payload;
+    // 通知点击没有带定位信息 ⇒ 进消息中心（见 fallbackToNotificationCenter）
+    fallbackToNotificationCenter();
     return;
   }
   handleClick(raw);
+}
+
+/**
+ * 通知点击拿不到定位信息时的**唯一**出口：消息中心。
+ *
+ * 场景（2026-11-20 实测，鸿蒙与安卓**都**存在）：
+ *   厂商通道（离线通知）点击后，系统只负责把 App 拉起来，
+ *   **通知里的 payload 不一定能回到 JS**：
+ *   · 鸿蒙：uni-push 鸿蒙不支持 intent 形态，点击形态固定为 startapp；
+ *   · 安卓：部分 ROM 对 intent:// 的 extras 解析不一致，payload 会丢；
+ *   ⇒ onPushMessage 的 click 回调里既没有 relatedId 也没有 url。
+ *
+ * ⚠️ 这里**不猜**「跳最新一条未读」：
+ *   那样会把用户带到**另一条**通知的活动上（误导），
+ *   且那个活动可能已下架 ⇒ 落到一个打不开的详情页。
+ *   ⇒ 统一进消息中心，由用户自己选要看哪一条。
+ */
+function fallbackToNotificationCenter(): void {
+  console.log("[push] 通知点击无定位信息，跳转消息中心");
+  navigateByPush({ url: NOTIFICATION_CENTER_PATH });
+}
+
+// ── 鸿蒙通知栏点击的「启动参数」通路 ──────────────────────────────
+
+/**
+ * 鸿蒙（HarmonyOS NEXT）点击通知后的补跳入口。
+ *
+ * 背景（2026-11-20 真机问题）：
+ *   鸿蒙端 uni-push 的厂商通道通知点击形态固定为「拉起应用」，
+ *   `uni.onPushMessage` 的 click 回调**拿不到通知 payload**（详见
+ *   fallbackToNotificationCenter 的注释）⇒ 点击只打开 App，不跳活动页。
+ *
+ * 修复方案：
+ *   云函数 unipush-send 对鸿蒙通道下发 `click_type: 'want'`，want 的
+ *   parameters 里塞 `{ gttask, payload }`（payload 即通知 JSON 字符串）。
+ *   鸿蒙系统点击通知后会用这个 want 拉起 EntryAbility
+ *   （冷启动走 onCreate，热启动走 onNewWant），parameters 随之进入
+ *   uni 的启动参数，JS 侧用 `uni.getLaunchOptionsSync()` /
+ *   `uni.getEnterOptionsSync()` 读取。
+ *
+ * ⚠️ want.parameters 在 JS 侧的确切挂载位置官方没有文档承诺
+ *   （launchOptions 结构为 { path, query, referrerInfo, ... }），
+ *   所以下面的 extractWantPayload 对 query.payload / query.parameters.payload /
+ *   顶层 parameters.payload 等多种形态做防御式查找，找不到就只留日志、
+ *   不影响正常启动。真机联调时用 VITE_KEEP_CONSOLE=true 出包，
+ *   过滤 "[push] 鸿蒙启动参数" 即可看到原始结构。
+ */
+let lastWantKey = "";
+let lastWantAt = 0;
+
+/** 从启动参数对象里防御式地找推送 payload（string 或 object），找不到返回 undefined */
+function extractWantPayload(
+  options: any,
+): string | Record<string, unknown> | undefined {
+  if (!options || typeof options !== "object") return undefined;
+  const candidates: unknown[] = [
+    // 形态一：parameters 被平铺进 query（path 查询串解析而来）
+    options.query?.payload,
+    // 形态二：parameters 作为对象挂在 query.parameters
+    options.query?.parameters?.payload,
+    // 形态三：want 的 parameters 直接挂在启动参数顶层
+    options.parameters?.payload,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && c.trim().startsWith("{")) return c;
+    if (c && typeof c === "object") return c as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+/**
+ * 读取鸿蒙启动 / 回前台参数，若其中带有推送 payload 则按「通知点击」处理。
+ *
+ * 调用时机（App.vue）：
+ *   afterPrivacyConsent()（initPush 之后）—— 覆盖冷启动；
+ *   onShow —— 覆盖热启动（onNewWant 拉起已在后台的 App）。
+ *
+ * 合规：只读启动参数，不触碰设备标识；且调用点都在隐私同意之后。
+ */
+export function handleHarmonyLaunchWant(): void {
+  if (!isHarmonyRuntime()) return;
+  try {
+    const uniAny = uni as any;
+    const launch =
+      typeof uniAny.getLaunchOptionsSync === "function"
+        ? uniAny.getLaunchOptionsSync()
+        : undefined;
+    const enter =
+      typeof uniAny.getEnterOptionsSync === "function"
+        ? uniAny.getEnterOptionsSync()
+        : undefined;
+    // 热启动（onNewWant）的参数优先：它才是本次点击带进来的那份
+    const payload = extractWantPayload(enter) ?? extractWantPayload(launch);
+    if (!payload) return;
+    const parsed = parsePushPayload({ payload });
+    console.log("[push] 鸿蒙启动参数含推送 payload", parsed);
+
+    // 去重：冷启动时 afterPrivacyConsent 与随后的 onShow 都会读到同一份
+    // launchOptions，不去重会连跳两次。10s 窗口覆盖这个间隔；
+    // 之后用户再次点击同一条通知（新的 want）仍能正常跳转。
+    const key = `${parsed.url || ""}|${parsed.relatedType || ""}|${parsed.relatedId || ""}`;
+    const now = Date.now();
+    if (key === lastWantKey && now - lastWantAt < 10000) {
+      console.log("[push] 重复鸿蒙启动参数，已忽略", parsed);
+      return;
+    }
+    lastWantKey = key;
+    lastWantAt = now;
+
+    // 复用通知点击的完整链路：埋点 + 刷新未读 + 跳转（自带 600ms 延迟与兜底）。
+    // 注意：个推对鸿蒙通道没有点击回执，这里的 NOTIFICATION_CLICK 埋点
+    // 是鸿蒙推送点击量的唯一数据来源。
+    if (!parsed.relatedId && !parsed.url) {
+      fallbackToNotificationCenter();
+      return;
+    }
+    handleClick({ payload });
+  } catch (e) {
+    console.warn("[push] 鸿蒙启动参数处理失败", e);
+  }
 }
 
 let inited = false;
@@ -528,7 +679,10 @@ export function initPush() {
   // uni-push 1.0 时代的 pushMessageReceived / pushMessageClicked 事件在 2.0 下
   // 不再触发，不要再注册它们。
   const uniPush = uni as unknown as {
-    onPushMessage?: (cb: (res: any) => void) => void;
+    onPushMessage?: (
+      cb: (res: any) => void,
+      options?: { requestPermission?: boolean | null } | null,
+    ) => void;
   };
   if (typeof uniPush.onPushMessage !== "function") {
     // 有 cid 但没有 2.0 的事件 API：说明是 uni-push 1.0 形态的包，
@@ -539,6 +693,13 @@ export function initPush() {
     );
   }
   try {
+    // ⚠️ **不传 requestPermission**（2026-11-20 产品决策）：
+    //   传 `{ requestPermission: true }` 会让 uni-push 在注册监听时弹出
+    //   Android 13+ 的 POST_NOTIFICATIONS 系统授权框 —— 启动即弹窗太打扰，
+    //   且鸿蒙上该选项根本无效（空操作）。
+    //   现在统一策略：启动不申请任何权限，由常驻的「系统推送提醒」卡片
+    //   （components/PushRemindEntry）按需申请 —— 可申请则拉起系统弹窗，
+    //   已被永久拒绝则引导去系统设置（ensureSystemPermission 一条链路）。
     uniPush.onPushMessage?.((res: any) => {
       const raw = normalizeOnPushMessage(res);
       console.log("[push] onPushMessage", res?.type);
@@ -597,14 +758,6 @@ export function initPush() {
     // syncPushToken 内部会判登录态，未登录时是 no-op。
     void syncPushToken();
   });
-}
-
-/** onShow 时把冷启动缓存的点击事件补跳掉 */
-export function flushPendingPushClick() {
-  if (!pendingClick) return;
-  const payload = pendingClick;
-  pendingClick = null;
-  navigateByPush(payload);
 }
 
 /**
@@ -799,8 +952,23 @@ export async function unbindPushToken(): Promise<void> {
  * Android 13+ 需要运行时申请 POST_NOTIFICATIONS 权限，否则系统通知不展示。
  * uni-push 在 Android 13 上会自动弹窗，这里只做兜底：拿 cid 失败时主动提示。
  * iOS 通知权限由用户在系统设置授予，App 内无法再次拉起弹窗。
+ *
+ * 鸿蒙（HarmonyOS NEXT）另有一说：通知权限是
+ * `notificationManager` 管的（不是 abilityAccessCtrl 的 user_grant 权限），
+ * 这里打一行真实状态，真机排查「为什么收不到通知栏」时第一眼就能看到。
  */
 export function checkNotifyPermissionHint(): void {
+  // #ifdef APP
+  if (isHarmonyRuntime()) {
+    const authorized = (uni.getAppAuthorizeSetting?.() as any)?.notificationAuthorized
+    console.log(
+      "[push] 鸿蒙通知权限状态",
+      authorized ?? "unknown",
+      "（未开启时用户需到「设置 - 应用和元服务 - idoltrail - 通知」手动打开）",
+    )
+    return
+  }
+  // #endif
   // #ifdef APP-PLUS
   const sys = (() => {
     try {

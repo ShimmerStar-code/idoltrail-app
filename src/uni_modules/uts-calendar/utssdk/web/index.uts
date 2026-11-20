@@ -1,0 +1,14 @@
+import { CalendarEventOptions, CalendarWrite, CalendarWriteResult } from '../interface.uts'
+
+/**
+ * Web / 小程序端不支持写入系统日历。
+ *
+ * 这里保留实现只是为了满足「每个平台都要有同名导出」的编译要求。
+ */
+export const writeSystemCalendar : CalendarWrite = function (options : CalendarEventOptions, onDone : (result : CalendarWriteResult) => void) {
+	onDone({
+		saved: false,
+		code: -3,
+		message: '当前环境不支持写入系统日历'
+	} as CalendarWriteResult)
+}

@@ -224,8 +224,17 @@ function getCoordinates(timeoutMs: number): Promise<Coordinates> {
  * 而剥夺用户已经授予的精确定位能力。
  */
 function isSystemLocationEnabled(): boolean {
-  // #ifdef APP-ANDROID
+  // ⚠️ **平台判定必须放在运行时（`plus.os.name`），不能用 `#ifdef APP-ANDROID`。**
+  // 本工程的编译管线只在 `-p app-android` 平台才让 `APP-ANDROID` 成立，
+  // 而发版用的是 `uni build -p app` ⇒ `#ifdef APP-ANDROID` 在**安卓上也被剔除**
+  // ⇒ 这段「定位服务是否开启」的探测在安卓上从未执行过，
+  // 定位服务关闭时只能白等满 COORD_TIMEOUT 才降级。
+  // 写法与 privacy.ts / xiaomiSubscribe.ts 一致。
+  //
+  // #ifdef APP-PLUS
   try {
+    // iOS 没有"定位服务总开关"：系统级定位关闭时 getLocation 会直接 fail 授权错误。
+    if (plus.os.name !== 'Android') return true
     // plus 的类型定义里 runtimeMainActivity() 返回的是 Activity 壳子，
     // 没有暴露 getSystemService，这里按最小结构断言，不引 any。
     const ctx = plus.android.runtimeMainActivity() as unknown as {
@@ -243,10 +252,7 @@ function isSystemLocationEnabled(): boolean {
     return true
   }
   // #endif
-  // #ifndef APP-ANDROID
-  // iOS 没有"定位服务总开关"：系统级定位关闭时 getLocation 会直接 fail 授权错误。
   return true
-  // #endif
 }
 
 /** 坐标定位：授权 → 取坐标 → 服务端天地图逆地理编码 → 后端城市归一化 */

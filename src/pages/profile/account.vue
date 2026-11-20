@@ -61,12 +61,12 @@
 import { ref, computed, onMounted } from 'vue'
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
-function goBack() { uni.navigateBack(); }
+function goBack() { goBackOrTab('/pages/profile/index'); }
 import { onLoad } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { userApi } from '@/api/user'
 import { getNavBarMetrics } from '@/utils/system'
-import { switchTabPage } from '@/utils/pages'
+import { switchTabPage, goBackOrTab } from '@/utils/pages'
 import PageLayout from '@/components/PageLayout/index.vue'
 const userStore = useUserStore()
 const statusBarHeight = ref(20)
@@ -89,7 +89,7 @@ const maskedPhone = computed(() => {
 onLoad(() => {
   if (!userStore.isLoggedIn) {
     uni.showToast({ title: '请先登录', icon: 'none' })
-    setTimeout(() => uni.navigateBack(), 600)
+    setTimeout(() => goBackOrTab('/pages/profile/index'), 600)
   }
 })
 

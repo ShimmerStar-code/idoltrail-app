@@ -139,7 +139,7 @@
 <script setup lang="ts">
 import { donateApi } from "@/api/donate";
 import { withLogin } from "@/utils/auth-guard";
-import { switchTabPage } from "@/utils/pages";
+import { switchTabPage, goBackOrTab } from "@/utils/pages";
 import { getStatusBarHeight } from "@/utils/system";
 import { onUnload } from "@dcloudio/uni-app";
 import { computed, onMounted, ref } from "vue";
@@ -522,7 +522,7 @@ function showSuccess(amountCents: number) {
 
 function onSuccessClose() {
   successVisible.value = false;
-  uni.navigateBack();
+  goBackOrTab('/pages/profile/index');
 }
 </script>
 

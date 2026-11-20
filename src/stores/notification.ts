@@ -1,6 +1,6 @@
 // Pinia store：通知状态管理（未读数 + 通知列表）
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { notificationApi } from '@/api/notification'
 import {
   DEFAULT_NOTIFICATION_TYPES,
@@ -9,7 +9,7 @@ import {
   type NotificationType,
   type NotificationTypeSettings,
 } from '@/types/notification'
-import { hasNotifPrompted } from '@/utils/storage'
+import { getPushPlatform } from '@/utils/device'
 import { ensureSystemPermission } from '@/utils/privacy'
 
 /**
@@ -57,9 +57,6 @@ export const useNotificationStore = defineStore('notification', () => {
     pushTypes: { ...DEFAULT_NOTIFICATION_TYPES },
   })
 
-  // ── 通知授权弹窗控制 ──
-  const showNotifPrompt = ref(false)
-
   // ── getters ──
   const hasUnread = computed(() => unreadCount.value > 0)
   const badgeText = computed(() => {
@@ -70,23 +67,19 @@ export const useNotificationStore = defineStore('notification', () => {
   /**
    * 列表是否落后于角标（期间来了新消息）。
    *
-   * 角标是服务端全量未读数，localUnread 只是**已加载部分**里的未读数，
-   * 所以 unreadCount > localUnread 时一定是「有还没进列表的消息」；
-   * 反过来 unreadCount <= localUnread 则一定没有新消息（已加载的部分是全量的）。
+   * ⚠️ 口径：「服务端未读数比**上次已知值**变大」才算来了新消息。
+   *   早期实现是「unreadCount > 已加载列表里的未读数」—— 该口径隐含
+   *   「已加载部分是全量」的假设，并不成立：用户未读很多（>已加载页数）时
+   *   条件恒为真，每次 onShow 都把列表重置回第 1 页，翻到的位置反复丢失。
    *
    * 用它解决「App 存活期间收到离线推送，消息中心列表却不会更新」：
    * refreshAfterPush 刻意不刷 list（怕把用户翻到的页码重置），
-   * 于是页面 onShow 时用这个差值判断要不要重拉第 1 页。
+   * 于是页面 onShow 时用这个标记判断要不要重拉第 1 页；
+   * 重拉第 1 页后标记清除（见 fetchList）。
    */
-  const hasStaleUnread = computed(() => {
-    if (list.value.length === 0) return false
-    // 筛选态下不比较：unreadCount 是**全部类型**的未读数，
-    // 而 list 只含当前类型，两者口径不同 ⇒ 差值恒大于 0，
-    // 会让 onShow 每次都重拉第 1 页，用户翻到的位置反复丢失。
-    if (filterType.value) return false
-    const localUnread = list.value.filter(n => !n.isRead).length
-    return unreadCount.value > localUnread
-  })
+  const hasStaleUnread = ref(false)
+  /** 上一次从服务端拿到的未读数；-1 = 还没拉过（首次不比较） */
+  let lastKnownUnread = -1
   /**
    * 消息页是否还有下一页。
    *
@@ -116,6 +109,66 @@ export const useNotificationStore = defineStore('notification', () => {
   let _listSeq = 0
   let _panelSeq = 0
 
+  /**
+   * 把「服务端未读数」同步到 App 图标角标。
+   *
+   * ⚠️ 为什么必须由 App 主动同步（2026-11-20 鸿蒙实测）：
+   *   角标会被**三方累加** —— 服务端每条消息都带 badge +1
+   *   （云函数 unipush-send 的安卓 HW 段 / 鸿蒙段各一处），
+   *   每来一条离线通知，系统角标 +1 ⇒ **只增不减**。
+   *   而 App 内「清空全部消息」只删服务端数据（DELETE /notifications），
+   *   与系统角标毫无关系 ⇒ 用户看到「消息清空了，图标上还挂着 7」。
+   *
+   *   业界通行做法：**角标 = 服务端未读数**，由 App 在未读数变化时覆盖写入。
+   *   离线期间先由厂商 +1（用户看得到提醒），App 一启动/回前台/清空后
+   *   就用真实未读数覆盖 ⇒ 数字从此自愈。
+   *
+    * ⚠️ 平台差异：
+    *   · 鸿蒙：`uni.setAppBadgeNumber(n)` —— 官方文档标注**仅鸿蒙支持**，
+    *     参数为 0 表示清除角标；
+    *   · 安卓/iOS：走 `plus.setBadgeNumber(n)`（覆盖式），
+    *     部分 ROM 需要用户允许「显示角标」，失败时静默忽略。
+    *
+    * ⚠️ 平台必须用**运行时 platform** 判定，不能用「API 是否存在」判定：
+    *   某些 HBuilderX 版本在安卓上也会挂一个同名 no-op 的 uni.setAppBadgeNumber，
+    *   用存在性判断会让安卓提前 return ⇒ 永远走不到 plus.setBadgeNumber，
+    *   安卓角标被静默跳过（鸿蒙已实测，安卓需真机再验一次）。
+    */
+  function syncAppBadge(count: number) {
+    const n = Math.max(0, Math.floor(count || 0));
+    // 鸿蒙
+    if (getPushPlatform() === 'harmony') {
+      try {
+        const setHarmonyBadge = (uni as any).setAppBadgeNumber;
+        if (typeof setHarmonyBadge === 'function') setHarmonyBadge(n);
+      } catch (e) {
+        console.warn('[notification] 鸿蒙角标设置失败', e);
+      }
+      return;
+    }
+    // 安卓 / iOS（plus 运行时）
+    try {
+      // #ifdef APP-PLUS
+      const plusAny = plus as any;
+      if (plusAny && typeof plusAny.setBadgeNumber === 'function') {
+        plusAny.setBadgeNumber(n);
+      }
+      // #endif
+    } catch (e) {
+      console.warn('[notification] 角标设置失败', e);
+    }
+  }
+
+  /**
+   * 未读数变化 ⇒ 角标跟着变。
+   *
+   * watch 只在**值发生变化**时触发，所以「清空全部消息」把未读数从 N 降到 0
+   * 时会命中；但「本来就是 0」时不会触发 —— 故 clearAll 里另外显式调一次。
+   */
+  watch(unreadCount, (n) => {
+    syncAppBadge(n);
+  });
+
   /** 拉取未读数（首页 onMounted 时调用，轻量） */
   async function fetchUnreadCount() {
     const seq = ++_unreadSeq
@@ -124,6 +177,14 @@ export const useNotificationStore = defineStore('notification', () => {
       if (seq !== _unreadSeq) return
       unreadCount.value = res?.count ?? 0
       unreadByType.value = res?.byType ?? {}
+      // 未读数较上次已知值**增大** ⇒ 期间来了新消息，列表需要重拉第 1 页
+      // （只增不减的判定：markRead/clearAll 造成的减少不会误触发）。
+      if (lastKnownUnread >= 0 && unreadCount.value > lastKnownUnread) {
+        hasStaleUnread.value = true
+      }
+      lastKnownUnread = unreadCount.value
+      // 未读数是角标的唯一真源 ⇒ 拉到就同步一次（watch 只在变化时触发）
+      syncAppBadge(unreadCount.value)
     } catch {
       // 静默失败，不影响主流程
     }
@@ -153,6 +214,8 @@ export const useNotificationStore = defineStore('notification', () => {
       if (page === 1) {
         list.value = pageItems
         loadedCount.value = pageItems.length
+        // 第 1 页重拉完成 ⇒ 列表已追上最新，清除「有新消息」标记
+        hasStaleUnread.value = false
       } else {
         list.value.push(...pageItems)
         loadedCount.value += pageItems.length
@@ -286,6 +349,9 @@ export const useNotificationStore = defineStore('notification', () => {
     })
     try {
       await notificationApi.clearAll()
+      // ⚠️ 角标必须显式清零：watch 只在 unreadCount **变化**时触发，
+      //   而这里可能本来就是 0（系统角标却被厂商 +1 攒到了 6）。
+      syncAppBadge(0)
       uni.showToast({ title: '已清空全部消息', icon: 'success' })
     } catch {
       // 失败回滚：清空是破坏性操作，不能只回滚一半
@@ -331,6 +397,8 @@ export const useNotificationStore = defineStore('notification', () => {
     })
     try {
       await notificationApi.markAllRead()
+      // 全部已读 ⇒ 未读数 0 ⇒ 角标必须清零（watch 在「本来就是 0」时不会触发）
+      syncAppBadge(0)
     } catch {
       unreadItems.forEach(n => { n.isRead = false })
       panelUnread.forEach(n => { n.isRead = false })
@@ -384,47 +452,6 @@ export const useNotificationStore = defineStore('notification', () => {
     }
   }
 
-  /** 通知授权提示弹窗的延迟句柄，closeNotifPrompt / reset 时必须清掉 */
-  let _promptTimer: ReturnType<typeof setTimeout> | null = null
-
-  /**
-   * 登录成功后调用：判断是否需要弹通知开启提示。
-   * 条件：本地未记录过"已弹过"标记 且 后端设置 pushEnabled=false（未开过）。
-   * App 端系统推送是长期订阅，没有配额语义，弹一次问清楚即可。
-   * 延迟500ms 避免和登录弹窗动画冲突。
-   */
-  async function promptIfNeeded() {
-    if (hasNotifPrompted()) return       // 已弹过，跳过
-    // ⚠️ 拿不到后端真值时必须直接放弃：settings.pushEnabled 的初值是 true，
-    // 早前这里在 fetchSettings 静默失败后仍继续执行，`if (pushEnabled) return`
-    // 恒成立 → 弱网下整个安装周期**永远不会**弹通知授权，且没有补偿重试。
-    const ok = await fetchSettings()
-    if (!ok) return
-    if (settings.value.pushEnabled) return  // 已开启，跳过
-    scheduleNotifPrompt()
-  }
-
-  function scheduleNotifPrompt(delay = 500) {
-    clearPromptTimer()
-    _promptTimer = setTimeout(() => {
-      _promptTimer = null
-      showNotifPrompt.value = true
-    }, delay)
-  }
-
-  function clearPromptTimer() {
-    if (_promptTimer !== null) {
-      clearTimeout(_promptTimer)
-      _promptTimer = null
-    }
-  }
-
-  /** NotificationPromptModal 关闭时调用 */
-  function closeNotifPrompt() {
-    clearPromptTimer()
-    showNotifPrompt.value = false
-  }
-
   /**
    * 开启系统推送前的权限检查。
    * Android 13+ 通知是运行时权限，必须显式申请；
@@ -463,7 +490,6 @@ export const useNotificationStore = defineStore('notification', () => {
     _unreadSeq++
     _listSeq++
     _panelSeq++
-    clearPromptTimer()
 
     list.value = []
     panelList.value = []
@@ -471,6 +497,8 @@ export const useNotificationStore = defineStore('notification', () => {
     loadedCount.value = 0
     unreadCount.value = 0
     unreadByType.value = {}
+    hasStaleUnread.value = false
+    lastKnownUnread = -1
     filterType.value = ''
     // loading 不复位会让登出后的通知面板永远停在骨架屏
     loading.value = false
@@ -482,12 +510,10 @@ export const useNotificationStore = defineStore('notification', () => {
 
   return {
     list, panelList, total, loadedCount, unreadCount, unreadByType, filterType, loading, settings,
-    showNotifPrompt,
     hasUnread, badgeText, hasReadNotifications, hasStaleUnread, hasMore,
     fetchUnreadCount, fetchList, fetchPanelList, markRead, markAllRead, clearRead, clearAll,
     fetchSettings, updatePushEnabled, updatePushType,
     setFilterType,
-    promptIfNeeded, closeNotifPrompt,
     requestSystemNotifyPermission,
     refreshAfterPush,
     reset,

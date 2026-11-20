@@ -7,6 +7,61 @@
     </view>
 
     <view class="list">
+      <!--
+        系统通知权限（OS 层）：比下面的 App 内开关**更上游** ——
+        系统层没授权时，App 内开关开得再多，通知也到不了通知栏。
+        系统权限只能由用户在系统设置里管理（被拒后 App 无法代开），
+        所以这里常驻「去设置」入口并实时显示状态（onShow 时刷新，
+        用户从设置页返回立即反映）。
+      -->
+      <view class="item">
+        <view class="item-left">
+          <view class="item-icon-row">
+            <image class="channel-icon" src="/static/icons/notice.svg" mode="aspectFit" />
+            <text class="item-label">系统通知权限</text>
+          </view>
+          <text class="item-sub" :class="{ 'item-sub--warn': !osGranted }">
+            {{ osGranted ? '已允许，系统通知可正常送达' : '未允许，系统通知会被手机拦截，点右侧去开启' }}
+          </text>
+        </view>
+        <view class="settings-btn" @click="goSystemSettings">
+          <text class="settings-btn-text">去设置</text>
+        </view>
+      </view>
+
+      <!--
+        小米订阅提醒渠道（仅小米/红米/POCO 设备显示）：
+        MIUI 2026 消息分类新规要求「订阅类消息」在系统通知权限之外单独授权，
+        授权机会每月只有 2 次，用完后只能去系统设置手动开渠道开关（不耗额度）。
+        用户在系统设置里改了开关，onShow 时刷新立即反映。
+      -->
+      <view v-if="xiaomiVisible" class="item">
+        <view class="item-left">
+          <view class="item-icon-row">
+            <image class="channel-icon" src="/static/icons/notice.svg" mode="aspectFit" />
+            <text class="item-label">订阅提醒（小米）</text>
+          </view>
+          <text class="item-sub" :class="{ 'item-sub--warn': !xmSubscribed }">
+            {{ xiaomiSubText }}
+          </text>
+        </view>
+        <view class="settings-btn" @click="onXiaomiRowTap">
+          <text class="settings-btn-text">{{ xiaomiBtnText }}</text>
+        </view>
+      </view>
+
+      <!-- 设置拉取失败：不渲染开关（默认值不是用户真实设置），给重试入口 -->
+      <view v-if="!settingsReady" class="item">
+        <view class="item-left">
+          <text class="item-label">通知开关加载失败</text>
+          <text class="item-sub item-sub--warn">未能获取你的通知设置，请检查网络后重试</text>
+        </view>
+        <view class="settings-btn" @click="retryLoadSettings">
+          <text class="settings-btn-text">重试</text>
+        </view>
+      </view>
+
+      <template v-if="settingsReady">
       <!-- 系统推送总开关 -->
       <view class="item">
         <view class="item-left">
@@ -53,6 +108,7 @@
       <view class="hint">
         <text class="hint-text">{{ hintText }}</text>
       </view>
+      </template>
     </view>
   </view>
   </PageLayout>
@@ -61,17 +117,30 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notification'
 import { useSubscribeStore } from '@/stores/subscribe'
 import { notificationTypeColor, notificationTypeLabel } from '@/api/notification'
 import { syncPushToken } from '@/composables/usePush'
+import { getSystemPermission, openAppAuthorizeSetting } from '@/utils/privacy'
+import { goBackOrTab } from '@/utils/pages'
+import {
+  isSubscribed,
+  hasNativeSubscribeApi,
+  isXiaomiSubscribeConfigured,
+  isXiaomiSubscribeSupported,
+  requestXiaomiSubscribeWithConfirm,
+  openXiaomiReminderSettings,
+  syncXiaomiSubscribeState,
+  getXiaomiSubscribeQuota,
+  type XiaomiSubscribeQuota,
+} from '@/utils/xiaomiSubscribe'
 import type { NotificationType } from '@/types/notification'
 import PageLayout from '@/components/PageLayout/index.vue'
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
-function goBack() { uni.navigateBack(); }
+function goBack() { goBackOrTab('/pages/profile/index'); }
 
 const TYPE_LIST: Array<{ value: NotificationType }> = [
   { value: 'new_event' },
@@ -142,6 +211,55 @@ const pushTypes = ref<Record<NotificationType, boolean>>({
 /** 防并发：上一次切换还未落库时忽略后续点击 */
 const saving = ref(false)
 
+/** OS 层通知权限状态（查不到的平台按已授权处理，不误报） */
+const osGranted = ref(true)
+
+async function refreshOsPermission() {
+  osGranted.value = await getSystemPermission('notification')
+}
+
+/** 跳本应用的系统权限设置页（鸿蒙/安卓/iOS 三端统一入口，安卓带 Intent 兜底） */
+function goSystemSettings() {
+  openAppAuthorizeSetting()
+}
+
+/** 小米订阅提醒渠道：仅小米系设备显示该状态行 */
+const xiaomiVisible = ref(false)
+const xmSubscribed = ref(false)
+const xmQuota = ref<XiaomiSubscribeQuota>({ used: 0, limit: 2, remaining: 2, exhausted: false })
+
+function refreshXiaomiState() {
+  xiaomiVisible.value = isXiaomiSubscribeConfigured() && isXiaomiSubscribeSupported()
+  xmSubscribed.value = xiaomiVisible.value ? isSubscribed() : false
+  xmQuota.value = getXiaomiSubscribeQuota()
+  void syncXiaomiSubscribeState()
+}
+
+const xiaomiSubText = computed(() => {
+  if (xmSubscribed.value) return '已开启，活动变更将通过订阅通道提醒您'
+  if (!hasNativeSubscribeApi()) return '未开启，当前版本暂不支持申请，可点右侧到系统设置手动开启'
+  if (xmQuota.value.exhausted) return `未开启，本月 ${xmQuota.value.limit} 次申请机会已用完，可点右侧到系统设置手动开启`
+  return `未开启，小米手机需单独授权订阅提醒（本月还可申请 ${xmQuota.value.remaining} 次）`
+})
+
+const xiaomiBtnText = computed(() => {
+  if (xmSubscribed.value) return '去设置'
+  if (!hasNativeSubscribeApi() || xmQuota.value.exhausted) return '去设置'
+  return '开启'
+})
+
+async function onXiaomiRowTap() {
+  // 已开启 / 额度用完 / 包内无 API ⇒ 跳系统设置（开/关渠道都由用户手动操作）
+  if (xmSubscribed.value || !hasNativeSubscribeApi() || xmQuota.value.exhausted) {
+    await openXiaomiReminderSettings()
+    return
+  }
+  requestXiaomiSubscribeWithConfirm((outcome) => {
+    uni.showToast({ title: outcome.message, icon: 'none', duration: 2500 })
+    refreshXiaomiState()
+  })
+}
+
 /** 是否有「精确订阅」（活动 / 艺人 / 场馆）—— 有的话各类型开关全部有意义 */
 const hasPreciseSubscription = computed(() =>
   subscribeStore.subscribedEventIds.size > 0 ||
@@ -179,25 +297,59 @@ const hintText = computed(() => {
   } else if (!hasPreciseSubscription.value) {
     parts.push('你还没有任何订阅；订阅具体活动、艺人、场馆或城市后，相关变更会按上面的类型提醒你。')
   }
-  parts.push('iOS 需在「设置 - 通知」中允许 idoltrail 发送通知；Android 13 需在首次弹窗时允许通知权限。')
+  parts.push('iOS 需在「设置 - 通知」中允许 idoltrail 发送通知；Android 13 需在首次弹窗时允许通知权限；HarmonyOS 需在系统弹窗里选择「允许」，若已拒绝过可在「设置 - 应用和元服务 - idoltrail - 通知」里重新打开。')
+  if (xiaomiVisible.value) {
+    parts.push('小米/红米手机还需单独授权「订阅提醒」类别（每月仅 2 次申请机会，拒绝也会消耗）；机会用完后可在系统设置的通知渠道里手动打开，不消耗机会。')
+  }
   return parts.join('\n')
 })
 
 onLoad(async () => {
   if (!userStore.isLoggedIn) {
     uni.showToast({ title: '请先登录', icon: 'none' })
-    setTimeout(() => uni.navigateBack(), 600)
+    setTimeout(() => goBackOrTab('/pages/profile/index'), 600)
     return
   }
-  await notifStore.fetchSettings()
+  // ⚠️ 必须看返回值：fetchSettings 失败时 store 保持默认（全开），
+  // 那不是用户的真实设置 —— 拿默认值渲染开关，用户改任何一项都是在
+  // 基于假状态写库（store 注释明确禁止这种用法）。失败则提示并停留，
+  // 开关不渲染（settingsReady=false），用户可点重试。
+  const ok = await notifStore.fetchSettings()
+  if (!ok) {
+    settingsReady.value = false
+    return
+  }
+  settingsReady.value = true
   pushEnabled.value = notifStore.settings.pushEnabled
   pushTypes.value = { ...notifStore.settings.pushTypes }
   // 订阅关系决定哪些类型开关有意义（城市订阅只收强信号）
   subscribeStore.fetchMySubscribedIds()
 })
 
+/** 设置是否已成功从服务端拉到（失败时不渲染开关，避免基于默认值误写） */
+const settingsReady = ref(false)
+
+/** 拉取失败后重试 */
+async function retryLoadSettings() {
+  const ok = await notifStore.fetchSettings()
+  if (!ok) {
+    uni.showToast({ title: '加载失败，请检查网络后重试', icon: 'none' })
+    return
+  }
+  settingsReady.value = true
+  pushEnabled.value = notifStore.settings.pushEnabled
+  pushTypes.value = { ...notifStore.settings.pushTypes }
+  subscribeStore.fetchMySubscribedIds()
+}
+
 onMounted(() => {
   statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 20
+})
+
+// 用户可能刚在系统设置里改了通知开关 ⇒ 回到本页立刻反映最新状态
+onShow(() => {
+  refreshOsPermission()
+  refreshXiaomiState()
 })
 
 /** 开启系统推送前先确保本机拿到通知权限 + 完成 cid 上报 */
@@ -290,6 +442,15 @@ function typeColor(type: NotificationType) {
 .type-dot { width: 16rpx; height: 16rpx; border-radius: 50%; }
 .item-label { font-size: 26rpx; font-weight: 600; color: rgba(51,51,51,1); }
 .item-sub { font-size: 22rpx; color: rgba(153,153,153,1); }
+/* 系统权限未开：警示色（与 PushRemindEntry 的欠缺态同色） */
+.item-sub--warn { color: rgba(165,102,26,1); }
+.settings-btn {
+  flex-shrink: 0;
+  padding: 12rpx 30rpx;
+  border-radius: 30rpx;
+  background: linear-gradient(135deg, rgba(128,219,121,1) 0%, rgba(80,200,120,1) 100%);
+}
+.settings-btn-text { font-size: 24rpx; color: #fff; font-weight: 600; }
 .group { display: flex; flex-direction: column; gap: 12rpx; }
 .group-title { font-size: 24rpx; color: rgba(153,153,153,1); padding-left: 8rpx; }
 .toggle {

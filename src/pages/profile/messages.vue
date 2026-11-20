@@ -97,13 +97,15 @@
 import { ref, onMounted, nextTick, toRef, watch } from 'vue'
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
-function goBack() { uni.navigateBack(); }
+// 用 goBackOrTab：推送点击经 reLaunch 直达本页时栈里只有一页，裸 back 会失效
+function goBack() { goBackOrTab('/pages/profile/index'); }
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notification'
 import { notificationTypeLabel, notificationTypeColor, notificationTargetUrl } from '@/api/notification'
 import type { Notification, NotificationType } from '@/types/notification'
 import { getNavBarMetrics } from '@/utils/system'
+import { goBackOrTab } from '@/utils/pages'
 import PageLayout from '@/components/PageLayout/index.vue'
 import { useVirtualList } from '@/composables/useVirtualList'
 import { track } from '@/utils/analytics'
@@ -164,7 +166,7 @@ const {
 onLoad(async () => {
   if (!userStore.isLoggedIn) {
     uni.showToast({ title: '请先登录', icon: 'none' })
-    setTimeout(() => uni.navigateBack(), 600)
+    setTimeout(() => goBackOrTab('/pages/profile/index'), 600)
     return
   }
   currentPage.value = 1

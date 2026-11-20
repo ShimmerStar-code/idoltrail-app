@@ -198,6 +198,7 @@ import { genreLabel, pickTopGenre } from "@/constants/genres";
 import { zodiacOf } from "@/utils/zodiac";
 import { getArtistAvatarSrc, getDefaultAvatarSrc } from "@/utils/avatar";
 import { getNavBarMetrics } from "@/utils/system";
+import { goBackOrTab } from "@/utils/pages";
 import { openExternalUrl } from "@/utils/openExternal";
 const artistStore = useArtistStore();
 const subscribeStore = useSubscribeStore();
@@ -754,7 +755,7 @@ function onToggleSubscribe() {
 
 // ── 跳转 ──
 function goBack() {
-  uni.navigateBack();
+  goBackOrTab("/pages/artist/list");
 }
 function toEvent(id: number) {
   uni.navigateTo({ url: `/pages/event/detail?id=${id}` });

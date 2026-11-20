@@ -74,11 +74,23 @@
  *                             ensurePushChannel），否则该字段不生效。
  *   UNIPUSH_STRATEGY_DEFAULT  通道策略（1=在线走个推/离线走厂商通道，默认 1；
  *                             2=只走厂商通道，用于验证「厂商通道能不能建通知栏」）
- *   UNIPUSH_CLICK_TYPE        点击形态：startapp（默认）/ intent / payload / both
- *   UNIPUSH_TASK_MODE         是否走任务模式 /push/list/cid（默认 true；
- *                             单播模式设备离线时没有承载离线投递计划 ⇒ 厂商通道拿不到任务）
- *   UNIPUSH_PAYLOAD_ENCODE    intent 里的 payload 是否 URL 编码（默认 true）
- *   UNIPUSH_DEBUG_SECRET      调试密钥（可选）：额外带上 debug_secret 才返回发往个推的完整请求体
+ *                             ⚠️ **只在调试时**才需要改；生产固定 1。
+ *   UNIPUSH_CLICK_TYPE        点击形态：both（默认）/ intent / payload / startapp
+ *                             ⚠️ **不要配 startapp**：它的语义是「只启动应用、
+ *                             不带跳转参数」⇒ 用户点通知只打开 App，跳不到活动详情
+ *                             （2026-11-20 实测：鸿蒙与安卓都中招）。
+ *                             both = intent（S.payload）+ payload 字段双写。
+ *                             ⚠️ **只在调试时**才需要改；生产固定 both。
+ *   UNIPUSH_DEBUG_SECRET      调试密钥（可选）：额外带上 debug_secret 才返回
+ *                             发往个推的完整请求体，并解锁 cidstatus / report /
+ *                             direct_test / adminurl 等排查入口。
+ *                             ⚠️ 必须是**独立**密钥（不能复用 UNIPUSH_SECRET）。
+ *
+ * ⚠️ **技术开关一律写死在代码里，不再做成环境变量**（见下方常量区）：
+ *   DIRECT_NOTIFICATION / USE_TASK_MODE / FORCE_NOTIFICATION /
+ *   ALLOW_LEGACY_FALLBACK / PAYLOAD_ENCODE
+ *   —— 它们的正确值是唯一的，配错就是**静默故障**（日志全绿但用户收不到），
+ *   暴露成环境变量只会增加配错的可能。需要临时切换时改代码重新部署。
  *
  * ⚠️ 本文件是**唯一真源**（idoltrail-app 仓）：
  *   idoltrail-server-main/unicloud/cloudfunctions/unipush-send/index.js 是它的**同步副本**，
@@ -122,6 +134,66 @@ const BATCH_SIZE = 400
 const MAX_TITLE = 60
 const MAX_CONTENT = 120
 const MAX_PAYLOAD = 800
+
+// ── 写死的技术开关（**不再做成环境变量**）────────────────────────────────
+//
+// 为什么写死（2026-11-20）：
+//   这些开关的「正确值」是**唯一**的，配错就是静默故障 ——
+//   日志全绿、服务端回执 successed_offline，用户却什么都收不到：
+//   · DIRECT_NOTIFICATION=false ⇒ 走扩展库 transmission 形态 ⇒ 不建系统通知栏；
+//   · USE_TASK_MODE=false ⇒ 单播模式设备离线时没有承载离线投递计划
+//     ⇒ 厂商通道拿不到任务 ⇒ App 被杀后既没通知栏也没有厂商流量；
+//   · FORCE_NOTIFICATION=true ⇒ 服务端强制建栏 ⇒ 客户端监听不到消息内容
+//     ⇒ 消息中心列表与角标都不刷新（提示与刷新只能二选一）；
+//   · ALLOW_LEGACY_FALLBACK=true ⇒ 回退路径不建通知栏
+//     ⇒ 业务侧以为推成功、用户啥也没收到；
+//   · PAYLOAD_ENCODE=false ⇒ 裸 JSON 的 {} " : 与 intent:// URI 语法冲突。
+//
+//   暴露成环境变量只会**增加配错的可能**，所以一律写死。
+//   需要临时切换（例如对比厂商通道形态）时改代码重新部署。
+const DIRECT_NOTIFICATION = true
+const USE_TASK_MODE = true
+const FORCE_NOTIFICATION = false
+const ALLOW_LEGACY_FALLBACK = false
+const PAYLOAD_ENCODE = true
+
+// ── 鸿蒙（HarmonyOS NEXT）点击跳转 ─────────────────────────────────────
+//
+// 鸿蒙厂商通道只支持 want / startapp / payload 三种点击形态（不支持安卓的
+// intent）。startapp 的语义是「仅打开应用首页，不携带任何参数」——
+// 2026-11-20 之前用它 + payload 字段，实测 payload 不会透传到客户端 JS，
+// 表现为「点了新活动通知，只是打开 App，跳不到活动详情」。
+//
+// 正确形态是 click_type=want：want 里的 parameters 会随启动参数进入
+// EntryAbility 的 onCreate（冷启动）/ onNewWant（热启动），客户端经
+// uni.getLaunchOptionsSync / UTS 插件读取后自行跳转
+// （见 idoltrail-app 的 usePush.ts 的 handleHarmonyLaunchWant）。
+//
+// ⚠️ bundleName / action 必须与鸿蒙工程一致：
+//   · bundleName —— idoltrail-app/src/manifest.json 的
+//     app-harmony.distribute.bundleName；
+//   · action —— harmony-configs/entry/src/main/module.json5 里
+//     EntryAbility skills 声明的 action.system.home。
+//   两者任一对不上，点击会静默退回「只打开 App」。
+const HM_BUNDLE_NAME = 'com.idoltrail.app.hm'
+const HM_ABILITY_NAME = 'EntryAbility'
+const HM_WANT_ACTION = 'action.system.home'
+
+// 构造鸿蒙 want 字符串（个推要求 JSON 字符串格式，总长 ≤4096 字）。
+// gttask 留空：个推会自动拼接 taskid/actionid，客户端用它做
+// 「同一条通知只跳一次」的去重与点击埋点。
+function buildHarmonyWant(payloadText) {
+  return JSON.stringify({
+    deviceId: '',
+    bundleName: HM_BUNDLE_NAME,
+    abilityName: HM_ABILITY_NAME,
+    action: HM_WANT_ACTION,
+    parameters: {
+      gttask: '',
+      payload: payloadText
+    }
+  })
+}
 
 const crypto = require('crypto')
 
@@ -526,12 +598,10 @@ function parseStrategyDefault(warnings) {
   return n
 }
 
-// 解析布尔型环境变量：'1'/'true'/'yes' 为真，其余（含空）为默认值。
-function parseBoolEnv(name, defaultValue) {
-  const raw = String(process.env[name] || '').trim().toLowerCase()
-  if (raw === '') return defaultValue
-  return raw === '1' || raw === 'true' || raw === 'yes'
-}
+// ⚠️ 这里**刻意没有** parseBoolEnv：布尔型技术开关一律写死成常量
+//   （见文件上方的常量区）—— 配错就是静默故障，做成环境变量只会增加配错面。
+//   多值的调试开关（如 UNIPUSH_STRATEGY_DEFAULT / UNIPUSH_CLICK_TYPE）
+//   才保留环境变量入口，且只在调试时才有意义。
 
 // 鸿蒙（HarmonyOS NEXT）离线通道的消息分类 category。
 //
@@ -715,6 +785,10 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
   //   payload = 用 Getui 的 click_type=payload，payload 走消息体字段（启动应用）
   //   both    = 两者都带，兼容不同 ROM / SDK 版本的取值口径
   let notification
+  // 鸿蒙在线通道也吃 push_message.notification（个推文档：安卓与鸿蒙都支持），
+  // 但鸿蒙不支持 intent —— click_type 保持 intent，同时带上 want 字段：
+  // 个推按平台取用（安卓读 intent、鸿蒙读 want），两字段并存互不影响。
+  const hmWant = buildHarmonyWant(payloadText)
   if (cfg.clickType === 'payload') {
     notification = { title: title, body: content, click_type: 'payload', payload: payloadText }
   } else if (cfg.clickType === 'both') {
@@ -723,13 +797,14 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
       body: content,
       click_type: 'intent',
       intent: intent,
+      want: hmWant,
       payload: payloadText
     }
   } else if (cfg.clickType === 'startapp') {
     // 只打开 App，不带跳转参数：厂商通道原生支持 startapp，不依赖 intent 透传。
     notification = { title: title, body: content, click_type: 'startapp' }
   } else {
-    notification = { title: title, body: content, click_type: 'intent', intent: intent }
+    notification = { title: title, body: content, click_type: 'intent', intent: intent, want: hmWant }
   }
   const upsOptions = {
     HW: {
@@ -827,19 +902,26 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
       //   华为侧审核通过的自分类权益一致（当前为 SUBSCRIPTION，订阅类）；
       //   缺了它整条 harmony 段无效，华为把消息按资讯营销（MARKETING）归类。
       //
-      // ⚠️ click_type 不能与安卓共用同一个值：鸿蒙通道只支持
-      //   want / startapp / payload，**不支持 intent**。这里固定 startapp
-      //   （打开应用首页）；将来要「点通知跳 App 内页」需改用 want
-      //   （bundleName + parameters），并与鸿蒙端参数解析对齐后再开。
+      // ⚠️ click_type 固定 want（2026-11-20 起）：
+      //   startapp 的语义是「仅打开首页、不带参数」，payload 字段不会透传
+      //   到客户端 JS，实测表现为「点通知只打开 App，跳不到活动详情」。
+      //   want 的 parameters 会进入 EntryAbility 的 onCreate/onNewWant，
+      //   客户端解析 parameters.payload 后自行跳转（usePush.ts）。
+      //   payload 字段继续带上：在线通道与部分 SDK 版本仍从消息体读它。
       harmony: {
         notification: {
           title: title,
           body: content,
           category: resolveHmCategory(payloadObj),
-          click_type: 'startapp'
+          click_type: 'want',
+          want: buildHarmonyWant(payloadText),
+          payload: payloadText
         },
         options: {
           // 鸿蒙角标（/payload/notification/badge），与安卓华为角标对应。
+          // ⚠️ 这里是**累加**（每条 +1）⇒ 角标只增不减；
+          //   客户端会用「服务端未读数」覆盖（uni.setAppBadgeNumber），
+          //   所以离线期间先 +1（用户看得到提醒），打开 App 后自动自愈。
           HW: { '/payload/notification/badge': { addNum: 1 } }
         }
       }
@@ -1153,7 +1235,7 @@ exports.main = async (event, context) => {
   //   原因：服务端一旦强制建栏，客户端就监听不到消息内容（uni-push 2.0 官方语义），
   //   消息中心列表与角标都不会自动刷新 —— 「有提示」与「列表刷新」二者只能取一个。
   //   直连路径用的是 notification 形态，本来就不依赖这个开关。
-  const forceNotification = parseBoolEnv('UNIPUSH_FORCE_NOTIFICATION', false)
+  const forceNotification = FORCE_NOTIFICATION
   // 小米通知类别 id（小米开放平台「消息分类」报备后拿到）。
   //
   // Getui 文档标注该字段「推送时必须要设置，否则请求小米推送接口会返回失败」。
@@ -1202,15 +1284,32 @@ exports.main = async (event, context) => {
   const xmTemplateParam = sanitizeTemplateParam(rawTemplateParam, warnings)
 
   // 任务模式（list/cid）：建立带离线时效的推送任务，设备离线时由厂商通道投递。
-  const useTaskMode = parseBoolEnv('UNIPUSH_TASK_MODE', true)
-  // payload 在 intent 里是否 URL 编码。裸 JSON 的 {} " : 与 intent:// URI 语法冲突，
+  const useTaskMode = USE_TASK_MODE
+  // payload 在 intent 里是否 URL 编码。裸 JSON 的 {} " : 会与 intent:// URI 语法冲突，
   // 厂商通道点击后由系统解码，取决于 ROM 实现；编码更稳妥但需与客户端解码口径一致。
-  const payloadEncoded = parseBoolEnv('UNIPUSH_PAYLOAD_ENCODE', true)
+  const payloadEncoded = PAYLOAD_ENCODE
   // 点击形态：
   //   intent  = payload 只放在 intent 的 S.payload 里
   //   payload = payload 走消息体字段（click_type=payload，Getui 对在线通道的官方形态）
-  //   both    = 两者都带
-  const clickType = String(process.env.UNIPUSH_CLICK_TYPE || 'startapp').trim().toLowerCase()
+  //   both    = 两者都带（**默认**）
+  //
+  // ⚠️ 默认值必须是 both（2026-11-20 修正）：
+  //   之前默认 startapp，而 startapp 的语义就是「只启动应用、不带任何跳转参数」
+  //   ⇒ 用户点通知**只打开 App**，活动详情永远跳不过去（鸿蒙与安卓**都**中招）。
+  //   both = intent（老 ROM 靠 intent 里的 S.payload）
+  //        + payload 字段（新 ROM / 厂商 SDK 直接透传 payload）
+  //   ⇒ 两类设备都能拿到跳转信息。
+  //
+  // ⚠️ 环境变量 UNIPUSH_CLICK_TYPE 优先级高于代码默认值：
+  //   若云端还配着 startapp，这里会打 warning 提醒把云端环境变量改成 both
+  //   （或直接删除该环境变量，让代码默认值生效）。
+  const clickType = String(process.env.UNIPUSH_CLICK_TYPE || 'both').trim().toLowerCase()
+  if (clickType === 'startapp') {
+    warnings.push(
+      'UNIPUSH_CLICK_TYPE=startapp：点击通知只能打开 App，无法跳转到活动详情；' +
+        '请把云端环境变量改成 both（或删除该环境变量）'
+    )
+  }
 
   const messageExtras = {}
   messageExtras.settings = { strategy: { default: strategyDefault } }
@@ -1285,7 +1384,7 @@ exports.main = async (event, context) => {
 
   // 回显本次实际生效的下发策略，排查「服务端推了但 App 没收到通知栏」时先看这里。
   const pushMode = {
-    direct_notification: parseBoolEnv('UNIPUSH_DIRECT_NOTIFICATION', true),
+    direct_notification: DIRECT_NOTIFICATION,
     strategy_default: strategyDefault,
     force_notification: forceNotification,
     xm_channel_id: xmChannelId || null,
@@ -1299,6 +1398,9 @@ exports.main = async (event, context) => {
     task_mode: useTaskMode,
     payload_encoded: payloadEncoded,
     click_type: clickType,
+    // 鸿蒙段的形态（鸿蒙与安卓分开，排查时一眼能看出谁带了跳转信息）
+    hm_click_type: 'want',
+    hm_payload_included: true,
     note: strategyDefault === 1
       ? '在线走个推长连接 / 离线走厂商通道；前台通知栏由 App 端 createPushMessage 建'
       : strategyDefault === 2
@@ -1318,11 +1420,11 @@ exports.main = async (event, context) => {
   // 这是让「通知栏 + 点通知栏跳 App 内页」同时成立的关键：
   // 扩展库把这两件事做成了互斥（见 sendNotificationDirect 的注释），
   // 只有自己构造 push_message.notification 才能同时满足。
-  const useDirect = parseBoolEnv('UNIPUSH_DIRECT_NOTIFICATION', true)
-  // 扩展库回退（transmission 站内消息形态）：只在显式打开时启用。
-  // 默认不回退——回退路径不创建系统通知栏，回退了等于业务侧以为推成功、
+  const useDirect = DIRECT_NOTIFICATION
+  // 扩展库回退（transmission 站内消息形态）：**不回退**。
+  // 回退路径不创建系统通知栏，回退了等于业务侧以为推成功、
   // 用户却什么都收不到，不如直接失败并报警。
-  const allowLegacyFallback = parseBoolEnv('UNIPUSH_LEGACY_FALLBACK', false)
+  const allowLegacyFallback = ALLOW_LEGACY_FALLBACK
   let pushConfig = null
   if (useDirect) {
     try {

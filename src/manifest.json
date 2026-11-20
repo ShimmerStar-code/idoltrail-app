@@ -68,11 +68,13 @@
                     "<uses-permission android:name=\"android.permission.WAKE_LOCK\"/>",
                     "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
                     "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
-                    /* 写入系统日历（订阅页「我的日程 → 加入日历」）。
-                       运行时权限，只在用户主动点「加入日历」时才需要，
-                       写不进时会提示去系统设置授权，见 src/utils/calendar.ts。 */
-                    "<uses-permission android:name=\"android.permission.WRITE_CALENDAR\"/>",
-                    "<uses-permission android:name=\"android.permission.READ_CALENDAR\"/>",
+                    /* ⚠️ 刻意**不声明** WRITE_CALENDAR / READ_CALENDAR：
+                       订阅页「加入日历」走的是 Intent.ACTION_INSERT 拉起系统日历 App
+                       并预填表单，用户点「保存」后由**系统日历 App**（它自己持有权限）
+                       完成写入 —— 本 App 从不直接读写用户日历。
+                       声明了却不用，会在应用市场被追问「收集了日历数据吗」。
+                       鸿蒙侧走 UTS 插件的 calendarManager.editEvent，由系统弹授权框，
+                       同样不需要在清单里声明。见 src/utils/calendar.ts。 */
                     /* 安装升级包（plus.runtime.install）所需。
                        Android 8.0+ 属于「安装未知来源应用」：用户在系统设置里
                        给本应用授权后才能装。属于**功能性**权限 ——

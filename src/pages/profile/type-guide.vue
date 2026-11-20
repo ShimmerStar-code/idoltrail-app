@@ -21,9 +21,10 @@
 import PageLayout from '@/components/PageLayout/index.vue'
 import { ref, onMounted, computed } from 'vue'
 import { EVENT_TYPE_OPTIONS } from '@/constants/eventMeta'
+import { goBackOrTab } from '@/utils/pages'
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
-function goBack() { uni.navigateBack(); }
+function goBack() { goBackOrTab('/pages/profile/index'); }
 const statusBarHeight = ref(20)
 onMounted(() => { statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 20 })
 

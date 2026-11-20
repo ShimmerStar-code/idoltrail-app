@@ -79,11 +79,14 @@ import LoginPrompt from "@/components/LoginPrompt/index.vue";
 import EventCard from "@/components/EventCard/index.vue";
 import EventCardSkeleton from "@/components/EventCard/Skeleton.vue";
 import { useUserStore } from "@/stores/user";
+import { useSubscribeStore } from "@/stores/subscribe";
 import { subscriptionApi } from "@/api/subscription";
 import type { EventCardVO } from "@/types/subscription";
 import type { Event } from "@/types/event";
 import { useVirtualList } from "@/composables/useVirtualList";
+import { goBackOrTab } from "@/utils/pages";
 const userStore = useUserStore();
+const subscribeStore = useSubscribeStore();
 const statusBarHeight = ref(20);
 const cityId = ref<string>("");
 const cityName = ref<string>("城市");
@@ -119,10 +122,26 @@ const {
 // Record<string, string | undefined>，那与 onLoad 期望的签名不兼容。
 onLoad((options) => {
   cityId.value = options?.id ?? "";
-  cityName.value = options?.name ?? "城市";
+  // 从消息中心跳转过来时 URL 只带 id 不带 name（通知记录里没有城市名字段），
+  // 先置空，由 resolveCityName 反查补齐，避免标题显示「城市 的活动」。
+  cityName.value = options?.name ?? "";
   filterType.value = options?.type ?? "";
   filterTag.value = options?.tag ?? "";
 });
+
+/** URL 没带城市名时，从订阅城市列表里按 id 反查（查不到回退「城市」） */
+async function resolveCityName() {
+  if (cityName.value) return;
+  if (!subscribeStore.myCities.length) {
+    try {
+      await subscribeStore.fetchMyCities();
+    } catch {
+      /* 拉取失败用兜底名，不影响列表加载 */
+    }
+  }
+  const hit = subscribeStore.myCities.find((x) => x.city.id === cityId.value);
+  cityName.value = hit?.city?.name || "城市";
+}
 
 onMounted(async () => {
   try {
@@ -135,6 +154,7 @@ onMounted(async () => {
   // 未登录不弹登录框：页面照常打开，列表区展示 LoginPrompt 引导，点引导才登录。
   // 这里必须 return，不能继续 loadPage —— 接口要登录态，会 401 并触发全局会话失效弹窗。
   if (!userStore.isLoggedIn) return;
+  void resolveCityName();
   await loadPage(1);
 });
 
@@ -219,7 +239,7 @@ function voToEvent(vo: EventCardVO): Event {
 }
 
 function goBack() {
-  uni.navigateBack();
+  goBackOrTab("/pages/subscribe/index");
 }
 </script>
 

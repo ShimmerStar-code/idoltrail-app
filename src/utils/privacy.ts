@@ -6,16 +6,32 @@
 //            系统 API**（通知、相册、相机等），这是国内应用商店与 GDPR 的硬性要求。
 //
 // 本文件不依赖任何微信 API。App 端与 H5 端共用同一实现：
-// 条件编译只使用 `#ifdef APP-PLUS`（本项目编译管线唯一可靠识别的平台标识），
-// App 内部再按 `plus.os.name` 做 Android / iOS 分流。
+// App 内部再按 `plus.os.name` 做 Android / iOS 分流，鸿蒙走运行时判定
+// （isHarmonyRuntime）。
 //
 // **禁止使用 `#ifdef APP-ANDROID` / `#ifdef APP-IOS`。** 它们虽在官方文档中合法，
 // 但在本项目会被整块剔除，直接导致 requestLocationPermission 编译成
 // `new Promise(()=>{})`，定位链路死锁且无任何日志。真机已复现，改动前务必先读
 // requestLocationPermission 的注释。
+//
+// ⚠️ **`#ifdef APP-PLUS` 不命中鸿蒙**（鸿蒙用 APP / APP-HARMONY），
+//   所以凡是「安卓/iOS/鸿蒙都要跑」的逻辑，一律用 `#ifdef APP`；
+//   只在安卓/iOS 才成立的（plus.* 原生 API）才用 `#ifdef APP-PLUS`。
+//   2026-11-20 排查「鸿蒙不申请通知权限」时踩过这个坑：
+//   通知权限三件套全被 `#ifdef APP-PLUS` 包住 ⇒ 鸿蒙编译后整段消失，
+//   表现为「点开启通知没反应、也不提示」。
 
 import { PRIVACY_VERSION } from '@/constants/agreements'
 import { getEffectivePrivacyVersion } from '@/utils/agreementContent'
+
+// #ifdef APP
+// 鸿蒙通知权限申请走 UTS 插件（见 src/uni_modules/uts-harmony-notify）。
+//
+// ⚠️ 用 `#ifdef APP` 而不是 `#ifdef APP-HARMONY`：
+//   本文件要同时服务安卓 / iOS / 鸿蒙三个端，APP 才是「所有 App 端」的宏；
+//   插件在安卓 / iOS 上是空实现，多加载一次没有副作用。
+import { requestHarmonyNotifyPermission } from '@/uni_modules/uts-harmony-notify'
+// #endif
 
 // 版本号统一由 constants/agreements.ts 维护（协议正文与版本号必须同处一个文件），
 // 此处只做转出，保证 `import { PRIVACY_VERSION } from '@/utils/privacy'` 的老调用点不断。
@@ -204,14 +220,45 @@ export function getSystemPermission(scope: SystemPermissionScope): Promise<boole
 }
 
 /**
+ * 是否鸿蒙运行时。
+ *
+ * ⚠️ 为什么用**运行时**判定而不是条件编译宏：
+ *   本工程踩过「条件编译宏用错 ⇒ 整段逻辑在鸿蒙上被剔除」的坑
+ *   （CLAUDE.md「鸿蒙推送」一节：APP-PLUS 在鸿蒙不成立，
+ *   于是 initPush 整块消失，鸿蒙既不注册 onPushMessage 也不取 cid）。
+ *   而 `uni.getSystemInfoSync().platform` 在鸿蒙上**恒为 'harmonyos'**
+ *   （DCloud 运行时硬编码，见 uni-getSystemInfo 的 app-harmony 实现），
+ *   比宏可靠，也不用在每个调用点都写两套分支。
+ *
+ * 注意别用 `sys.osName` 单独判断：iOS 上 osName 是 'ios'，
+ * 但部分安卓 ROM 的 osName 也可能带 'harmony' 字样（如澎湃 OS 兼容层），
+ * 所以只看 platform —— 鸿蒙上它恒为 'harmonyos'。
+ */
+export function isHarmonyRuntime(): boolean {
+  try {
+    const sys = uni.getSystemInfoSync() as any
+    const platform = String(sys?.platform || '').toLowerCase()
+    return platform === 'harmonyos'
+  } catch (e) {
+    return false
+  }
+}
+
+/**
  * 带「未知」状态的权限查询：返回 null 表示当前平台/版本不支持查询该权限，
  * 调用方不能把它当成「已授权」——早期版本在这里直接 resolve(true)，
  * 导致 ensureSystemPermission 的「已授权就不打扰」分支永远命中，
  * Android 13+ 用户被永久拒绝通知后再也拿不到「去系统设置」的引导。
+ *
+ * ⚠️ 这里**不能**用 `#ifdef APP-PLUS` 包住 `uni.getAppAuthorizeSetting`：
+ *   鸿蒙运行时同样实现了这个 API（内部用
+ *   `notificationManager.isNotificationEnabledSync()` 填 notificationAuthorized），
+ *   而 APP-PLUS 宏在鸿蒙编译时不成立 ⇒ 曾经导致鸿蒙永远查不到通知权限状态。
+ *   H5 端没有这个 API，`?.()` 会返回 undefined ⇒ 走「字段不存在 → null」的分支，
+ *   不需要条件编译。
  */
 function querySystemPermission(scope: SystemPermissionScope): Promise<boolean | null> {
   return new Promise((resolve) => {
-    // #ifdef APP-PLUS
     try {
       const res = uni.getAppAuthorizeSetting?.()
       const field = SCOPE_FIELD[scope] as keyof UniNamespace.GetAppAuthorizeSettingResult
@@ -221,10 +268,6 @@ function querySystemPermission(scope: SystemPermissionScope): Promise<boolean | 
     } catch {
       resolve(null)
     }
-    // #endif
-    // #ifndef APP-PLUS
-    resolve(null)
-    // #endif
   })
 }
 
@@ -378,11 +421,34 @@ export function requestLocationPermission(): Promise<boolean> {
 }
 
 /**
- * Android 13（API 33）起通知改为运行时权限，必须显式申请；
- * 低于 13 无需申请，只需如实查状态。
+ * 申请「发通知」权限。
+ *
+ * 三个平台三条路：
+ *   · **鸿蒙**：通知权限不是 abilityAccessCtrl 的 user_grant 权限，
+ *     `uni.requestSystemPermission` 对它无效；唯一入口是
+ *     `notificationManager.requestEnableNotification(context)`（系统弹窗）。
+ *     这里走 UTS 插件 uts-harmony-notify。
+ *     ⚠️ 鸿蒙的系统弹窗**一辈子只弹一次**，用户拒绝后系统不再弹 ⇒
+ *       拿不到权限时业务层要去引导用户去系统设置，不能反复重试。
+ *   · **Android 13+**：运行时权限 POST_NOTIFICATIONS，用 plus.android 申请。
+ *   · **Android < 13 / iOS**：无运行时权限概念，查状态即可。
+ *
+ * ⚠️ 鸿蒙分支必须在 `#ifdef APP` 里（不能用 APP-PLUS：那个宏在鸿蒙不成立）。
  */
 function requestNotificationPermission(): Promise<boolean> {
   return new Promise((resolve) => {
+    // #ifdef APP
+    if (isHarmonyRuntime()) {
+      requestHarmonyNotifyPermission((res) => {
+        if (!res.granted) {
+          console.warn('[privacy] 鸿蒙通知权限申请未通过', res.code, res.message)
+        }
+        resolve(res.granted)
+      })
+      return
+    }
+    // #endif
+
     // #ifdef APP-PLUS
     try {
       // plus.android 的类型定义只声明到 PlusAndroidClassObject 这一层，
@@ -419,12 +485,18 @@ export async function ensureSystemPermission(
   scope: SystemPermissionScope,
   deniedHint: string,
 ): Promise<boolean> {
-  // #ifndef APP-PLUS
+  // #ifndef APP
   // 非 App 端没有系统授权概念，直接放行（H5 预览不阻塞功能）
+  //
+  // ⚠️ 这里用 `#ifndef APP` 而不是 `#ifndef APP-PLUS`：
+  //   APP-PLUS 宏在**鸿蒙编译时不成立**（鸿蒙用 APP / APP-HARMONY），
+  //   用 `#ifndef APP-PLUS` 会把鸿蒙一起短路成「直接放行」，
+  //   于是鸿蒙上点「开启通知」既不申请权限、也不提示、也不报错 ——
+  //   这正是 2026-11-20 云真机日志里查到的那个 bug。
   return true
   // #endif
 
-  // #ifdef APP-PLUS
+  // #ifdef APP
   if (!requirePrivacyConsent()) return false
 
   // 只有「确认已授权」才提前返回；状态未知（null）必须继续走申请流程
@@ -447,34 +519,50 @@ export async function ensureSystemPermission(
   // #endif
 }
 
-/** 跳转到本应用的系统权限设置页 */
+/**
+ * 跳转到本应用的系统权限设置页。
+ *
+ * ⚠️ 鸿蒙也有这个 API（DCloud 运行时实现：拉起「设置 → 应用信息 → 本应用」页，
+ *    页里有通知开关），所以**不能**整块包在 `#ifdef APP-PLUS` 里 ——
+ *    那样鸿蒙上点了没反应，用户就彻底没路径自己打开通知了。
+ */
 export function openAppAuthorizeSetting(): void {
-  // #ifdef APP-PLUS
+  // #ifdef APP
   uni.openAppAuthorizeSetting?.({
-    fail: () => {
-      // 低版本 uni-app 没有该 API，退回到 plus 运行时。
-      // app-settings: 是 iOS 私有 scheme，Android 上完全无效；
-      // Android 必须用 ACTION_APPLICATION_DETAILS_SETTINGS + package: Uri。
-      try {
-        // 同上：plus.android 的类型未覆盖反射成员
-        const android = plus.android as any
-        const main = plus.android.runtimeMainActivity() as any
-        const Intent = android.importClass('android.content.Intent')
-        const Uri = android.importClass('android.net.Uri')
-        const pkg = main.getPackageName()
-        const intent = new Intent(
-          Intent.ACTION_APPLICATION_DETAILS_SETTINGS,
-          Uri.parse('package:' + pkg),
-        )
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        main.startActivity(intent)
-        return
-      } catch (e) {
-        console.warn('[privacy] open android settings failed', e)
-      }
-      // Android 跳转失败时退回 iOS scheme（两端至少有一端能生效）
-      plus?.runtime?.openURL?.('app-settings:')
-    },
+    fail: () => openAndroidAppSettingFallback(),
   })
+  // #endif
+}
+
+/**
+ * `uni.openAppAuthorizeSetting` 失败时的安卓兜底：直接起 Activity 打开应用详情页。
+ *
+ * 单独抽成函数是为了**避免条件编译嵌套**（uni-app 的条件编译预处理虽然支持嵌套，
+ * 但本工程一直用扁平写法，改动时不必引入新的写法）。
+ *
+ * ⚠️ app-settings: 是 iOS 私有 scheme，Android 上完全无效；
+ *   Android 必须用 ACTION_APPLICATION_DETAILS_SETTINGS + package: Uri。
+ */
+function openAndroidAppSettingFallback(): void {
+  // #ifdef APP-PLUS
+  try {
+    // 同上：plus.android 的类型未覆盖反射成员
+    const android = plus.android as any
+    const main = plus.android.runtimeMainActivity() as any
+    const Intent = android.importClass('android.content.Intent')
+    const Uri = android.importClass('android.net.Uri')
+    const pkg = main.getPackageName()
+    const intent = new Intent(
+      Intent.ACTION_APPLICATION_DETAILS_SETTINGS,
+      Uri.parse('package:' + pkg),
+    )
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    main.startActivity(intent)
+    return
+  } catch (e) {
+    console.warn('[privacy] open android settings failed', e)
+  }
+  // Android 跳转失败时退回 iOS scheme（两端至少有一端能生效）
+  plus?.runtime?.openURL?.('app-settings:')
   // #endif
 }

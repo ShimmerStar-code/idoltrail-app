@@ -1,0 +1,78 @@
+import { notificationManager } from '@kit.NotificationKit'
+import { common } from '@kit.AbilityKit'
+import { getAbilityContext } from '@dcloudio/uni-app-runtime'
+import { HarmonyNotifyPermissionResult, RequestHarmonyNotifyPermission, IsHarmonyNotifyEnabled } from '../interface.uts'
+
+/**
+ * 读取当前通知开关状态。
+ *
+ * `isNotificationEnabledSync()` 是同步版本，适合在「是否已授权」的判断点直接用
+ * （业务层需要在弹窗前先判一次，避免对已开启的用户重复申请）。
+ */
+export const isHarmonyNotifyEnabled : IsHarmonyNotifyEnabled = function () : boolean {
+	try {
+		return notificationManager.isNotificationEnabledSync()
+	} catch (e) {
+		console.error('[uts-harmony-notify] 读取通知开关状态失败：' + (e as Error).message)
+		return false
+	}
+}
+
+/**
+ * 发起系统通知权限申请（拉起系统「允许发送通知」弹窗）。
+ *
+ * ⚠️ 鸿蒙的系统弹窗**一辈子只弹一次**：
+ *   · 用户点「允许」→ 永久生效；
+ *   · 用户点「禁止」→ 之后调用直接失败（错误码 1600004 Notification disabled），
+ *     系统不会再弹 ⇒ 业务层此时应引导用户去系统设置，而不是反复重试。
+ */
+export const requestHarmonyNotifyPermission : RequestHarmonyNotifyPermission = function (onDone : (result : HarmonyNotifyPermissionResult) => void) {
+	// 已经开着就别再申请：系统弹窗只有一次机会，浪费在「本来就允许」上很蠢
+	let alreadyEnabled = false
+	try {
+		alreadyEnabled = notificationManager.isNotificationEnabledSync()
+	} catch (e) {
+		// 读状态失败不阻断申请，继续往下走
+	}
+	if (alreadyEnabled) {
+		onDone({
+			granted: true,
+			supported: true,
+			code: 0,
+			message: '通知权限已开启'
+		} as HarmonyNotifyPermissionResult)
+		return
+	}
+
+	try {
+		const context = getAbilityContext() as common.UIAbilityContext
+		notificationManager.requestEnableNotification(context).then(() => {
+			// 弹窗关闭后再读一次真实状态（用户可能点了「禁止」）
+			const granted = notificationManager.isNotificationEnabledSync()
+			onDone({
+				granted: granted,
+				supported: true,
+				code: granted ? 0 : -2,
+				message: granted ? '通知权限已开启' : '用户未授予通知权限（系统弹窗只有一次机会，拒绝后需去系统设置开启）'
+			} as HarmonyNotifyPermissionResult)
+		}, (err : Error) => {
+			// 1600004 = 通知被禁用（用户之前拒绝过，系统不再弹窗）
+			// 1600013 = 弹窗已显示中
+			console.error('[uts-harmony-notify] 申请通知权限失败：' + err.message)
+			onDone({
+				granted: false,
+				supported: true,
+				code: -2,
+				message: '申请通知权限失败：' + err.message
+			} as HarmonyNotifyPermissionResult)
+		})
+	} catch (e) {
+		console.error('[uts-harmony-notify] 调用通知权限申请异常：' + (e as Error).message)
+		onDone({
+			granted: false,
+			supported: true,
+			code: -1,
+			message: '调用通知权限申请异常：' + (e as Error).message
+		} as HarmonyNotifyPermissionResult)
+	}
+}

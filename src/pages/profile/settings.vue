@@ -77,11 +77,12 @@ import { ref, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { getEffectiveVersion } from '@/utils/agreementContent'
+import { goBackOrTab } from '@/utils/pages'
 
 const userStore = useUserStore()
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
-function goBack() { uni.navigateBack(); }
+function goBack() { goBackOrTab('/pages/profile/index'); }
 const statusBarHeight = ref(20)
 onMounted(() => { statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 20 })
 function nav(url: string) { uni.navigateTo({ url }) }

@@ -11,9 +11,9 @@ import { ANALYTICS_EVENTS } from '@/constants/analytics'
 import {
   initPush,
   syncPushToken,
-  flushPendingPushClick,
   checkNotifyPermissionHint,
   pushCapability,
+  handleHarmonyLaunchWant,
 } from '@/composables/usePush'
 import { useNotificationStore } from '@/stores/notification'
 import { scheduleStartupUpdateCheck } from '@/utils/appUpdate'
@@ -64,6 +64,10 @@ async function afterPrivacyConsent() {
   console.log('[App] push capability', pushCapability())
   initPush()
   checkNotifyPermissionHint()
+  // 鸿蒙冷启动补跳：点击通知拉起 App 时，推送 payload 在启动参数（want）里，
+  // onPushMessage 的 click 回调拿不到它，必须从这里读（详见 usePush 注释）。
+  // 非鸿蒙端调用是空操作。
+  handleHarmonyLaunchWant()
 
   // 仅在 storage 里有 access token 时做一次轻量验证:
   //   - 200 → 保持登录态
@@ -89,7 +93,7 @@ async function afterPrivacyConsent() {
   //     · 订阅任何内容（艺人/城市/场馆/活动）时申请一次；
   //     · 首页 / 个人中心 / 订阅管理页常驻「系统推送提醒」入口，
   //       写明「每月可申请 2 次」，额度用完则引导去系统设置手动开启。
-  //   入口见 components/XiaomiSubscribeEntry。
+  //   入口见 components/PushRemindEntry。
 }
 
 // 隐私同意状态变化（老用户启动时已是 true）→ 触发上面的初始化
@@ -161,6 +165,9 @@ onShow(async () => {
   // 未取得隐私政策同意前不得上报 cid（会带设备标识），这里直接跳过。
   if (hasPrivacyConsent()) {
     await syncPushToken()
+    // 鸿蒙热启动补跳：App 在后台时点击通知走 onNewWant，
+    // 推送 payload 随新的启动参数进来，在这里读取并跳转（非鸿蒙端为空操作）。
+    handleHarmonyLaunchWant()
   }
   // 滑动续期：距上次续期满 24 小时就主动换一次 token，
   // 把 refresh 的有效期重置为「当天 + 60 天」—— 只要 60 天内打开过 App，
@@ -170,7 +177,6 @@ onShow(async () => {
     void syncXiaomiSubscribeState()
     void refreshSessionIfStale()
   }
-  flushPendingPushClick()
   // 通知兜底同步：uni-push 只在「收到推送的那一瞬间」触发前台回调，
   // 而 VITE_PUSH_ENABLED=false / 插件缺失时回调根本不会注册（此时无任何实时通道）。
   // 因此回前台固定回查一次通知接口，保证角标不会长时间失真。

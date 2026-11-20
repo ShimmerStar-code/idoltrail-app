@@ -87,11 +87,47 @@ export function isXiaomiSubscribeConfigured(): boolean {
 }
 
 /**
- * 当前环境是否可能支持小米订阅。
+ * 小米系 ROM 的品牌关键词（与 uni.getSystemInfoSync().brand 小写包含比对）。
  *
- * 注意区分两种"不支持"：
- *   - 环境不支持（H5 / iOS / 鸿蒙）：编译期就知道，直接不启用；
- *   - 设备不支持（非 MIUI / SDK 版本过低）：要等插件回码才知道。
+ * 小米系设备上报：小米 = "Xiaomi"、红米 = "Redmi"、POCO = "POCO"。
+ */
+const XIAOMI_BRAND_KEYWORDS = ["xiaomi", "redmi", "poco"];
+
+/**
+ * 是否小米系设备（小米 / 红米 / POCO）。
+ *
+ * 依据 uni.getSystemInfoSync().brand（Android 上即 Build.BRAND），
+ * 用包含匹配兜住定制机的非标上报（如 "xiaomi xxx"）。
+ *
+ * ⚠️ 取不到 brand 时按**非小米**处理：宁可少提醒小米用户（他仍能在
+ *   系统设置里手动开渠道），也不给 OPPO/vivo/华为用户看无关的引导。
+ */
+export function isXiaomiDevice(): boolean {
+  // #ifdef APP-PLUS
+  try {
+    const brand = String(uni.getSystemInfoSync().brand || "").toLowerCase();
+    if (!brand) return false;
+    return XIAOMI_BRAND_KEYWORDS.some((k) => brand.includes(k));
+  } catch (e) {
+    return false;
+  }
+  // #endif
+  return false;
+}
+
+/**
+ * 当前环境是否支持小米订阅（平台 + 设备双重判定）。
+ *
+ * 两层：
+ *   - 平台：仅 Android（iOS / 鸿蒙 / H5 小米无对应 API）；
+ *   - 设备：仅小米系 ROM。
+ *
+ * ⚠️ 只看 Android **不够**（2026-11 修复）：
+ *   unipush 全量内置 xmp，OPPO/vivo/华为机上 hasNativeSubscribeApi 一样是 true，
+ *   但发起订阅只会回 -100（设备不支持），还白烧一次本地频控计数；
+ *   且 readSystemSubscribeState 在非 MIUI 上查不到 mipush 渠道会误报 disabled，
+ *   导致 PushRemindEntry 永远显示「小米订阅提醒未开启」、
+ *   syncXiaomiSubscribeState 还会把这个假状态上报服务端。
  *
  * ⚠️ Android / iOS 分流走**运行时**的 plus.os.name，不用条件编译 ——
  *   `#ifdef APP-ANDROID` 在本项目会被整块剔除（见 src/utils/privacy.ts）。
@@ -99,10 +135,11 @@ export function isXiaomiSubscribeConfigured(): boolean {
 export function isXiaomiSubscribeSupported(): boolean {
   // #ifdef APP-PLUS
   try {
-    return plus.os.name === "Android";
+    if (plus.os.name !== "Android") return false;
   } catch (e) {
     return false;
   }
+  return isXiaomiDevice();
   // #endif
   return false;
 }
@@ -378,6 +415,44 @@ export function requestXiaomiSubscribe(
     }
     // #endif
   })();
+}
+
+/**
+ * 发起小米订阅授权（带**授权前预告**）。
+ *
+ * ⚠️ 为什么弹窗前还要再垫一个 modal（2026-11）：
+ *   小米的授权额度**每月只有 2 次**，且「用户在系统弹窗里点拒绝/取消」
+ *   也会消耗一次，小米不提供恢复接口。
+ *   直接弹系统授权框，用户不明所以点拒绝 = 白烧一次机会。
+ *   所以先用人话告诉用户「接下来系统会弹什么、为什么要允许」，
+ *   用户点「去授权」才真正发起（点「取消」不消耗任何额度）。
+ */
+export function requestXiaomiSubscribeWithConfirm(
+  onDone: (outcome: SubscribeOutcome) => void,
+): void {
+  const quota = getXiaomiSubscribeQuota();
+  uni.showModal({
+    title: "开启订阅提醒",
+    content:
+      "小米手机需要单独授权「订阅提醒」，才能接收活动变更推送。接下来请在系统弹窗中允许「订阅提醒」「情报进度提醒」两个类别。\n\n" +
+      `注意：授权机会每月仅 ${quota.limit} 次（本月剩余 ${quota.remaining} 次），拒绝也会消耗一次机会。`,
+    confirmText: "去授权",
+    cancelText: "取消",
+    success: (res) => {
+      if (res.confirm) {
+        requestXiaomiSubscribe(onDone);
+      } else {
+        onDone({
+          ok: false,
+          alreadySubscribed: isSubscribed(),
+          message: "已取消，未消耗申请机会",
+          code: -700,
+        });
+      }
+    },
+    // modal 自身失败（极端情况）⇒ 退化为直接发起，不阻断流程
+    fail: () => requestXiaomiSubscribe(onDone),
+  });
 }
 
 /** 把插件的原始结果翻译成业务语义 */

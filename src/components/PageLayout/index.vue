@@ -5,14 +5,12 @@
     <!-- 全局浮层:放在 slot 之后、tab 栏之上,覆盖全屏 -->
     <LoginModal />
     <PrivacyPopup />
-    <NotificationPromptModal />
   </view>
 </template>
 
 <script setup lang="ts">
 import LoginModal from '@/components/LoginModal/index.vue'
 import PrivacyPopup from '@/components/PrivacyPopup/index.vue'
-import NotificationPromptModal from '@/components/NotificationPromptModal/index.vue'
 </script>
 
 <style scoped>

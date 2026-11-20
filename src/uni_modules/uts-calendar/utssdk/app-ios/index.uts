@@ -1,0 +1,25 @@
+import { CalendarEventOptions, CalendarWrite, CalendarWriteResult } from '../interface.uts'
+
+/**
+ * iOS 不使用本插件。
+ *
+ * iOS 的系统日历**没有公开的「预填新建事件」深链**：
+ *   · `calshow://` 只能打开日历 App（打不开预填表单），用户需自行新建；
+ *   · 想预填必须用 EventKit 的 `EKEventEditViewController`，
+ *     那需要写 iOS 原生代码（UTS 插件的 Swift 实现），且必须处理
+ *     iOS 17 的 `requestFullAccessToEvents` 与旧版 `requestAccess` 的差异、
+ *     以及顶层 ViewController 的获取 —— 在本机无 iOS 真机的条件下无法验证。
+ *
+ * ⇒ 当前 iOS 走 `plus.runtime.openURL('calshow://')`（见 src/utils/calendar.ts），
+ *   零权限、零原生代码，代价是用户要自己把演出补进日历。
+ *   若日后要做 iOS 预填表单，在本插件补 app-ios 实现即可，业务层不用改。
+ *
+ * 这里保留实现只是为了满足「每个平台都要有同名导出」的编译要求。
+ */
+export const writeSystemCalendar : CalendarWrite = function (options : CalendarEventOptions, onDone : (result : CalendarWriteResult) => void) {
+	onDone({
+		saved: false,
+		code: -3,
+		message: '非鸿蒙平台，不支持'
+	} as CalendarWriteResult)
+}

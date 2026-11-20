@@ -1,0 +1,42 @@
+/**
+ * HarmonyOS 打开外部链接（http/https）封装。
+ *
+ * ── 为什么需要这个插件 ────────────────────────────────────────────────
+ *
+ * 鸿蒙（HarmonyOS NEXT）**没有** `plus` 运行时，也没有 `uni.openURL`：
+ *   · `@dcloudio/uni-app-harmony` 的 extapi 清单里没有 `openURL`；
+ *   · 运行时 HAR 的 uni_modules 目录里只有 `uni-openDocument`（打开本地文件），
+ *     没有打开网址的能力。
+ * ⇒ 官方没有现成 API，只能用 UTS 插件直接调 ArkTS 的
+ *   `abilityContext.startAbility(want)`，把 `ohos.want.action.viewData`
+ *   + `uri` 交给系统，由系统决定用浏览器还是已安装的 App 打开。
+ *
+ * 这与安卓/iOS 的 `plus.runtime.openURL` 语义一致：
+ *   http(s) → 系统浏览器或已安装的票务 App（大麦、猫眼…）接管；
+ *   scheme  → 直接唤起对应应用。
+ */
+
+/** 打开链接的结果 */
+export type HarmonyOpenUrlResult = {
+	/** 是否已成功把链接交给系统 */
+	success: boolean
+	/** 当前平台是否支持（false = 非鸿蒙 / 插件未生效） */
+	supported: boolean
+	/**
+	 * 结果码（插件自定义，便于排查）：
+	 *   0      成功
+	 *  -1      调用失败（内部错误 / 拿不到 UIAbilityContext）
+	 *  -2      链接为空
+	 *  -3      非鸿蒙平台，不支持
+	 */
+	code: number
+	/** 人类可读的原因（排查用） */
+	message: string
+}
+
+/**
+ * 在系统浏览器 / 目标 App 中打开链接。
+ *
+ * ⚠️ 回调是**异步**的（系统拉起目标应用后才回调），调用后必须等 onDone。
+ */
+export type OpenHarmonyUrl = (url: string, onDone: (result: HarmonyOpenUrlResult) => void) => void

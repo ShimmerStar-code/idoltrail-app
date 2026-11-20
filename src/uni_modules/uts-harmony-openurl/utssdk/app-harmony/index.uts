@@ -1,0 +1,57 @@
+import Want from '@ohos.app.ability.Want'
+import common from '@ohos.app.ability.common'
+import { HarmonyOpenUrlResult, OpenHarmonyUrl } from '../interface.uts'
+
+/**
+ * 在系统浏览器 / 目标 App 中打开链接。
+ *
+ * 用 `ohos.want.action.viewData` + `uri`：
+ *   http(s) → 系统浏览器或已安装的票务 App（大麦、猫眼…）接管；
+ *   scheme  → 直接唤起对应应用。
+ * 与安卓/iOS 的 `plus.runtime.openURL` 语义一致。
+ */
+export const openHarmonyUrl : OpenHarmonyUrl = function (url : string, onDone : (result : HarmonyOpenUrlResult) => void) {
+	const target = (url ?? '').trim()
+	if (!target) {
+		onDone({
+			success: false,
+			supported: true,
+			code: -2,
+			message: '链接为空'
+		} as HarmonyOpenUrlResult)
+		return
+	}
+
+	try {
+		const want : Want = {
+			action: 'ohos.want.action.viewData',
+			uri: target
+		}
+		const abilityContext = UTSHarmony.getUIAbilityContext() as common.UIAbilityContext
+		abilityContext.startAbility(want).then(() => {
+			onDone({
+				success: true,
+				supported: true,
+				code: 0,
+				message: '已交给系统打开'
+			} as HarmonyOpenUrlResult)
+		}, (err : Error) => {
+			// 常见：16000100（未找到可处理该 uri 的应用）、16000157（无权限）
+			console.error('[uts-harmony-openurl] 打开链接失败：' + err.message)
+			onDone({
+				success: false,
+				supported: true,
+				code: -1,
+				message: '打开链接失败：' + err.message
+			} as HarmonyOpenUrlResult)
+		})
+	} catch (e) {
+		console.error('[uts-harmony-openurl] 调用 startAbility 异常：' + (e as Error).message)
+		onDone({
+			success: false,
+			supported: true,
+			code: -1,
+			message: '调用异常：' + (e as Error).message
+		} as HarmonyOpenUrlResult)
+	}
+}

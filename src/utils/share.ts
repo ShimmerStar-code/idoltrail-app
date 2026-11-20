@@ -33,11 +33,42 @@ const SHARE_TITLE = 'idoltrail - 演唱会 / 音乐活动信息平台'
 export function shareApp(opts: Partial<ShareOptions> = {}) {
   const title = opts.title || SHARE_TITLE
   const url = opts.url || ''
+  // 分享内容是图片还是链接（分享落地页链接 vs 图片地址）。
+  //
+  // ⚠️ 这个变量必须提到条件编译分支**之外**：
+  //   vue-tsc 不处理条件编译，会把各分支的代码同时纳入类型检查，
+  //   分支内各自声明同名 const 会被判成重复声明（TS2451）。
+  const isImage = !!url && /\.(png|jpe?g)$/i.test(url)
+  // 图片分享时的图片地址列表（plus.share 的 pictures 类型是 string[]，
+  // 直接写 `opts.imageUrl ? [opts.imageUrl] : undefined` 会被推断成
+  // `(string | undefined)[]` 而类型不匹配 ⇒ 显式标注类型收窄）。
+  const pictures: string[] | undefined = opts.imageUrl ? [opts.imageUrl] : undefined
 
+  // #ifdef APP-HARMONY
+  // 鸿蒙没有 plus 运行时 ⇒ 走 uni.shareWithSystem（运行时 HAR 里确认存在，
+  // 且支持 type:'url' + href + summary 这套形状）。
+  // 语义与安卓的 plus.share.sendWithSystem 一致：系统弹出可用的分享目标。
+  ;(uni as any).shareWithSystem(
+    {
+      type: isImage ? 'image' : 'url',
+      title,
+      // url → 分享落地页链接；image → 图片地址
+      href: url,
+      summary: opts.summary || title,
+      imageUrl: opts.imageUrl,
+    },
+    () => undefined,
+    (e: any) => {
+      console.warn('[share] cancel or fail', e)
+    },
+  )
+  return
+  // #endif
+
+  // 安卓 / iOS
   // #ifdef APP-PLUS
   // 注意 plus.share 的签名是 (msg, successCB, errorCB)；
   // 系统分享只认 type + href/content/pictures 这几个字段。
-  const isImage = !!url && /\.(png|jpe?g)$/i.test(url)
   plus.share.sendWithSystem(
     {
       type: isImage ? 'image' : 'url',
@@ -45,7 +76,7 @@ export function shareApp(opts: Partial<ShareOptions> = {}) {
       // url → 分享落地页链接；image → 图片地址
       href: url,
       content: opts.summary || title,
-      pictures: opts.imageUrl ? [opts.imageUrl] : undefined,
+      pictures,
     },
     () => undefined,
     (e: any) => console.warn('[share] cancel or fail', e),
@@ -53,7 +84,7 @@ export function shareApp(opts: Partial<ShareOptions> = {}) {
   return
   // #endif
 
-  // #ifndef APP-PLUS
+  // #ifdef H5
   // H5 预览态：退化为浏览器原生分享（需 HTTPS + 支持 Web Share API）
   const nav = globalThis.navigator as any
   if (nav?.share) {

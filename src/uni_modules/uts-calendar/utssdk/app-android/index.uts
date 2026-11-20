@@ -1,0 +1,19 @@
+import { CalendarEventOptions, CalendarWrite, CalendarWriteResult } from '../interface.uts'
+
+/**
+ * Android 不使用本插件。
+ *
+ * Android 侧走 `plus.android` + `Intent.ACTION_INSERT`
+ * （拉起系统日历 App 并预填表单，用户点「保存」写入），
+ * 见 `src/utils/calendar.ts`。这种方式**不需要** WRITE_CALENDAR 权限 ——
+ * 真正执行写入的是系统日历 App，它自己持有权限。
+ *
+ * 这里保留实现只是为了满足「每个平台都要有同名导出」的编译要求。
+ */
+export const writeSystemCalendar : CalendarWrite = function (options : CalendarEventOptions, onDone : (result : CalendarWriteResult) => void) {
+	onDone({
+		saved: false,
+		code: -3,
+		message: '非鸿蒙平台，不支持'
+	} as CalendarWriteResult)
+}

@@ -68,6 +68,7 @@ import { subscriptionApi } from '@/api/subscription'
 import { useUserStore } from '@/stores/user'
 import type { EventCardVO } from '@/types/subscription'
 import { useVirtualList } from '@/composables/useVirtualList'
+import { goBackOrTab } from '@/utils/pages'
 const store = useSubscribeStore()
 const userStore = useUserStore()
 const statusBarHeight = ref(20)
@@ -147,7 +148,7 @@ function onBookmarkEvent(vo: EventCardVO) {
   })
 }
 
-function goBack() { uni.navigateBack() }
+function goBack() { goBackOrTab('/pages/subscribe/index') }
 </script>
 
 <style scoped>

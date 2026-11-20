@@ -1,0 +1,52 @@
+import { calendarManager } from '@kit.CalendarKit'
+import { common } from '@kit.AbilityKit'
+import { getAbilityContext } from '@dcloudio/uni-app-runtime'
+import { CalendarEventOptions, CalendarWrite, CalendarWriteResult } from '../interface.uts'
+
+/**
+ * 鸿蒙：拉起系统日历的**预填编辑界面**，用户点「保存」才写入。
+ *
+ * 用 `editEvent` 而不是 `insertEvent`：
+ *   · `insertEvent` 静默写入（直接落库，用户无感知）；
+ *   · `editEvent` 拉起系统日历 App 的编辑表单（已填好标题/时间/地点），
+ *     用户点「保存」后返回 eventId，点取消返回 0。
+ * ⇒ 后者才是「用户确认」语义，也与 Android 的 ACTION_INSERT 一致。
+ */
+export const writeSystemCalendar : CalendarWrite = function (options : CalendarEventOptions, onDone : (result : CalendarWriteResult) => void) {
+	try {
+		const context = getAbilityContext() as common.UIAbilityContext
+		const manager = calendarManager.getCalendarManager(context)
+
+		const event : calendarManager.Event = {
+			title: options.title,
+			type: calendarManager.EventType.NORMAL,
+			startTime: options.startTime,
+			endTime: options.endTime,
+			isAllDay: options.allDay
+		}
+		if (options.location != null && options.location.length > 0) {
+			event.location = {
+				location: options.location,
+				latitude: 0,
+				longitude: 0
+			} as calendarManager.Location
+		}
+		if (options.description != null && options.description.length > 0) {
+			event.description = options.description
+		}
+
+		manager.editEvent(event).then((eventId : number) => {
+			if (eventId > 0) {
+				onDone({ saved: true, code: 0, message: '已加入系统日历' } as CalendarWriteResult)
+				return
+			}
+			onDone({ saved: false, code: 1, message: '已取消保存' } as CalendarWriteResult)
+		}).catch((error : BusinessError) => {
+			console.error('[uts-calendar] 写入系统日历失败：' + error.message)
+			onDone({ saved: false, code: -1, message: '写入系统日历失败：' + error.message } as CalendarWriteResult)
+		})
+	} catch (e) {
+		console.error('[uts-calendar] 调用日历接口异常：' + (e as Error).message)
+		onDone({ saved: false, code: -1, message: '调用日历接口异常：' + (e as Error).message } as CalendarWriteResult)
+	}
+}

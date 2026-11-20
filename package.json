@@ -17,6 +17,7 @@
     "export:agreements": "node scripts/export-agreements.mjs",
     "check:splash": "node scripts/check-splash.mjs",
     "fix:harmony": "node scripts/fix-harmony-build-profile.mjs",
+    "push:probe": "node scripts/push-one-cid.mjs",
     "mr": "node scripts/mobilerun/cli.mjs",
     "mr:devices": "node scripts/mobilerun/cli.mjs devices",
     "mr:test": "node scripts/mobilerun/app-test.mjs",

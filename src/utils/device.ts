@@ -143,16 +143,43 @@ export function getPushVendor(): PushVendor {
   return normalizePushVendor(raw)
 }
 
-/** App 版本号（取自 manifest versionName） */
+/**
+ * App 版本号（取自 manifest versionName）。
+ *
+ * ⚠️ 三个平台的取值路径不同（2026-11-20 统一）：
+ *   · 安卓 / iOS：`plus.runtime.version` 最准。
+ *   · 鸿蒙：**没有 plus 运行时**，且鸿蒙 `uni.getSystemInfoSync()` 的
+ *     `version` 字段取不到（运行时内部只暴露 platform/pixelRatio/windowWidth），
+ *     ⇒ 版本号会恒为空，「关于我们」页显示不出版本。
+ *     正确路径是 `uni.getAppBaseInfo().version`（鸿蒙侧 ArkTS 已返回该字段，
+ *     同结构里还有 appVersion / appVersionCode）。
+ *   · 兜底：`uni.getSystemInfoSync().appVersion`。
+ */
 export function getAppVersion(): string {
+  // #ifdef APP-PLUS
   try {
-    // #ifdef APP-PLUS
-    return (plus.runtime.version || '') as string
-    // #endif
-    return (safeGetSystemInfo().version as string) || ''
+    const v = plus.runtime.version
+    if (v) return v as string
   } catch {
-    return ''
+    /* 落到下面的兜底 */
   }
+  // #endif
+
+  // 鸿蒙 / 通用兜底：getAppBaseInfo 在三个平台都可用，version 即 App 版本号
+  try {
+    const base = uni.getAppBaseInfo?.() as any
+    if (base?.version) return String(base.version)
+    if (base?.appVersion) return String(base.appVersion)
+  } catch {
+    /* 落到下面的兜底 */
+  }
+  try {
+    const sys = uni.getSystemInfoSync?.() as any
+    if (sys?.appVersion) return String(sys.appVersion)
+  } catch {
+    /* ignore */
+  }
+  return ''
 }
 
 /** 机型，如 "iPhone 15" / "Pixel 8" */
