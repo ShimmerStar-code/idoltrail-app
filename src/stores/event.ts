@@ -82,6 +82,14 @@ export const useEventStore = defineStore('event', () => {
   const loadingMore = ref(false) // 加载下一页时 true，避免重复触发
   // 列表是否还有下一页：后端返回空页时置 false，避免每次触底重复请求同一页
   const hasMore = ref(true)
+  /**
+   * 列表加载失败时的错误文案（空 = 无错误）。
+   *
+   * ⚠️ 必须与「空态」分开：早期实现里 catch 只打日志，
+   *   页面同一个 v-else 同时渲染「加载失败」与「暂无符合条件的活动」，
+   *   断网时用户会去清筛选 / 上传情报 —— 治错了病。
+   */
+  const error = ref('')
 
   // ── 点赞本地状态（乐观更新 + 服务端修正）──
   // 以 eventId 为 key，缓存当前会话内的点赞状态和计数
@@ -121,10 +129,12 @@ export const useEventStore = defineStore('event', () => {
       // 不复位就会永久停在 true —— 首页精选区卡死在骨架屏，
       // 且 loadMore 开头的 `if (loading.value) return` 让触底加载一并失效。
       loading.value = false
+      error.value = ''
       return
     }
     _listSignature = cacheKey
     loading.value = true
+    error.value = ''
     try {
       const res = await eventApi.list(params)
       // 已有更新的请求发出 → 丢弃本次响应，避免慢响应覆盖新筛选结果
@@ -138,6 +148,8 @@ export const useEventStore = defineStore('event', () => {
     } catch (e) {
       if (seq !== _listSeq) return
       console.warn('[eventStore.fetchList] failed:', e)
+      // 首屏失败 ⇒ 记错误态，让页面渲染「加载失败 + 重试」而不是「暂无符合条件的活动」
+      error.value = '加载失败，请检查网络后重试'
     } finally {
       if (seq === _listSeq) loading.value = false
     }
@@ -352,10 +364,11 @@ export const useEventStore = defineStore('event', () => {
     // 不复位会让详情页的 loading 永久停在 true。
     loading.value = false
     loadingMore.value = false
+    error.value = ''
   }
 
   return {
-    list, detail, loading, loadingMore, hasMore,
+    list, detail, loading, loadingMore, hasMore, error,
     likedMap, likesCountMap,
     fetchList, loadMore, fetchDetail, toggleLike,
     invalidateListCache, invalidateDetailCache, adjustSubscribeCount, invalidateUserScopedCache,

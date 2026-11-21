@@ -65,8 +65,6 @@
               <text class="img-add__text">添加</text>
             </view>
           </view>
-
-          <text v-if="errorMsg" class="field-error">{{ errorMsg }}</text>
         </view>
 
         <!-- 活动名称（选填） -->
@@ -98,6 +96,9 @@
             :maxlength="MAX_CONTENT"
             :disable-default-padding="true"
           />
+          <!-- ⚠️ 提交失败提示只在这里渲染一处（补充说明卡片内）。
+               早期版本在「图片卡片」里也渲染了一遍同一个 errorMsg
+               ⇒ 屏幕上出现两段一模一样的红字，一上一下。 -->
           <text v-if="errorMsg" class="field-error">{{ errorMsg }}</text>
         </view>
 
@@ -209,6 +210,13 @@ function pickImage() {
     success(res) {
       // 只存本地路径做预览，不立即上传
       pending.value = pending.value.concat(res.tempFilePaths).slice(0, MAX_IMAGES)
+    },
+    // ⚠️ 必须有 fail：用户拒绝相册/相机权限、或直接取消时，
+    //   没有 fail 回调就**界面毫无反应也没有任何提示**（用户以为按钮坏了）。
+    fail(err) {
+      const msg = String((err as any)?.errMsg || '')
+      if (/cancel/i.test(msg)) return   // 用户主动取消，不提示
+      uni.showToast({ title: '无法访问相册/相机，请检查系统权限设置', icon: 'none' })
     },
   })
 }

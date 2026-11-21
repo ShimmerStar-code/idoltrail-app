@@ -661,7 +661,10 @@ async function onCityPickedForVenue(city: { name: string; id: string }) {
  * 后面 26 个场馆根本浏览不到。现在做成触底自动加载（无感滚动）。
  */
 async function loadVenuePage(p: number) {
-  if (venueLoading.value) return;
+  // ⚠️ 两个标志都要判：venueLoading 只覆盖第 1 页，
+  //   翻页请求（第 2 页及以后）期间 venueLoading 恒为 false ⇒ 原来只看它等于没守卫，
+  //   @scrolltolower 连触两次就会请求同一页并把结果 concat 两次 ⇒ **列表出现重复行**。
+  if (venueLoading.value || venueLoadingMore.value) return;
   if (p === 1) venueLoading.value = true;
   else venueLoadingMore.value = true;
   try {
@@ -684,7 +687,7 @@ async function loadVenuePage(p: number) {
 
 /** 触底 → 继续加载下一页（无感滚动：列表底部接上，不用手动点） */
 function loadMoreVenues() {
-  if (venueLoading.value) return;
+  if (venueLoading.value || venueLoadingMore.value) return;
   if (venueList.value.length >= venueTotal.value) return;
   if (!venueCity.value.id) return;
   void loadVenuePage(venuePage.value + 1);

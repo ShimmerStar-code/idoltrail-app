@@ -244,6 +244,9 @@ function close() {
   background: #fff;
   border-radius: 28rpx 28rpx 0 0;
   padding: 24rpx 30rpx 40rpx;
+  /* ⚠️ 底部安全区：40rpx(20px) < iOS Home Indicator(34px)，
+     底部的「收起 / 确认」行会被系统手势条压住。 */
+  padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 .cal-header {

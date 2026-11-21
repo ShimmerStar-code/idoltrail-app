@@ -341,12 +341,20 @@ onLoad(async (options) => {
   void fillViewportIfShort();
 });
 
-async function loadList(reset = false) {
-  if (loading.value) return;
-  if (!country.value) return;
+/**
+ * 拉取列表。
+ *
+ * @param reset   是否重置（换筛选）：清空列表、页码归 1、窗口化状态归零
+ * @param targetPage 本次要请求的页码；不传则用当前 page
+ * @returns 是否拉取成功。调用方据此决定要不要提交页码（失败时页码必须不前进，
+ *          否则那一页会被永久跳过）。
+ */
+async function loadList(reset = false, targetPage?: number): Promise<boolean> {
+  if (loading.value) return false;
+  if (!country.value) return false;
   if (!reset && list.value.length >= LIST_MAX) {
     noMore.value = true;
-    return;
+    return false;
   }
   loading.value = true;
   try {
@@ -360,18 +368,21 @@ async function loadList(reset = false) {
       scrollToTop();
       userScrolled.value = false;
     }
+    const reqPage = reset ? 1 : (targetPage ?? page.value);
     const res = await artistApi.list({
       country: country.value,
       sort: sort.value,
       order: order.value,
-      page: page.value,
+      page: reqPage,
       page_size: pageSize,
     });
     list.value = list.value.concat(res.list).slice(0, LIST_MAX);
     total.value = res.total;
     noMore.value = list.value.length >= total.value || list.value.length >= LIST_MAX;
+    return true;
   } catch (e: any) {
     uni.showToast({ title: e?.message || "加载失败", icon: "none" });
+    return false;
   } finally {
     loading.value = false;
   }
@@ -405,13 +416,13 @@ async function handleLoadMore() {
     noMore.value = true;
     return;
   }
-  page.value += 1;
-  try {
-    await loadList();
-  } catch {
-    /* loadList 内部已 toast；页码回退避免下次直接跳过一页 */
-    page.value -= 1;
-  }
+  // ⚠️ 页码必须在**请求成功之后**才提交。
+  // 早期写法是先 `page.value += 1` 再 `await loadList()`，并靠外层 catch 回退页码；
+  // 但 loadList 内部自带 catch（不 rethrow）⇒ 外层 catch 永远不可达 ⇒ 回退是死代码，
+  // 某页请求失败后页码已经前进，下一次从 page+1 开始 ⇒ **那一页被永久跳过**。
+  const nextPage = page.value + 1;
+  const ok = await loadList(false, nextPage);
+  if (ok) page.value = nextPage;
 }
 
 /** 提前多少屏开始拉下一页。3 屏足以覆盖一次快速滑动 + 一次 RTT。 */

@@ -161,6 +161,19 @@
           </view>
         </template>
 
+        <!-- 错误态：接口失败 ≠ 这个城市没有演出。
+             必须与下面的空态分开，否则断网时用户会以为「本地没活动」，
+             还会去点「看全国活动 / 换个城市」——治错了病。 -->
+        <view v-else-if="homeStore.error" class="empty">
+          <text class="empty-icon">📡</text>
+          <text class="empty-text">{{ homeStore.error }}</text>
+          <view class="empty-actions">
+            <view class="empty-btn empty-btn--primary" @click="reloadFeed()">
+              <text class="empty-btn__text">重新加载</text>
+            </view>
+          </view>
+        </view>
+
         <!-- 空态：给三条出路，而不是一句「暂无活动」 -->
         <view v-else class="empty">
           <text class="empty-icon">🎪</text>
@@ -364,6 +377,9 @@ const displayCity = computed(() => {
 
 async function doLocate() {
   locating.value = true;
+  // 切走 tab 的标记：onHide 置 true，onShow 置 false。
+  // 用于丢弃「切走期间返回的定位结果」—— 避免用户切回来看到首页自己刷新。
+  homeHidden = false;
 
   // 超时兜底：25s 内未完成则降级为全国视图。
   // 首页定位是 IP 粗定位（不申请系统权限），正常几百毫秒就回；
@@ -420,10 +436,16 @@ async function doLocate() {
     // 符合应用市场「权限必须在用户主动触发时申请」的要求。
     // 需要精确位置时，用户在「城市选择器」点「重新定位」才会走坐标定位。
     const located = await locateCity();
+    // ⚠️ 定位是在途的异步请求，用户切走 tab（onHide）不会取消它。
+    //   返回后 settle() 仍会写 currentCity 并触发 reloadFeed()
+    //   ⇒ 用户切回来看到「首页自己刷新了一下」。
+    //   这里用 onHide 时递增的令牌把切走后回来的结果丢弃。
+    if (homeHidden) return;
     settle(located);
   } catch (e) {
     // 静默降级：定位只是首屏的锦上添花，失败不该打断浏览，也不弹 toast 打扰用户。
     console.error("[Location] 城市定位失败:", e);
+    if (homeHidden) return;
     fallback();
   }
 }
@@ -714,6 +736,11 @@ let scrollMeasureTimer: ReturnType<typeof setTimeout> | null = null;
 let headerMeasureTimer: ReturnType<typeof setTimeout> | null = null;
 /** 定位兜底定时器句柄（定位全程可能长达 25s，切页时必须能撤掉） */
 let locateSafeTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * 本页当前是否处于「已切走」状态（onHide 置 true / onShow 置 false）。
+ * 用于丢弃切走期间返回的定位结果，避免用户切回来看到首页自己刷新。
+ */
+let homeHidden = false;
 
 function measureSearchBar() {
   uni
@@ -761,7 +788,13 @@ function onSearchInput() {
     searchStore.clear();
     return;
   }
-  searchTimer = setTimeout(() => searchStore.searchAll(kw), 500);
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    // 必须 catch：否则搜索失败会产生未处理的 Promise rejection（release 包里静默抛出）
+    void searchStore.searchAll(kw).catch((error) => {
+      console.warn("[home search] failed:", error);
+    });
+  }, 500);
 }
 
 // ── 搜索历史 ────────────────────────────────────────────────────
@@ -956,6 +989,8 @@ onPageScroll(() => {
 // 切走再回（从订阅页/详情页返回）：按当天日期重判过期 + 补拉 feed 与订阅态
 onShow(() => {
   nowTick.value++; // 触发 feedEvents 重新过滤（跨天回到本页也能即时剔除新过期的"售票中"）
+  // 回到前台：解除「切走期间丢弃定位结果」的标记
+  homeHidden = false;
   // 埋点：首页曝光（每次回到首页都记一次，反映真实的活跃频次）
   track(ANALYTICS_EVENTS.HOME_VIEW, {
     region: regionCode(activeRegion.value),
@@ -978,6 +1013,22 @@ onShow(() => {
 onHide(() => {
   // App 端 tab 切换只走 onHide 不卸载页面，不清就会在后台继续触发搜索请求与节点测量
   clearHomeTimers();
+  // ⚠️ 标记本页已隐藏：在途的定位请求回来后必须丢弃结果，
+  //   否则会写 currentCity 并 reloadFeed() ⇒ 用户切回来看到「首页自己刷新了一下」。
+  homeHidden = true;
+  // ⚠️ 搜索 store 是**全局单例**，偶像页的搜索会整片覆盖它。
+  //   不在这里清的话：首页搜「BLACKPINK」→ 切到「偶像」tab 搜「BTS」
+  //   → 偶像页的 searchArtists 把 artists 换成 BTS 的全量、并清空 events/places
+  //   → 切回首页时搜索面板展开着，标题是 BLACKPINK、内容却是 BTS 的艺人，
+  //     演出/场馆两栏直接消失。
+  //   清掉关键词与结果 ⇒ 切回来是干净的默认视图。
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+  searchActive.value = false;
+  searchKeyword.value = "";
+  searchStore.clear();
 });
 
 onUnload(() => {

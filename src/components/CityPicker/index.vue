@@ -484,6 +484,9 @@ async function reLocate() {
   background: #fff;
   border-radius: 32rpx 32rpx 0 0;
   padding: 30rpx;
+  /* ⚠️ 底部安全区：弹层底边紧贴屏幕底部，没有这块内边距时
+     iOS 的 Home Indicator / 安卓手势条会压住最后一行城市，**点不到**。 */
+  padding-bottom: calc(30rpx + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
 }

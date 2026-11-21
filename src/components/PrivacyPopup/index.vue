@@ -19,12 +19,21 @@
       </text>
 
       <!-- App 端没有微信的 open-type 合规手势，用普通 button + @click -->
-      <button class="agree-btn" @click="onAgree">同意</button>
+      <template v-if="!terminated">
+        <button class="agree-btn" @click="onAgree">同意</button>
 
-      <!-- 不同意 = 退出应用。
-           国内应用商店对"未同意隐私政策不得继续使用"的强制要求：
-           不同意就不能留在 App 里，所以这里不是关闭弹窗，而是直接退出进程。 -->
-      <view class="disagree-btn" @click="onDisagree">不同意并退出</view>
+        <!-- 不同意 = 退出应用。
+             国内应用商店对"未同意隐私政策不得继续使用"的强制要求：
+             不同意就不能留在 App 里，所以这里不是关闭弹窗，而是直接退出进程。 -->
+        <view class="disagree-btn" @click="onDisagree">不同意并退出</view>
+      </template>
+
+      <!-- 终态：当前平台无法退出进程（鸿蒙无 plus 运行时）时的降级展示。
+           必须保留一个遮住全屏的弹窗把用户挡住 —— 否则用户点完「不同意」
+           还能继续操作 App，等于「未同意却仍在使用」，违反商店审核要求。 -->
+      <view v-else class="terminated-tip">
+        未同意《隐私政策》，App 无法继续使用。\n请从最近任务中划掉本应用，重新打开后再选择同意。
+      </view>
 
       <!-- 拒绝后的原因内联展示：不能用 uni.showToast ——
            本弹窗 .uni-popup 的 z-index 是 9999（App.vue 强制），toast 会被完全遮住 -->
@@ -37,7 +46,7 @@
 import { ref, watch, computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useUserStore } from '@/stores/user'
-import { savePrivacyConsent, clearPrivacyConsent, syncNativePrivacyAgree, syncNativePrivacyDisagree } from '@/utils/privacy'
+import { savePrivacyConsent, clearPrivacyConsent, syncNativePrivacyAgree, syncNativePrivacyDisagree, isHarmonyRuntime } from '@/utils/privacy'
 import { getEffectiveAgreementVersion, getEffectiveVersion } from '@/utils/agreementContent'
 import { authApi } from '@/api/auth'
 import { track } from '@/utils/analytics'
@@ -53,6 +62,8 @@ const currentVersion = computed(() => getEffectiveVersion('privacy_policy'))
 const popupRef = ref<any>(null)
 /** 拒绝同意后的内联提示文案 */
 const notice = ref('')
+/** 已拒绝且当前平台无法退出进程 ⇒ 弹窗转为不可操作的终态 */
+const terminated = ref(false)
 
 /** 与 LoginModal / DisclaimerPopup 同策略：uni-popup 的 ref 可能晚于本组件 setup 才 ready */
 function tryOpenPopup(retries = 5) {
@@ -74,6 +85,7 @@ watch(showPrivacyPopup, (s) => {
     // 不抑制的话同一次进入会连弹两遍（用户反馈"弹窗跳两次"）。
     if (globalOverlaySuspended.value) return
     notice.value = ''
+    terminated.value = false
     tryOpenPopup()
   } else {
     popupRef.value?.close?.()
@@ -139,8 +151,25 @@ function onDisagree() {
   })
 }
 
-/** 退出 App 进程 */
+/**
+ * 退出 App 进程。
+ *
+ * ⚠️ 平台差异（这条坑踩过三次）：
+ *   `plus.runtime` 只存在于 Android / iOS，**鸿蒙没有 plus 运行时**。
+ *   而 `#ifdef APP-PLUS` 在鸿蒙编译时不成立 ⇒ 早期版本里鸿蒙会走到
+ *   `#ifndef APP-PLUS` 分支，弹一句「请在 App 端使用」——弹窗关不掉、
+ *   App 也退不出，用户被永久卡住（App 变砖）。
+ *   现在按平台分流：鸿蒙走「终态遮罩 + 引导手动关闭」。
+ */
 function quitApp() {
+  // #ifdef APP
+  if (isHarmonyRuntime()) {
+    // 鸿蒙无法退出进程：把弹窗转成终态，挡住用户继续使用，
+    // 并明确引导用户从最近任务划掉本应用。
+    terminated.value = true
+    notice.value = ''
+    return
+  }
   // #ifdef APP-PLUS
   try {
     plus.runtime.quit()
@@ -148,7 +177,8 @@ function quitApp() {
     console.warn('[PrivacyPopup] quit failed', e)
   }
   // #endif
-  // #ifndef APP-PLUS
+  // #endif
+  // #ifndef APP
   // H5 预览没有"退出应用"的概念，提示后留在页面
   uni.showToast({ title: '请在 App 端使用', icon: 'none' })
   // #endif
@@ -211,6 +241,17 @@ function quitApp() {
   line-height: 1.6;
   text-align: center;
   margin-top: 12rpx;
+}
+
+/* 终态提示：拒绝同意且当前平台无法退出进程 */
+.terminated-tip {
+  width: 100%;
+  font-size: 26rpx;
+  color: #666;
+  line-height: 1.8;
+  text-align: center;
+  white-space: pre-line;
+  padding: 20rpx 0;
 }
 
 /* 政策版本升级后的提示条 */

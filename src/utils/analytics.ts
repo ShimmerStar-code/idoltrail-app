@@ -296,6 +296,21 @@ function saveQueue(queue: AnalyticsEventPayload[]): void {
   }
 }
 
+/**
+ * 清空待上报队列。
+ *
+ * 调用点：登出 / 换号（stores/user.ts 的 clear()）。
+ * 队列里的事件是**上一个账号**产生的，若不清，下一次上报会带着新账号的 token
+ * 把旧账号的行为上报过去 ⇒ 归因串号。
+ */
+export function clearAnalyticsQueue(): void {
+  try {
+    uni.removeStorageSync(KEY_QUEUE)
+  } catch (e) {
+    // ignore
+  }
+}
+
 /** 同事件频控 */
 function allowEvent(event: string, now: number): boolean {
   const sec = Math.floor(now / 1000)

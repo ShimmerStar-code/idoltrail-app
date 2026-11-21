@@ -99,6 +99,11 @@ interface RequestOptions {
    * 请求取消句柄。返回的 Promise 仍是 Promise，但额外挂一个 abort()，
    * 供离页/切筛选时主动撤掉在途请求，避免回调进已卸载的页面。
    *
+   * ⚠️ 当前**没有调用方**（全仓零引用）：防竞态实际靠各 store 的 `_seq` 令牌
+   *   （stores/event.ts、stores/home.ts、stores/search.ts）。
+   *   这是给「需要真正取消在途请求」的场景预留的能力，不是已启用的机制 ——
+   *   不要以为「离页时请求会被撤掉」。
+   *
    * 取消后的 promise 以 code = -1 的 Error reject（与 errno 区间不冲突），
    * 调用方按需 ignore；不想处理的场景继续照常 catch 即可。
    */
@@ -106,7 +111,7 @@ interface RequestOptions {
 }
 
 // ─── 401 静默 refresh：并发去重 ───
-let refreshing: Promise<string | null> | null = null
+let refreshing: Promise<RefreshOutcome> | null = null
 
 /**
  * 「会话过期已通知」锁：并发 401 只处理一次，避免重复弹强制登录 / 重复写 returnTo。
@@ -114,42 +119,64 @@ let refreshing: Promise<string | null> | null = null
  */
 let sessionExpiredNotified = false
 
-async function doRefresh(): Promise<string | null> {
+/**
+ * refresh 结果的三态。
+ *
+ * ⚠️ 关键点：**「服务端临时故障 / 网络抖动」不等于「会话过期」**。
+ * 早期实现把两者都归为 `null`，于是后端一次 5xx 或弱网一次超时，
+ * 就会走到「清 token + 弹强制登录框」⇒ 用户 access token 本来还有效却被踢下线。
+ * 现在区分三类：
+ *   · ok        —— 续期成功
+ *   · rejected  —— 后端**明确拒绝**（refresh 已失效 / 被吊销）⇒ 可以登出
+ *   · transient —— 5xx / 网络失败 / 响应体异常 ⇒ **可重试故障**，不得登出
+ */
+type RefreshOutcome =
+  | { ok: true; token: string }
+  | { ok: false; reason: 'rejected' | 'transient' }
+
+async function doRefresh(): Promise<RefreshOutcome> {
   const rt = getRefreshToken()
-  if (!rt) return null
+  if (!rt) return { ok: false, reason: 'rejected' }
   try {
-    const res = await new Promise<any>((resolve, reject) => {
+    const res = await new Promise<{ status: number; data: any }>((resolve, reject) => {
       uni.request({
         url: BASE_URL + '/auth/refresh',
         method: 'POST',
         data: { refresh_token: rt },
         timeout: REFRESH_TIMEOUT,
-        success: (r) => resolve(r.data),
+        success: (r) => resolve({ status: r.statusCode, data: r.data }),
         fail: reject,
       })
     })
-    if (res?.code === 0) {
+    // 5xx：服务端临时故障，不代表 refresh 失效
+    if (res.status >= 500) return { ok: false, reason: 'transient' }
+    const body = res.data
+    // 响应体异常（网关截断 / HTML 错误页）同样按可重试故障处理
+    if (!body || typeof body !== 'object') return { ok: false, reason: 'transient' }
+    if (body.code === 0) {
       // 连同服务端下发的剩余有效期一起落盘，客户端才能判断「快过期了」并主动续期
       setTokens(
-        res.data.access_token,
-        res.data.refresh_token,
-        res.data.access_expires_in,
-        res.data.refresh_expires_in,
+        body.data.access_token,
+        body.data.refresh_token,
+        body.data.access_expires_in,
+        body.data.refresh_expires_in,
       )
       // refresh 成功 = 会话已恢复,解除"会话过期已通知"锁,
       // 否则本次会话内后续真的过期时不会再弹强制登录。
       sessionExpiredNotified = false
       // 通知 store：内存里的 token 副本已经过时，storage 里才是最新的
       tokenRefreshedHandler?.()
-      return res.data.access_token
+      return { ok: true, token: body.data.access_token }
     }
-    return null
+    // 业务码明确拒绝 ⇒ refresh 真的失效了
+    return { ok: false, reason: 'rejected' }
   } catch (e) {
-    return null
+    // 网络失败 / 超时：可重试故障，不是「会话过期」
+    return { ok: false, reason: 'transient' }
   }
 }
 
-function ensureFreshToken(): Promise<string | null> {
+function ensureFreshToken(): Promise<RefreshOutcome> {
   if (refreshing) return refreshing
   refreshing = doRefresh().finally(() => {
     refreshing = null
@@ -195,15 +222,20 @@ function shouldRefreshNow(): boolean {
  */
 export async function refreshSessionIfStale(): Promise<boolean> {
   if (!shouldRefreshNow()) return false
-  const token = await ensureFreshToken()
-  return !!token
+  const outcome = await ensureFreshToken()
+  return outcome.ok
 }
 
 /** 上传等独立通道收到 401 时强制刷新，并重放时使用新 token。 */
 export async function refreshSessionNow(): Promise<string> {
-  const token = await ensureFreshToken()
-  if (!token) throw new Error('登录已过期')
-  return token
+  const outcome = await ensureFreshToken()
+  if (!outcome.ok) {
+    // transient：服务端暂时不可用，不是登录过期 ⇒ 不挂 40102，避免上层误判登出
+    throw outcome.reason === 'transient'
+      ? bizError('服务暂时不可用，请稍后重试', 0)
+      : bizError('登录已过期', 40102)
+  }
+  return outcome.token
 }
 
 // ─── 401 会话过期 handler：注入式，避开 request ↔ userStore 循环依赖 ───
@@ -455,19 +487,26 @@ async function replayAfterRefresh<T>(
   notify: () => void,
   skipAuthRedirect: boolean,
 ) {
-  const newToken = await ensureFreshToken()
-  if (newToken) {
+  const outcome = await ensureFreshToken()
+  if (outcome.ok) {
     try {
       // 重放失败：已在重放请求内处理过 toast / 会话过期，这里不再重复
-      resolve(await doRequest(newToken, true))
+      resolve(await doRequest(outcome.token, true))
     } catch (e) {
       reject(e)
     }
     return
   }
-  // refresh 失败
-    if (!skipAuthRedirect) {
-      void notify()  // 弹强制登录；reject 立即返回，不被 modal 阻塞
-    }
-    reject(new Error('登录已过期'))
+  if (outcome.reason === 'transient') {
+    // 服务端临时故障 / 网络抖动：**不清 token、不弹强制登录**。
+    // 用户 access token 大概率还有效，登出反而是误伤；
+    // 交给调用方提示「稍后重试」，下一次请求会重新走一遍 401 → refresh。
+    reject(bizError('服务暂时不可用，请稍后重试', 0))
+    return
   }
+  // 后端明确拒绝 ⇒ refresh 真失效，会话确实过期
+  if (!skipAuthRedirect) {
+    void notify()  // 弹强制登录；reject 立即返回，不被 modal 阻塞
+  }
+  reject(bizError('登录已过期', 40102))
+}

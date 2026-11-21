@@ -6,8 +6,13 @@ import { request } from '@/utils/request'
  * 单独放在 api 层而不是塞进 utils/analytics.ts：
  * utils/analytics.ts 要被 utils/request.ts 引用（上报接口耗时），
  * 若它再静态引用 utils/request.ts 就成了循环依赖。
- * 这里作为「第三块」承接 HTTP 调用，utils/analytics.ts 用**动态 import** 引入本文件，
- * 静态依赖图上无环。
+ * 这里作为「第三块」承接 HTTP 调用，utils/analytics.ts **静态** import 本文件，
+ * 依赖方向 utils/analytics → api/analytics → utils/request 不会成环。
+ *
+ * ⚠️ 不要改回动态 import（`await import(...)`）：
+ *   本工程禁止动态 import（App 平台打包要求单文件 output.format = iife，
+ *   动态 import 触发代码分割会直接构建失败；鸿蒙逻辑层又缺 document / 全局 URL）。
+ *   耗时上报的解环手段是**注入式**（setLatencyReporter），不是动态 import。
  */
 
 /** 单条上报事件 */

@@ -203,6 +203,11 @@ onUnload(() => {
   // 解除抑制；若用户仍未同意隐私政策，回到上一页时要把弹窗重新拉起来
   userStore.resumeGlobalOverlay()
   if (!hasPrivacyConsent()) {
+    // ⚠️ 先关掉可能仍开着的登录弹窗：
+    //   协议页可能是从 LoginModal 里点《用户协议》进来的（LoginModal 只调了
+    //   suspendGlobalOverlay，没关自己），此时两个弹窗会同时在场
+    //   （z-index 都是 9999）⇒ 用户看到「弹窗套弹窗」，只能逐个关。
+    userStore.closeLoginModal()
     userStore.openPrivacyPopup('app_launch')
   }
 })

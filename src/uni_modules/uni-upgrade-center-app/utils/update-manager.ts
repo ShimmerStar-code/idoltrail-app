@@ -607,10 +607,21 @@ function createManager() : UpdateManager {
           })
           // #endif
           // #ifndef UNI-APP-X
+          // ⚠️ 本地补丁（idoltrail）：plus.runtime.install 在鸿蒙不存在，
+          //   原实现只被 `#ifndef UNI-APP-X` 包裹 ⇒ 鸿蒙产物里必然抛
+          //   `ReferenceError: plus is not defined`。收窄到 APP-PLUS。
+          // #ifdef APP-PLUS
           plus.runtime.install(filePath, { force: false }, () => { }, (error) => manager!.notifyUpdateFailed({
             taskId: currentTaskContext.taskId, checkId: currentTaskContext.checkId, packageInfo,
             stage: 'install', code: error.code, message: error.message, retryable: true
           }))
+          // #endif
+          // #ifndef APP-PLUS
+          manager!.notifyUpdateFailed({
+            taskId: currentTaskContext.taskId, checkId: currentTaskContext.checkId, packageInfo,
+            stage: 'install', code: 'INSTALL_UNSUPPORTED', message: '当前平台不支持该安装方式', retryable: false
+          })
+          // #endif
           // #endif
         } catch (error) {
           manager!.notifyUpdateFailed({

@@ -94,6 +94,10 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
   let passes = 0;
   /** 滚动停止计时器：滚动期间不测量，停下来后再补测一轮 */
   let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 待触发的测量定时器句柄（卸载时必须清掉） */
+  let measureTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 组件是否已卸载：卸载后不得再对已销毁的 proxy 做节点测量 */
+  let disposed = false;
   /** 上次真正发起过 DOM 测量的滚动位置，用于跳过无意义的位置 */
   let lastMeasuredTop = -1;
 
@@ -217,8 +221,16 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
       pendingMeasure = true;
       return;
     }
+    if (disposed) return;
     void nextTick().then(() => {
-      setTimeout(measureNow, 0);
+      // ⚠️ nextTick 之后组件可能已经卸载 ⇒ 必须再判一次，
+      //   否则会对已销毁的 proxy 执行 createSelectorQuery().in(instance.proxy)。
+      if (disposed) return;
+      measureTimer = setTimeout(() => {
+        measureTimer = null;
+        if (disposed) return;
+        measureNow();
+      }, 0);
     });
   }
 
@@ -283,9 +295,16 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
 
   // 组件销毁时清掉待触发的滚动停止计时器，避免离页后仍回调进已销毁的实例
   onUnmounted(() => {
+    disposed = true;
     if (scrollIdleTimer) {
       clearTimeout(scrollIdleTimer);
       scrollIdleTimer = null;
+    }
+    // 测量定时器的句柄必须留着，否则卸载后它仍会触发 measureNow，
+    // 对已销毁的 proxy 执行 createSelectorQuery().in(instance.proxy)。
+    if (measureTimer) {
+      clearTimeout(measureTimer);
+      measureTimer = null;
     }
   });
 

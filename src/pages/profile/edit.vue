@@ -182,6 +182,10 @@ import { getUserAvatarSrc } from "@/utils/avatar";
 import { goBackOrTab } from "@/utils/pages";
 import PageLayout from "@/components/PageLayout/index.vue";
 import { INTEREST_TAGS, INTERESTS_MAX_COUNT } from "@/constants/interests";
+import { useDelayedRedirect } from '@/composables/useDelayedRedirect'
+
+/** 延迟跳转：组件卸载时自动取消，避免用户自己返回后又被弹回 */
+const { schedule: scheduleRedirect } = useDelayedRedirect()
 const GENDER_LABELS = ["保密", "男", "女"];
 
 const userStore = useUserStore();
@@ -197,7 +201,7 @@ const today = new Date().toISOString().slice(0, 10);
 onLoad(() => {
   if (!userStore.isLoggedIn) {
     uni.showToast({ title: "请先登录", icon: "none" });
-    setTimeout(() => goBackOrTab('/pages/profile/index'), 600);
+    scheduleRedirect('/pages/profile/index', 600);
   }
 });
 
@@ -275,6 +279,13 @@ async function pickAvatar() {
       avatarPreview.value = res.tempFilePaths[0];
       pendingFilePath = res.tempFilePaths[0];
     },
+    // ⚠️ 必须有 fail：用户拒绝相册/相机权限、或直接取消时，
+    //   没有 fail 回调就**界面毫无反应也没有任何提示**（用户以为按钮坏了）。
+    fail(err) {
+      const msg = String((err as any)?.errMsg || '');
+      if (/cancel/i.test(msg)) return;   // 用户主动取消，不提示
+      uni.showToast({ title: '无法访问相册/相机，请检查系统权限设置', icon: 'none' });
+    },
   });
 }
 
@@ -311,12 +322,12 @@ async function save() {
       (fresh.interests?.length ?? 0) === 0
     ) {
       uni.showToast({ title: "标签需服务端更新后生效", icon: "none" });
-      setTimeout(() => goBackOrTab('/pages/profile/index'), 1200);
+      scheduleRedirect('/pages/profile/index', 1200);
       return;
     }
 
     uni.showToast({ title: "保存成功", icon: "success" });
-    setTimeout(() => goBackOrTab('/pages/profile/index'), 800);
+    scheduleRedirect('/pages/profile/index', 800);
   } catch (err: any) {
     // request.ts 对 API 错误已弹 toast（含昵称重复提示）；仅兜底网络层异常
     if (err?.message && !err.message.includes("request")) {
@@ -481,7 +492,9 @@ async function save() {
 
 .confirm-btn {
   position: fixed;
-  bottom: 40rpx;
+  /* ⚠️ 底部安全区：bottom 只有 40rpx(20px) < iOS Home Indicator(34px)，
+     按钮下半部分落在系统手势区里 ⇒ 点的位置偏上就点不动。 */
+  bottom: calc(40rpx + env(safe-area-inset-bottom));
   left: 30rpx;
   right: 30rpx;
   background: #fea500;

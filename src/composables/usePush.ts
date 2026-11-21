@@ -217,8 +217,26 @@ function readCachedCid(): string {
  */
 let pendingCid: Promise<string> | null = null;
 
-/** 本次启动已上报给后台的 cid（避免同一 cid 反复请求） */
+/**
+ * 本次启动已上报给后台的 cid（避免同一 cid 反复请求）。
+ *
+ * ⚠️ 这个去重**必须随登录态一起失效**：
+ *   登出 / 换号时后端的绑定行会被 unbindPushToken 删掉，若这里的 cid 不复位，
+ *   下次登录 reportCid 会走 `reportedCid === cid` 短路直接 return true，
+ *   **根本不发 POST** ⇒ 后端没有该账号的设备记录 ⇒ 该账号再也收不到系统推送。
+ *   复位入口见 resetPushTokenBinding()。
+ */
 let reportedCid = "";
+
+/**
+ * 清空「已上报 cid」的去重状态。
+ *
+ * 调用点：stores/user.ts 的 clear()（登出 / 换号 / 401 清会话）、
+ * unbindPushToken()（解绑后必须允许重新绑定）。
+ */
+export function resetPushTokenBinding(): void {
+  reportedCid = "";
+}
 
 /** 写入本地缓存的 cid */
 function writeCachedCid(cid: string): void {
@@ -371,10 +389,16 @@ function handleForeground(raw: RawPushMessage) {
       console.warn("[push] 前台创建本地通知失败", e);
     }
   }
-  try {
-    useNotificationStore().refreshAfterPush();
-  } catch (e) {
-    console.warn("[push] 刷新通知失败", e);
+  // ⚠️ 必须判登录态：登出后厂商通道仍在 OS 层注册着，仍会收到离线推送。
+  //   此时 refreshAfterPush → GET /notifications/unread → 401 →
+  //   request.ts 走 refresh 失败分支 → 弹**强制登录 modal**，
+  //   用户没做任何事就被要求登录。
+  if (getAccessToken()) {
+    try {
+      useNotificationStore().refreshAfterPush();
+    } catch (e) {
+      console.warn("[push] 刷新通知失败", e);
+    }
   }
 }
 
@@ -543,6 +567,23 @@ function handleClickOnce(raw: RawPushMessage) {
  */
 function fallbackToNotificationCenter(): void {
   console.log("[push] 通知点击无定位信息，跳转消息中心");
+  // ⚠️ 这条路径在鸿蒙/部分安卓 ROM 上是**常态**（厂商通道点击拿不到 payload），
+  //   不是边缘分支 ⇒ 埋点与未读刷新必须在这里也做一遍。
+  //   早期实现只在 handleClick（有 payload）里做，鸿蒙推送点击量因此恒为 0。
+  try {
+    track(ANALYTICS_EVENTS.NOTIFICATION_CLICK, {
+      channel: "push",
+      type: "",
+      entity: "",
+    });
+  } catch (e) {
+    console.warn("[push] 点击埋点失败", e);
+  }
+  try {
+    useNotificationStore().refreshAfterPush();
+  } catch (e) {
+    console.warn("[push] 刷新通知失败", e);
+  }
   navigateByPush({ url: NOTIFICATION_CENTER_PATH });
 }
 
@@ -935,16 +976,23 @@ async function reportCid(cid: string): Promise<boolean> {
   }
 }
 
-/** 登出 / 切换账号时解绑，避免把上一个账号的通知推给本机用户 */
+/**
+ * 登出 / 切换账号时解绑，避免把上一个账号的通知推给本机用户。
+ *
+ * ⚠️ 解绑与去重状态复位必须成对：后端绑定行被删掉后，
+ *   若 reportedCid 不清空，重新登录时 reportCid 会短路、不再上报。
+ */
 export async function unbindPushToken(): Promise<void> {
-  if (!pushEnabled()) return;
-  // 同 syncPushToken：读 storage 判登录态，不依赖 user store（也不引入动态 import，
-  // 理由见本文件顶部注释）。
-  if (!getAccessToken()) return;
   try {
-    await pushApi.unbindPushToken(getDeviceId());
+    if (pushEnabled() && getAccessToken()) {
+      await pushApi.unbindPushToken(getDeviceId());
+    }
   } catch (e) {
     console.warn("[push] 解绑失败", e);
+  } finally {
+    // 无论解绑成功与否都要复位：解绑失败时后端可能还留着旧绑定行，
+    // 此时重新登录仍需重新上报一次，让服务端以新账号为准。
+    resetPushTokenBinding();
   }
 }
 

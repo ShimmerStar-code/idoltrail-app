@@ -241,29 +241,25 @@ function verifyHarmonyOutputPlugin(): Plugin {
 /**
  * 鸿蒙平台的资源 base。
  *
- * 鸿蒙端的业务资源以 www 目录的形式交给 ArkWeb 容器加载
- * （`entry/src/main/resources/resfile/apps/<appid>/www/`），
- * 而 uni 在 app-harmony 平台编译出的是一份 H5 产物（index.html + assets/）。
+ * ⚠️ 历史遗留，现已**不再需要**（2026-11 核对产物后确认）：
+ *   早期这里把鸿蒙的 base 改成 "./"，是因为当时 uni 在 app-harmony 平台
+ *   编译出的是一份 **H5 产物**（index.html + assets/），而 ArkWeb 以
+ *   resource:// 打开 www/index.html 时，`/assets/...` 会解析到容器根目录 → 404 → 白屏。
  *
- * H5 的默认 base 是 `/`，于是 index.html 里写的是**绝对路径**：
+ *   但装上 `@dcloudio/uni-app-harmony` 之后，鸿蒙产物已经是 **App 架构**：
+ *     www/ 下是 app-service.js / app-config-service.js / uni-app-view.umd.js /
+ *     __uniappview.html（**没有 index.html、没有 assets/ 目录**），
+ *     且 __uniappview.html 里引用的是写死的相对路径（app.css / uni-app-view.umd.js）。
+ *   ⇒ base 对鸿蒙产物不再产生任何影响，这个插件是死配置。
  *
- *   <script type="module" crossorigin src="/assets/index-xxxx.js"></script>
- *
- * ArkWeb 以 resource:// / file:// 打开 www/index.html 时，`/assets/...` 会解析到
- * 容器根目录而不是 www 目录下 → 资源 404 → 页面白屏，表现为「卡死在启动界面」。
- * 改成相对路径（`./assets/...`）才能正确落到 www 目录里。
- *
- * 只对鸿蒙生效：H5 平台部署在服务器根路径下，base 必须是 `/`。
+ *   保留它反而有害：注释与现实相反，会误导后来排查「鸿蒙白屏」的人
+ *   去改一个根本不起作用的 base。鸿蒙白屏的正确排查顺序见 CLAUDE.md
+ *   「鸿蒙：必须装 @dcloudio/uni-app-harmony」一节。
  */
 function resolveHarmonyBasePlugin(): Plugin {
-  const platform =
-    process.env.UNI_PLATFORM || process.env.UNI_UTS_PLATFORM || "";
+  // 保留空插件以免改动 plugins 数组顺序（顺序本身无意义，但少一次 diff 噪音）。
   return {
-    name: "idoltrail:harmony-relative-base",
-    // post：确保在 uni 自己的 config hook（它会给 h5 设 base: '/'）之后执行，
-    // 否则会被 uni 覆盖回绝对路径。
-    enforce: "post",
-    config: () => (isHarmonyPlatform(platform) ? { base: "./" } : {}),
+    name: "idoltrail:harmony-base-noop",
   };
 }
 

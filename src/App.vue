@@ -5,7 +5,7 @@ import { useUserStore } from '@/stores/user'
 import { setAuthExpiredHandler, setTokenRefreshedHandler, refreshSessionIfStale } from '@/utils/request'
 import { syncDefaultAvatars } from '@/utils/defaultAvatar'
 import { hasPrivacyConsent, getPrivacyVersion, isNativePrivacyAgreed, savePrivacyConsent } from '@/utils/privacy'
-import { syncAgreementsFromServer } from '@/utils/agreementContent'
+import { syncAgreementsFromServer, getEffectivePrivacyVersion } from '@/utils/agreementContent'
 import { flushAnalytics, initAnalytics, sessionDurationMs, track } from '@/utils/analytics'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
 import {
@@ -127,14 +127,24 @@ onLaunch(async () => {
   //    **不要再弹自绘弹窗**：自绘弹窗出现在 SDK 初始化之后，会被检测引擎
   //    判成「未经用户同意即收集个人信息」（引擎1/引擎3 的报法）。
   if (!hasPrivacyConsent()) {
-    if (isNativePrivacyAgreed()) {
+    // ⚠️ 必须区分「从未同意过」与「同意的是旧版本」两种情况：
+    //   `plus.runtime.isAgreePrivacy()` 是**安装级布尔**（原生层不知道版本号），
+    //   它为 true 只代表「用户当年点过同意」，**不代表用户看过当前这一版正文**。
+    //   早期实现无条件 savePrivacyConsent()，而 savePrivacyConsent 记录的是
+    //   「当前生效版本」⇒ 协议版本一升级，用户从没看过新版正文，
+    //   App 却已经记成「已同意新版」并立即按新版采集设备标识。
+    //   ⇒ 版本不一致时必须走自绘弹窗重新征求（policy_updated 文案）。
+    const localVersion = getPrivacyVersion()
+    const effectiveVersion = getEffectivePrivacyVersion()
+    const versionMatches = !localVersion || localVersion === effectiveVersion
+    if (isNativePrivacyAgreed() && versionMatches) {
       savePrivacyConsent()
       userStore.markPrivacyConsented()
       // 本次启动**新取得**同意（原生模板弹窗）→ 记一条隐私同意事件。
       // 老用户启动时已有同意，不记（否则「同意次数」会被启动次数淹没，看不出真实转化）。
       track(ANALYTICS_EVENTS.PRIVACY_CONSENT, { version: getPrivacyVersion() })
     } else {
-      userStore.openPrivacyPopup('app_launch')
+      userStore.openPrivacyPopup(localVersion ? 'policy_updated' : 'app_launch')
     }
   }
 

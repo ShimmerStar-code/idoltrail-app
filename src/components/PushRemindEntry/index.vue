@@ -51,7 +51,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useNotificationStore } from "@/stores/notification";
 import { useUserStore } from "@/stores/user";
 import { ensureSystemPermission, getSystemPermission } from "@/utils/privacy";
@@ -66,8 +66,6 @@ import {
   syncXiaomiSubscribeState,
   getXiaomiSubscribeQuota,
 } from "@/utils/xiaomiSubscribe";
-import { track } from "@/utils/analytics";
-import { ANALYTICS_EVENTS } from "@/constants/analytics";
 
 const props = withDefaults(
   defineProps<{
@@ -152,6 +150,13 @@ async function refreshState() {
 onMounted(() => {
   void refreshState();
 });
+// 卸载时清掉内联提示的自动清除定时器，避免离页后仍回调进已销毁的实例
+onUnmounted(() => {
+  if (inlineTimer) {
+    clearTimeout(inlineTimer);
+    inlineTimer = null;
+  }
+});
 defineExpose({ refreshState });
 
 const descText = computed(() => {
@@ -182,9 +187,17 @@ const btnText = computed(() => {
   return "开启";
 });
 
+/** 内联提示的自动清除定时器（组件卸载时必须清掉） */
+let inlineTimer: ReturnType<typeof setTimeout> | null = null;
+
 function showInline(msg: string) {
   inlineMsg.value = msg;
-  setTimeout(() => {
+  if (inlineTimer) {
+    clearTimeout(inlineTimer);
+    inlineTimer = null;
+  }
+  inlineTimer = setTimeout(() => {
+    inlineTimer = null;
     inlineMsg.value = "";
   }, 5000);
 }
@@ -261,11 +274,11 @@ async function onToggle() {
       }
       await new Promise<void>((resolve) => {
         requestXiaomiSubscribeWithConfirm((outcome) => {
-          if (outcome.ok) {
-            track(ANALYTICS_EVENTS.SUBSCRIBE_CLICK, {
-              source: "push_remind_entry",
-            });
-          }
+          // ⚠️ 这里**不要**再上报埋点：
+          //   · SUBSCRIBE_CLICK 表示「用户订阅了某个艺人/活动/城市」，
+          //     而这里只是打开了小米订阅提醒通道，语义完全不同；
+          //   · 小米订阅结果由 xiaomiSubscribe.ts 用专用的 XIAOMI_SUBSCRIBE_RESULT 上报，
+          //     这里再报一次会重复计数。
           showInline(outcome.message);
           resolve();
         });

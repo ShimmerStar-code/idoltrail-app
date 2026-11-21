@@ -21,7 +21,7 @@
 -->
 <template>
   <PageLayout>
-    <page-meta :page-style="cityPickerVisible ? 'overflow: hidden' : ''" />
+    <page-meta :page-style="cityPickerVisible || filtersPickerVisible ? 'overflow: hidden' : ''" />
     <view class="page" :style="{ paddingTop: statusBarHeight + 'px' }">
       <!-- 固定头部:导航 + 筛选 + 日历(不随列表滚动) -->
       <view class="page-head">
@@ -50,6 +50,7 @@
           @update:selectedDate="selectedDate = $event"
           @update:calendarExpanded="onCalendarExpanded"
           @open-city="cityPickerVisible = true"
+          @picker-visible="filtersPickerVisible = $event"
         />
 
         <!-- 日历视图(展开态才渲染) -->
@@ -110,7 +111,18 @@
           </view>
           <!-- 视口下方的占位块:撑出总高度,滚动条长度才正确 -->
           <view :style="{ height: bottomSpacer + 'px' }" />
-          <view v-if="!visibleEvents.length" class="empty">
+          <!-- 错误态：接口失败 ≠ 没有符合条件的活动。
+               必须与下面的空态分开，否则断网时用户会去「清空筛选条件」（没用）。 -->
+          <view v-if="store.error && !visibleEvents.length" class="empty">
+            <text class="empty-icon">📡</text>
+            <text class="empty-text">{{ store.error }}</text>
+            <view class="empty-actions">
+              <view class="empty-btn empty-btn--primary" @click="reloadList">
+                <text class="empty-btn__text">重新加载</text>
+              </view>
+            </view>
+          </view>
+          <view v-else-if="!visibleEvents.length" class="empty">
             <text class="empty-icon">⏳</text>
             <text class="empty-text">暂无符合条件的活动</text>
             <text class="empty-hint">试试下面这些</text>
@@ -269,6 +281,8 @@ async function onRefresh() {
 
 // ── UI 状态 ──
 const cityPickerVisible  = ref(false)
+/** EventFilters 内部的类型/圈次/状态弹层是否可见（用于锁背景滚动） */
+const filtersPickerVisible = ref(false)
 const loading            = ref(false)
 /** 可用城市列表（英文），来自后端 /events/cities，随 type/genre/status 变化而更新 */
 const availableCities    = ref<string[]>([])
@@ -503,6 +517,11 @@ async function fetchList() {
   } finally {
     loading.value = false
   }
+}
+
+/** 错误态的「重新加载」：重拉当前筛选下的列表 */
+function reloadList() {
+  void fetchList()
 }
 
 /** 强制 scroll-view 回到顶部（scroll-into-view 需要一帧空值才能重复触发） */

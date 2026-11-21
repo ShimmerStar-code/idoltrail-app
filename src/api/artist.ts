@@ -9,6 +9,22 @@ export type ArtistOrder = 'asc' | 'desc'
 /** 分组列表的组内取数口径 */
 export type ArtistGroupedSort = 'event_count' | 'subscriber_count'
 
+/**
+ * 分组列表的响应结构。
+ *
+ * ⚠️ 两个端点的形状**不同**，不能共用一个 `{ list }` 声明：
+ *   · /artists/grouped/main → { list, country_total }（主分组）
+ *   · /artists/grouped      → { list, country_total, has_more }（旧分组，有翻页）
+ *   早期前端只声明 { list }，后端多返回的字段被静默丢弃。
+ */
+export interface ArtistGroupedResult {
+  list: Artist[]
+  /** 国家分组总数 */
+  country_total?: number
+  /** 是否还有更多（仅旧分组端点返回） */
+  has_more?: boolean
+}
+
 export const artistApi = {
   list: (params: PageParams & {
     type?: string
@@ -16,7 +32,13 @@ export const artistApi = {
     country?: string
     sort?: ArtistSort
     order?: ArtistOrder
-  }) => request<PageResult<Artist>>('/artists', { method: 'GET', data: params }),
+  }) => request<PageResult<Artist>>('/artists', {
+    method: 'GET',
+    data: params,
+    // ⚠️ silent：调用方（artist/by-country.vue）自己弹 toast 并给出更具体的原因。
+    //   早期两边都弹 ⇒ 断网时用户连续看到两个 toast。
+    silent: true,
+  }),
 
   /**
    * 偶像页分组列表：每个国家取一组艺人（默认 9 个）。
@@ -30,7 +52,7 @@ export const artistApi = {
    * 旧的 countries/exclude 组合保留给小程序与后台使用。
    */
   grouped: (per = 9, options?: { countries?: string[]; exclude?: string[]; sort?: ArtistGroupedSort; main?: boolean }) =>
-    request<{ list: Artist[] }>(options?.main ? '/artists/grouped/main' : '/artists/grouped', {
+    request<ArtistGroupedResult>(options?.main ? '/artists/grouped/main' : '/artists/grouped', {
       method: 'GET',
       data: {
         per,

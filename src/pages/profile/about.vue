@@ -10,7 +10,15 @@
         <!-- 联系方式 -->
         <view class="contact-card">
           <view class="contact-logo-wrap">
-            <image class="contact-logo-img" src="https://idoltrail-static.oss-cn-beijing.aliyuncs.com/avatar/Mini_Program_Avatar.png" mode="aspectFill" />
+            <!-- ⚠️ 走 ossResize 压缩 + @error 兜底：
+                 原来这里是全仓唯一硬编码的远程图，原图直接进内存，
+                 且弱网/404 时显示破图占位。 -->
+            <image
+              class="contact-logo-img"
+              :src="contactLogoSrc"
+              mode="aspectFill"
+              @error="onContactLogoError"
+            />
           </view>
           <text class="contact-company">{{ APP_COMPANY }}</text>
           <view class="contact-email-row" @tap="copyEmail">
@@ -96,6 +104,7 @@ import { APP_COMPANY, APP_VERSION_LABEL, APP_VERSION_NAME, CONTACT_EMAIL, ICP_FI
 import { DISCLAIMER_FULL, REPORT_EMAIL } from "@/constants/disclaimer";
 import { getEffectiveVersion } from "@/utils/agreementContent";
 import { checkAppUpdate } from "@/utils/appUpdate";
+import { ossResize } from "@/utils/image";
 import { getAppVersion } from "@/utils/device";
 import { goBackOrTab } from "@/utils/pages";
 
@@ -108,6 +117,14 @@ const agreementVersion = ref(getEffectiveVersion("user_agreement"));
 function goBack() { goBackOrTab('/pages/profile/index'); }
 const statusBarHeight = ref(getStatusBarHeight());
 const sending = ref(false);
+
+/** 联系方式 logo：走 ossResize 压缩；加载失败时回退到空串（由 CSS 背景兜底） */
+const CONTACT_LOGO_RAW =
+  "https://idoltrail-static.oss-cn-beijing.aliyuncs.com/avatar/Mini_Program_Avatar.png";
+const contactLogoSrc = ref(ossResize(CONTACT_LOGO_RAW, 120, 120));
+function onContactLogoError() {
+  contactLogoSrc.value = "";
+}
 
 onMounted(() => {
   statusBarHeight.value = getStatusBarHeight();

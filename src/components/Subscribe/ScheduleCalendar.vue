@@ -233,15 +233,20 @@ function onPick(cell: Cell) {
   color: #111;
   line-height: 1;
 }
-.day-cell--muted .day-num {
-  color: #ccc;
-}
 .day-cell--has .day-num {
   font-weight: 600;
   color: #8a5600;
 }
 .day-cell--today .day-num {
   color: #fea500;
+}
+/* 非本月日期整体置灰：必须放在 --has / --today 之后。
+   两条规则优先级相同、靠后定义者生效；若置灰规则在前，
+   邻月露出日期一旦带活动就会显示成橙色的「可点」样式，
+   而 onPick 又忽略非本月日期，用户看到的就是「点了没反应」。 */
+.day-cell--muted .day-num {
+  color: #ccc;
+  font-weight: 400;
 }
 .day-cell--selected {
   background: rgba(254, 165, 0, 0.12);
@@ -260,5 +265,12 @@ function onPick(cell: Cell) {
   right: 6rpx;
   font-size: 18rpx;
   color: #8a5600;
+}
+/* 非本月日期的圆点与场次角标一并置灰，与日期数字保持一致 */
+.day-cell--muted .day-dot {
+  background: #ddd;
+}
+.day-cell--muted .day-count {
+  color: #ccc;
 }
 </style>

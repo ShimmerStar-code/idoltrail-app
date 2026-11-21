@@ -304,9 +304,16 @@ export default {
 					.reduce((promise, cur, curIndex) => {
 						openSchemePromise = (promise || (promise = Promise.reject())).catch(() => {
 							return new Promise((resolve, reject) => {
+								// ⚠️ 本地补丁（idoltrail）：plus.runtime.openURL 在鸿蒙不存在，
+								//   原实现没有条件编译 ⇒ 鸿蒙产物里抛 ReferenceError。
+								// #ifdef APP-PLUS
 								plus.runtime.openURL(cur, (err) => {
 									reject(err);
 								});
+								// #endif
+								// #ifndef APP-PLUS
+								reject(new Error('当前平台不支持打开应用商店'));
+								// #endif
 							});
 						});
 						return openSchemePromise;
@@ -449,7 +456,11 @@ export default {
 			}
 		},
 		installPackage() {
-			// #ifdef APP-PLUS || APP-HARMONY
+			// ⚠️ 本地补丁（idoltrail）：原条件是 `#ifdef APP-PLUS || APP-HARMONY`，
+			//   但**鸿蒙没有 plus 运行时**，下面的 plus.runtime.install 必然抛
+			//   `ReferenceError: plus is not defined`。鸿蒙侧整包升级走原生安装器，
+			//   这里收窄回 APP-PLUS。
+			// #ifdef APP-PLUS
 			const packageInfo = this.packageInfo;
 			const taskContext = this.taskContext;
 			if (packageInfo == null || taskContext == null) return;
@@ -532,7 +543,11 @@ export default {
 			});
 		},
 		jumpToApplicationStore() {
+			// ⚠️ 本地补丁（idoltrail）：plus.runtime.openURL 在鸿蒙不存在，
+			//   原实现没有任何条件编译 ⇒ 鸿蒙产物里会抛 ReferenceError。
+			// #ifdef APP-PLUS
 			plus.runtime.openURL(this.url);
+			// #endif
 		}
 	}
 };

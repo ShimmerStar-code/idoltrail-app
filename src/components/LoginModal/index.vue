@@ -162,7 +162,18 @@ const oneKeySubmitting = ref(false)
 const oneKeyAutoTriggered = ref(false)
 /** 用户主动关过授权页：停止自动重试，按钮文案改为「重新使用本机号码登录」 */
 const oneKeyCancelled = ref(false)
-/** 倒计时剩余秒数，0 = 可重发 */
+/**
+ * 倒计时剩余秒数，0 = 可重发
+ *
+ * ⚠️ 倒计时的**真值是模块级的 `lastSmsSentAt`（时间戳）**，不是这个 ref。
+ *   PageLayout 在**每个页面**都挂了一份 LoginModal，
+ *   而原生 tabBar 的 tab 页常驻内存不卸载 ⇒ 每个页面各有一份组件实例、
+ *   各有一份本地 countdown。
+ *   早期把倒计时纯放在组件本地 ⇒ 用户在首页点「获取验证码」（60s）→
+ *   切到「偶像」tab 再打开登录框 → 倒计时归零 → 「获取验证码」立即可点 →
+ *   用户重发 → 后端返回「频繁/过快」，表现为「我明明刚发过，怎么又说频繁」。
+ *   现在倒计时按真实时间跨实例恢复。
+ */
 const countdown = ref(0)
 /** 频控 / 短信通道失败的提示文案 */
 const sendError = ref('')
@@ -402,13 +413,53 @@ function stopCountdown() {
   countdown.value = 0
 }
 
+/**
+ * 倒计时的跨实例真值：最近一次「占用发码窗口」的时间戳（模块级）。
+ *
+ * PageLayout 在每个页面都挂了一份 LoginModal，tab 页常驻内存 ⇒ 组件实例不止一个。
+ * 倒计时必须以**时间戳**为准，否则切 tab 后新实例的 countdown 是 0，
+ * 用户可以绕过冷却窗口重发短信（后端返回 40025 频控）。
+ */
+const SMS_COOLDOWN_SEC = 60
+let lastSmsSentAt = 0
+/** 本次冷却窗口的总秒数（后端 retry_after 可能不是 60） */
+let lastSmsCooldownSec = SMS_COOLDOWN_SEC
+
+/** 按真实时间算出的剩余冷却秒数（0 = 可重发） */
+function remainingCooldown(): number {
+  if (!lastSmsSentAt) return 0
+  const elapsed = Math.floor((Date.now() - lastSmsSentAt) / 1000)
+  const left = lastSmsCooldownSec - elapsed
+  return left > 0 ? left : 0
+}
+
 function startCountdown(seconds: number) {
   stopCountdown()
   countdown.value = seconds
+  // 记录占用窗口的起点与长度：即使本实例随后被销毁（切 tab / 离页），
+  // 下一个实例也能按时间戳把剩余时间恢复出来。
+  lastSmsSentAt = Date.now()
+  lastSmsCooldownSec = seconds
   timer = setInterval(() => {
     countdown.value -= 1
     if (countdown.value <= 0) stopCountdown()
   }, 1000)
+}
+
+/**
+ * 打开弹窗时把倒计时恢复到「真实剩余时间」。
+ *
+ * 场景：上一页发过码 → 切走 → 回来重新打开登录框 ⇒ 仍应显示剩余秒数。
+ */
+function restoreCountdown() {
+  const left = remainingCooldown()
+  countdown.value = left
+  if (left > 0 && !timer) {
+    timer = setInterval(() => {
+      countdown.value -= 1
+      if (countdown.value <= 0) stopCountdown()
+    }, 1000)
+  }
 }
 
 // 同步 store 的 showLoginModal → uni-popup
@@ -429,6 +480,9 @@ watch(showLoginModal, (show) => {
     oneKeyAutoTriggered.value = false
     oneKeyCancelled.value = false
     // 再次打开时若上一轮倒计时还在，继续接着走（用户中途关闭了弹窗）
+    // ⚠️ 必须按**真实时间**恢复：倒计时的真值是模块级时间戳，
+    //   跨页面实例（本组件每个页面都挂了一份）都能接上同一段冷却窗口。
+    restoreCountdown()
     nextTick(() => tryOpenPopup())
     // 先呈现自己的登录弹窗，再在后台探测本机号码能力。
     // 注意探测本身**不会**弹授权页 —— 要等用户勾了协议才弹（见 probeOneKeyLogin）
@@ -456,8 +510,11 @@ function onPopupChange(e: { show: boolean }) {
     if (dismissible.value) {
       userStore.closeLoginModal()
     } else {
-      // 强制登录：拦截系统返回 / 手势关闭，re-open 弹窗
-      setTimeout(() => popupRef.value?.open?.('center'), 0)
+      // 强制登录：拦截系统返回 / 手势关闭，re-open 弹窗。
+      // ⚠️ 必须等关闭动画走完（uni-popup 约 300ms）再 open：
+      //   setTimeout(0) 会在动画未结束时触发，两段动画打架，
+      //   弹窗可能停在「只剩一层灰罩、内容点不到」的中间态。
+      setTimeout(() => popupRef.value?.open?.('center'), 350)
     }
   }
 }
@@ -497,8 +554,11 @@ async function onSendCode() {
     startCountdown(res?.retry_after || 60)
   } catch (e: any) {
     const msg = e?.message || '发送失败，请稍后重试'
-    // 频控类错误直接转成倒计时，避免用户狂点
-    if (/频繁|过快|too many|rate/i.test(msg)) {
+    // 频控类错误直接转成倒计时，避免用户狂点。
+    // ⚠️ 按**错误码**分流（后端 errno 40025 = 短信发送过于频繁），不要匹配文案 ——
+    //   后端一改文案这个判断就失效（CLAUDE.md「请求层」约定）。
+    const code = Number(e?.code ?? e?.errCode ?? 0)
+    if (code === 40025 || (!code && /频繁|过快|too many|rate/i.test(msg))) {
       startCountdown(60)
     }
     sendError.value = msg
@@ -550,24 +610,36 @@ async function finishLogin(resp: { agreement_required: boolean; missing_agreemen
   // 在 LoginModal 内同步补签，不 navigateTo 跳详情页
   if (resp.agreement_required && resp.missing_agreements?.length) {
     signingAgreements.value = true
+    let allSigned = true
     for (const t of resp.missing_agreements) {
       // 单条失败不阻断 —— 后端可能已记录过(协议升级时已自动 sign 过的)；继续走下一条
       try {
         await authApi.acceptAgreement(t, getEffectiveAgreementVersion(t), 'login')
       } catch (e) {
+        allSigned = false
         console.warn('[LoginModal] acceptAgreement failed', t, e)
       }
     }
     signingAgreements.value = false
-    userStore.setAgreementOK()
+    // ⚠️ 只有**全部补签成功**才置 agreementRequired=false。
+    //   早期实现无条件 setAgreementOK()，但服务端 user_agreements 里并没有那几行
+    //   ⇒ 下次登录 completeLogin 又会判定 missing ⇒ 用户每次登录都被要求重新补签
+    //   （CLAUDE.md 记录过的历史故障形态）。
+    if (allSigned) {
+      userStore.setAgreementOK()
+    } else {
+      loginError.value = '协议补签未完成，请检查网络后重试'
+    }
   }
 
   // 先关弹窗、再弹成功 toast —— 弹窗 mask 的 z-index 是 9999，
-  // 弹窗还开着时 toast 会被完全遮住
+  // 弹窗还开着时 toast 会被完全遮住。
+  // ⚠️ 400ms 而不是 350ms：uni-popup 关闭动画约 300ms，低端机 / 低配 WebView 上
+  //   可能拖到 350ms+ ⇒ 余量太小就又变成「登录成功但没有提示」。
   userStore.notifyLoginSuccess().catch(() => {})
   setTimeout(() => {
     uni.showToast({ title: '登录成功', icon: 'success' })
-  }, 350)
+  }, 400)
 }
 
 /**

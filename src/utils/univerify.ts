@@ -139,12 +139,21 @@ export function disableOneKeyForever(): void {
   preLoginPending = null
 }
 
-/** 仅 App 端（Android / iOS）支持；H5、小程序一律降级到短信验证码 */
+/**
+ * 仅 App 端（Android / iOS / 鸿蒙）支持；H5、小程序一律降级到短信验证码。
+ *
+ * ⚠️ 这里必须用 `#ifdef APP`（而不是 `APP-PLUS`）：
+ *   `uni.preLogin` / `uni.login` / `uni.closeAuthView` 是 **uni.* 跨端能力**，
+ *   而 `APP-PLUS` 宏在**鸿蒙编译时不成立** ⇒ 用它包裹会把鸿蒙整段剔除，
+ *   鸿蒙上一键登录永远不可用（而 manifest 里又勾选了 app-harmony 的 uni-verify
+ *   模块 ⇒ 模块装了、功能被代码关掉）。
+ *   再叠一层运行时探测：即便运行时没有这个 API，也安全降级为「不支持」。
+ */
 export function isOneKeyLoginSupported(): boolean {
-  // #ifdef APP-PLUS
-  return true
+  // #ifdef APP
+  return typeof (uni as unknown as { preLogin?: PreLoginApi }).preLogin === 'function'
   // #endif
-  // #ifndef APP-PLUS
+  // #ifndef APP
   return false
   // #endif
 }
@@ -160,7 +169,7 @@ export function isOneKeyLoginSupported(): boolean {
 export function preLoginOneKey(): Promise<boolean> {
   // 已被服务端判定永久不可用（40027），不再打扰运营商网关
   if (oneKeyDisabledForever) return Promise.resolve(false)
-  // #ifdef APP-PLUS
+  // #ifdef APP
   if (Date.now() < preLoginValidUntil) return Promise.resolve(true)
   // 同一次探测还在飞：复用它，不要并发打网关
   if (preLoginPending) return preLoginPending
@@ -190,7 +199,7 @@ export function preLoginOneKey(): Promise<boolean> {
   })
   return preLoginPending
   // #endif
-  // #ifndef APP-PLUS
+  // #ifndef APP
   return Promise.resolve(false)
   // #endif
 }
@@ -202,7 +211,7 @@ export function preLoginOneKey(): Promise<boolean> {
  * 用 isUserCancelAuth() 区分，不要给用户任何报错。
  */
 export function requestOneKeyAuth(): Promise<UniVerifyAuthResult> {
-  // #ifdef APP-PLUS
+  // #ifdef APP
   preLoginValidUntil = 0
   return new Promise<UniVerifyAuthResult>((resolve, reject) => {
     try {
@@ -229,7 +238,7 @@ export function requestOneKeyAuth(): Promise<UniVerifyAuthResult> {
     }
   })
   // #endif
-  // #ifndef APP-PLUS
+  // #ifndef APP
   return Promise.reject(new Error('当前环境不支持本机号码一键登录'))
   // #endif
 }
@@ -253,7 +262,7 @@ function toAuthError(raw: UniVerifyError): Error & UniVerifyError {
 
 /** 用户主动关闭授权页（含系统返回键）后关闭原生视图，避免残留遮罩 */
 export function closeOneKeyAuthView(): void {
-  // #ifdef APP-PLUS
+  // #ifdef APP
   try {
     ;(uni as unknown as { closeAuthView: CloseAuthViewApi }).closeAuthView()
   } catch {

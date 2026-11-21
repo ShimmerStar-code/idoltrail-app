@@ -18,13 +18,22 @@ export interface Notification {
   pushStatus?: NotificationPushStatus
   /** 投递成功时间（ISO），仅 pushStatus=sent 时有值 */
   deliveredAt?: string
+  /**
+   * 送达结论（服务端 notifications.push_delivery_status）：
+   * delivered=已送达｜ignored=按规则跳过（无 cid / 开关关闭）｜failed=失败｜unknown=未知。
+   * ⚠️ 后端一直在返回，前端一直没声明 → 字段被静默丢弃。
+   */
+  pushDeliveryStatus?: NotificationPushDeliveryStatus
 }
 
 /** 通知外发通道 */
 export type NotificationChannel = 'none' | 'wechat' | 'unipush'
 
-/** 通知外发投递状态 */
+/** 外发投递状态 */
 export type NotificationPushStatus = 'sent' | 'failed' | 'skipped'
+
+/** 送达结论 */
+export type NotificationPushDeliveryStatus = 'delivered' | 'ignored' | 'failed' | 'unknown'
 
 export type NotificationType =
   | 'venue_change'   // 场地变更

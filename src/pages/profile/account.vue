@@ -68,6 +68,10 @@ import { userApi } from '@/api/user'
 import { getNavBarMetrics } from '@/utils/system'
 import { switchTabPage, goBackOrTab } from '@/utils/pages'
 import PageLayout from '@/components/PageLayout/index.vue'
+import { useDelayedRedirect } from '@/composables/useDelayedRedirect'
+
+/** 延迟跳转：组件卸载时自动取消，避免用户自己返回后又被弹回 */
+const { schedule: scheduleRedirect } = useDelayedRedirect()
 const userStore = useUserStore()
 const statusBarHeight = ref(20)
 const user = computed(() => userStore.user)
@@ -89,7 +93,7 @@ const maskedPhone = computed(() => {
 onLoad(() => {
   if (!userStore.isLoggedIn) {
     uni.showToast({ title: '请先登录', icon: 'none' })
-    setTimeout(() => goBackOrTab('/pages/profile/index'), 600)
+    scheduleRedirect('/pages/profile/index', 600)
   }
 })
 

@@ -42,6 +42,15 @@ export const useHomeStore = defineStore('home', () => {
   const loading = ref(false)
   const loadingMore = ref(false)
   const hasMore = ref(true)
+  /**
+   * 首屏加载失败时的错误文案（空 = 无错误）。
+   *
+   * ⚠️ 必须把「加载失败」与「真的没有活动」分成两个态：
+   *   早期实现里 catch 只打日志，页面同一个 v-else 同时表达这两种情况，
+   *   断网时用户看到的是「🎪 暂无活动 + 看全国活动 / 换个城市 / 上传情报」，
+   *   会认为「这个城市没演出」，而真实原因是网络不通。
+   */
+  const error = ref('')
 
   /** 竞态令牌：只有最后一次请求允许写入 state */
   let _seq = 0
@@ -92,10 +101,12 @@ export const useHomeStore = defineStore('home', () => {
       _signature = cacheKey
       hasMore.value = hit.data.list.length < hit.data.total && hit.data.list.length < FEED_MAX
       loading.value = false
+      error.value = ''
       return
     }
     _signature = cacheKey
     loading.value = true
+    error.value = ''
     try {
       const res = await eventApi.list(params)
       if (seq !== _seq) return
@@ -106,6 +117,8 @@ export const useHomeStore = defineStore('home', () => {
     } catch (e) {
       if (seq !== _seq) return
       console.warn('[homeStore.fetchFeed] failed:', e)
+      // 首屏失败 ⇒ 记错误态，让页面渲染「加载失败 + 重试」而不是「暂无活动」
+      error.value = '加载失败，请检查网络后重试'
     } finally {
       if (seq === _seq) loading.value = false
     }
@@ -166,6 +179,7 @@ export const useHomeStore = defineStore('home', () => {
     hasMore.value = false
     loading.value = false
     loadingMore.value = false
+    error.value = ''
   }
 
   return {
@@ -173,6 +187,7 @@ export const useHomeStore = defineStore('home', () => {
     loading,
     loadingMore,
     hasMore,
+    error,
     fetchFeed,
     loadMore,
     refreshFeed,

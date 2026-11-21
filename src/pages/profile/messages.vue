@@ -46,6 +46,13 @@
         <text class="empty-text">加载中…</text>
       </view>
 
+      <!-- 错误态：接口失败 ≠ 没有消息，必须分开渲染，
+           否则断网时用户看到「暂无消息」，以为自己真的没消息 -->
+      <view v-else-if="notifStore.error && notifStore.list.length === 0" class="empty-wrap">
+        <text class="empty-text">{{ notifStore.error }}</text>
+        <text class="empty-retry" @click="onRefresh">重新加载</text>
+      </view>
+
       <!-- 空状态 -->
       <view v-else-if="!notifStore.loading && notifStore.list.length === 0" class="empty-wrap">
         <text class="empty-text">暂无消息</text>
@@ -110,6 +117,10 @@ import PageLayout from '@/components/PageLayout/index.vue'
 import { useVirtualList } from '@/composables/useVirtualList'
 import { track } from '@/utils/analytics'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
+import { useDelayedRedirect } from '@/composables/useDelayedRedirect'
+
+/** 延迟跳转：组件卸载时自动取消，避免用户自己返回后又被弹回 */
+const { schedule: scheduleRedirect } = useDelayedRedirect()
 const userStore = useUserStore()
 const notifStore = useNotificationStore()
 const navPaddingTop = ref(60) // 胶囊底部 + 间距，onMounted 后精确计算
@@ -166,7 +177,7 @@ const {
 onLoad(async () => {
   if (!userStore.isLoggedIn) {
     uni.showToast({ title: '请先登录', icon: 'none' })
-    setTimeout(() => goBackOrTab('/pages/profile/index'), 600)
+    scheduleRedirect('/pages/profile/index', 600)
     return
   }
   currentPage.value = 1
@@ -258,8 +269,13 @@ async function loadMore() {
   // 早期写法是 `list.length >= total`，而 store 里曾把 list 截断到固定条数，
   // 导致这个条件永远为假 → 下拉到底无限翻页，请求发不完。
   if (!notifStore.hasMore) return
-  currentPage.value++
-  await notifStore.fetchList(currentPage.value, PAGE_SIZE)
+  // ⚠️ 页码必须在**请求成功之后**才提交。
+  // 早期写法是先 `currentPage++` 再请求，而 store 的 fetchList 内部 catch 后不抛，
+  // 调用方无法感知失败 ⇒ 某页请求失败后页码已经前进，
+  // 下一次从 page+1 开始 ⇒ **那一整页消息被永久跳过**（用户永远看不到）。
+  const nextPage = currentPage.value + 1
+  const ok = await notifStore.fetchList(nextPage, PAGE_SIZE)
+  if (ok) currentPage.value = nextPage
 }
 
 async function handleItemClick(msg: Notification) {
@@ -323,6 +339,12 @@ function formatTime(iso: string) {
 }
 .empty-wrap { display: flex; justify-content: center; padding: 120rpx 0; }
 .empty-text { font-size: 26rpx; color: rgba(153,153,153,1); }
+.empty-retry {
+  margin-top: 24rpx;
+  font-size: 26rpx;
+  color: #fea500;
+  padding: 12rpx 30rpx;
+}
 .list { padding: 30rpx; display: flex; flex-direction: column; }
 /*
  * 窗口化测量锚点。

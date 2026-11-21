@@ -138,6 +138,10 @@ import {
 } from '@/utils/xiaomiSubscribe'
 import type { NotificationType } from '@/types/notification'
 import PageLayout from '@/components/PageLayout/index.vue'
+import { useDelayedRedirect } from '@/composables/useDelayedRedirect'
+
+/** 延迟跳转：组件卸载时自动取消，避免用户自己返回后又被弹回 */
+const { schedule: scheduleRedirect } = useDelayedRedirect()
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
 function goBack() { goBackOrTab('/pages/profile/index'); }
@@ -307,7 +311,7 @@ const hintText = computed(() => {
 onLoad(async () => {
   if (!userStore.isLoggedIn) {
     uni.showToast({ title: '请先登录', icon: 'none' })
-    setTimeout(() => goBackOrTab('/pages/profile/index'), 600)
+    scheduleRedirect('/pages/profile/index', 600)
     return
   }
   // ⚠️ 必须看返回值：fetchSettings 失败时 store 保持默认（全开），

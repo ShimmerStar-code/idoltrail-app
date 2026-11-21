@@ -44,8 +44,10 @@ export function getDeviceId(): string {
 export function safeGetSystemInfo(): {
   model?: string
   system?: string
+  osVersion?: string
   osName?: string
   platform?: string
+  brand?: string
   version?: string
 } {
   try {
@@ -182,14 +184,32 @@ export function getAppVersion(): string {
   return ''
 }
 
-/** 机型，如 "iPhone 15" / "Pixel 8" */
+/**
+ * 机型，如 "iPhone 15" / "Pixel 8"
+ *
+ * ⚠️ 鸿蒙上 `getSystemInfoSync().model` 取不到（鸿蒙运行时的系统信息里
+ *   只暴露 platform / pixelRatio / windowWidth 等少数字段）⇒ 原样返回空串，
+ *   服务端「同设备指纹去重」就少了一个维度。
+ *   这里用「品牌 + 系统版本」兜底，保证指纹不是空串，
+ *   同型号同系统的两台机器仍会撞指纹 —— 那由服务端的活跃窗口兜底。
+ */
 export function getDeviceModel(): string {
   const sys = safeGetSystemInfo()
-  return (sys.model as string) || ''
+  const model = (sys.model as string) || ''
+  if (model) return model
+  const brand = (sys.brand as string) || ''
+  const os = getOsVersion()
+  if (brand && os) return `${brand}/${os}`
+  return brand || ''
 }
 
-/** 系统版本，如 "17.0" / "Android 13" */
+/**
+ * 系统版本，如 "17.0" / "Android 13"
+ *
+ * ⚠️ 鸿蒙上 `getSystemInfoSync().system` 同样取不到 ⇒ 改用 `osVersion` 兜底
+ *   （鸿蒙上形如 "OpenHarmony-7.0.0.105"），保证指纹里至少有一个可区分维度。
+ */
 export function getOsVersion(): string {
   const sys = safeGetSystemInfo()
-  return (sys.system as string) || ''
+  return (sys.system as string) || (sys.osVersion as string) || ''
 }

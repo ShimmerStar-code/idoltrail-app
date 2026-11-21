@@ -199,6 +199,14 @@ export async function syncAgreementsFromServer(): Promise<AgreementSyncResult> {
     if (typeof raw.content !== 'string' || !raw.content) continue
     const type = normalizeAgreementType(raw.type)
     const current = getEffectiveAgreement(type)
+    // ⚠️ 只有服务端版本**严格新于**当前生效版本才采纳。
+    //   ⚠️ 注意：在当前的版本锁（三处都钉在 v1.0.0）下，这个条件恒不成立
+    //     ⇒ 服务端正文永远不会被采用、App.vue 的 policy_updated 分支也永远不会触发。
+    //     这不是 bug，而是「正文一致性靠发布保证、不靠运行时拉取」的设计取舍
+    //     （见 CLAUDE.md「协议正文的四处快照与发布顺序」）。
+    //     若将来显式升级协议版本（PRIVACY_VERSION / AGREEMENT_VERSION /
+    //     androidPrivacy.json.version / 后端 lockedVersion 四处同改），
+    //     这条链路就会自动生效。
     if (compareVersion(raw.version, current.version) <= 0) continue
     next[type] = {
       type,

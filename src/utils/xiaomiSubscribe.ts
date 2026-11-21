@@ -345,12 +345,29 @@ export function requestXiaomiSubscribe(
     }
 
     try {
-      const granted = await ensureSystemPermission(
-        "notification",
-        "开启系统通知后，活动变更才能及时提醒您",
-      );
+      // ⚠️ 先看通知权限是不是**本来就已授予**。
+      //   如果是本次才拿到的（用户刚在系统弹窗里点「允许」），就在这里收手：
+      //   同一次点击里接连弹「安卓通知权限框」+「小米订阅框」两个系统弹窗，
+      //   用户极易在第二个框习惯性点拒绝 ⇒ 白烧掉每月仅 2 次的授权额度。
+      //   与 PushRemindEntry 的处理一致：提示「再点一次开启」，让用户分两次完成。
+      const hadNotification = await getSystemPermission("notification");
+      const granted =
+        hadNotification ||
+        (await ensureSystemPermission(
+          "notification",
+          "开启系统通知后，活动变更才能及时提醒您",
+        ));
       if (!granted) {
         fail("请先允许通知权限", -800);
+        return;
+      }
+      if (!hadNotification) {
+        complete({
+          ok: false,
+          alreadySubscribed: false,
+          message: "通知权限已开启，再点一次「开启」完成小米订阅授权",
+          code: -701,
+        });
         return;
       }
     } catch (e) {

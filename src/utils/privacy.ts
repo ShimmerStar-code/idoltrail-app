@@ -336,6 +336,19 @@ function checkAndroidLocationGranted(): boolean {
  */
 function doRequestLocationPermission(): Promise<boolean> {
   return new Promise((resolve) => {
+    // #ifdef APP
+    // 鸿蒙：定位权限属于 abilityAccessCtrl 的 user_grant 权限，
+    // 与安卓的 plus.android.requestPermissions 不是同一套 API。
+    // 目前鸿蒙侧**没有**接入定位权限申请（harmony-configs 的 module.json5
+    // 也未声明 ohos.permission.LOCATION）⇒ 这里必须显式判为「未授权」。
+    //
+    // ⚠️ 绝不能像下面的 `#ifndef APP-PLUS` 分支那样 resolve(true) 假授权：
+    //   假授权会让上层以为拿到了权限，随后 uni.getLocation 必然失败，
+    //   而用户什么都看不到（静默降级回 IP 定位，界面上却显示「定位成功」）。
+    if (isHarmonyRuntime()) {
+      resolve(false)
+      return
+    }
     // #ifdef APP-PLUS
     // iOS：授权弹窗只能由 CoreLocation 在真正请求位置时拉起，plus 层无法预申请，
     // 这里放行，让随后的 uni.getLocation 去触发系统弹窗。
@@ -363,7 +376,8 @@ function doRequestLocationPermission(): Promise<boolean> {
       resolve(checkAndroidLocationGranted())
     }
     // #endif
-    // #ifndef APP-PLUS
+    // #endif
+    // #ifndef APP
     // 非 App 端（H5 预览）没有运行时定位权限模型，定位由浏览器 geolocation 自己弹框，直接放行。
     resolve(true)
     // #endif
@@ -437,13 +451,30 @@ export function requestLocationPermission(): Promise<boolean> {
  */
 function requestNotificationPermission(): Promise<boolean> {
   return new Promise((resolve) => {
+    // ⚠️ 必须与定位链路一样有**兜底超时**（同文件 requestLocationPermission 的约束 3）：
+    //   plus.android.requestPermissions 在部分 ROM / 非前台 Activity 场景下**不回调**，
+    //   Promise 永久 pending ⇒ ensureSystemPermission 的 await 永不 resolve
+    //   ⇒ PushRemindEntry 的 busy 永远不复位 ⇒ 该卡片此后所有点击全部失效
+    //     （系统弹窗、去设置、小米订阅一个都点不动），只能杀进程重启。
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const done = (granted: boolean) => {
+      if (settled) return
+      settled = true
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+      resolve(granted)
+    }
+
     // #ifdef APP
     if (isHarmonyRuntime()) {
       requestHarmonyNotifyPermission((res) => {
         if (!res.granted) {
           console.warn('[privacy] 鸿蒙通知权限申请未通过', res.code, res.message)
         }
-        resolve(res.granted)
+        done(res.granted)
       })
       return
     }
@@ -455,25 +486,43 @@ function requestNotificationPermission(): Promise<boolean> {
       // 没有覆盖 importClass 反射出来的成员（Build.VERSION 等），只能断言。
       const Build = (plus.android as any).importClass('android.os.Build')
       if (Build.VERSION.SDK_INT >= 33) {
-        // 回调拿不到授权结果，只能在用户决策后重新查询状态
-        const recheck = () => {
-          querySystemPermission('notification').then((v) => resolve(v === true))
-        }
-        plus.android.requestPermissions(
-          ['android.permission.POST_NOTIFICATIONS'],
-          recheck,
-          recheck,
-        )
+        // 已授权就不必再申请：部分 ROM 在「已授予」状态下不触发回调，会永久 pending
+        querySystemPermission('notification').then((v) => {
+          if (v === true) {
+            done(true)
+            return
+          }
+          // 回调拿不到授权结果，只能在用户决策后重新查询系统权限
+          const recheck = () => {
+            querySystemPermission('notification').then((v) => done(v === true))
+          }
+          plus.android.requestPermissions(
+            ['android.permission.POST_NOTIFICATIONS'],
+            recheck,
+            recheck,
+          )
+        })
         return
       }
     } catch (e) {
       console.warn('[privacy] request notification permission failed', e)
     }
-    querySystemPermission('notification').then((v) => resolve(v === true))
+    querySystemPermission('notification').then((v) => done(v === true))
     // #endif
     // #ifndef APP-PLUS
-    resolve(true)
+    done(true)
     // #endif
+
+    // 兜底超时：任何原因导致内部任务不 settle，最多多等 PERMISSION_TIMEOUT，
+    // 绝不会把整条「开启通知」链路挂死。
+    // （非 App 端上面已经 done(true) 落地，这里不再挂无意义的定时器）
+    if (!settled) {
+      timer = setTimeout(() => {
+        timer = null
+        console.warn('[privacy] 申请通知权限超时，按当前系统状态处理')
+        querySystemPermission('notification').then((v) => done(v === true))
+      }, PERMISSION_TIMEOUT)
+    }
   })
 }
 

@@ -16,7 +16,7 @@ import { subscriptionApi } from '@/api/subscription'
 import { track } from '@/utils/analytics'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
 import {
-  requestXiaomiSubscribe,
+  requestXiaomiSubscribeWithConfirm,
 } from '@/utils/xiaomiSubscribe'
 import type {
   ArtistCardVO,
@@ -62,6 +62,14 @@ function trackSubscribe(
  * ⚠️ 为什么只在**新增**订阅时调、取消订阅时不调：
  *   取消是我们不希望他收通知，此时再问「要不要授权推送」是自相矛盾。
  *
+ * ⚠️ 为什么走 requestXiaomiSubscribeWithConfirm（带**授权前预告**的 modal）：
+ *   小米的授权额度**每月只有 2 次**，且「用户在系统弹窗里点拒绝/取消」
+ *   也会消耗一次，小米不提供恢复接口。
+ *   直接弹系统授权框 ⇒ 用户不明所以点拒绝 = 白烧一次机会。
+ *   先用人话讲清「接下来系统会弹什么、为什么要允许」，用户点「去授权」才真正发起。
+ *   （早期实现走的是不带预告的 requestXiaomiSubscribe，
+ *     会与安卓通知权限框连着弹两个系统框，用户在第二个框随手点拒绝。）
+ *
  * ⚠️ 为什么全程静默（不弹 toast）：
  *   小米的授权窗是**系统弹窗**，我们的 App 会退到后台，
  *   此时弹 uni.showToast 在部分 ROM 上根本显示不出来；
@@ -69,7 +77,7 @@ function trackSubscribe(
  */
 function promptXiaomiSubscribe(): void {
   try {
-    requestXiaomiSubscribe((outcome) => {
+    requestXiaomiSubscribeWithConfirm((outcome) => {
       if (!outcome.ok) {
         console.warn(
           '[subscribe] 小米订阅授权未生效',
@@ -286,9 +294,11 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   /**
    * 拉取「我的订阅活动」。
    * - page === 1 → 整体替换（首屏 / onShow 刷新语义，保持原行为）
-   * - page > 1   → 追加到已有列表（触底加载语义）
-   * 原实现无论哪一页都执行 `myEventsOngoing.value = r.list`，配合页面用
-   * `floor(len/20)+1` 算 nextPage 会导致长度恒为 20 → 永远重复请求第 2 页、第 1 页丢失。
+   * - page > 1   → 追加到已有列表（触底加载语义），并按 event.id 去重
+   *
+   * ⚠️ 这里必须保留「page>1 追加」语义：页面用 `floor(len/pageSize)+1` 算 nextPage，
+   *   若这里无论第几页都整体替换，长度会恒等于一页 ⇒ nextPage 恒为 2 ⇒
+   *   第 2 页永远加载不出来。
    */
   async function fetchMyEvents(status: 'ongoing' | 'expired', page = 1, pageSize = 20): Promise<void> {
     const lk = status === 'ongoing' ? 'eventsOngoing' : 'eventsExpired'

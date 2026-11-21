@@ -348,6 +348,14 @@ onShow(() => {
 // tab 切走 / 页面卸载：停掉搜索防抖与测量定时器，避免在后台继续发请求
 onHide(() => {
   clearListTimers();
+  // ⚠️ 搜索 store 是**全局单例**，首页的 searchAll 也会写它。
+  //   不清的话：偶像页搜「BTS」→ 切到首页搜「BLACKPINK」→ 首页的 searchAll
+  //   把 events/places 换成自己的、artists 换成前 3 条 ⇒ 切回偶像页时
+  //   关键词是 BTS、结果却是 BLACKPINK 的前 3 条（列表被截断成 3 条）。
+  clearSearchTimer();
+  searchActive.value = false;
+  searchKeyword.value = "";
+  searchStore.clear();
 });
 
 onUnload(() => {

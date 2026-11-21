@@ -52,6 +52,8 @@ export const useNotificationStore = defineStore('notification', () => {
   /** 消息页当前筛选的消息类型；空 = 全部 */
   const filterType = ref<NotificationType | ''>('')
   const loading     = ref(false)
+  /** 列表加载失败时的错误文案（空 = 无错误）。页面据此区分「空态」与「错误态」。 */
+  const error      = ref('')
   const settings    = ref<NotificationSettings>({
     pushEnabled: true,
     pushTypes: { ...DEFAULT_NOTIFICATION_TYPES },
@@ -80,6 +82,21 @@ export const useNotificationStore = defineStore('notification', () => {
   const hasStaleUnread = ref(false)
   /** 上一次从服务端拿到的未读数；-1 = 还没拉过（首次不比较） */
   let lastKnownUnread = -1
+
+  /**
+   * 更新未读数，并同步「上次已知值」基线。
+   *
+   * ⚠️ 基线必须与本地改动**同步**更新，否则两者永久漂移，
+   *   「服务端未读数是否变大」的判定就再也失效：
+   *     未读 3 → 标记一条已读（unread=2，基线仍 3）
+   *     → 来一条新消息（服务端 3）→ 3 > 3 为假 ⇒ hasStaleUnread 不置位
+   *     ⇒ 消息中心列表永远不重拉第 1 页（角标却在涨，用户看到「有角标但列表是空的」）。
+   *   「全部已读」后更明显：unread=0、基线仍是 3 ⇒ 来 1 条也判不出「新消息」。
+   */
+  function setUnreadCount(n: number) {
+    unreadCount.value = Math.max(0, n)
+    lastKnownUnread = unreadCount.value
+  }
   /**
    * 消息页是否还有下一页。
    *
@@ -175,14 +192,15 @@ export const useNotificationStore = defineStore('notification', () => {
     try {
       const res = await notificationApi.unreadCount()
       if (seq !== _unreadSeq) return
-      unreadCount.value = res?.count ?? 0
-      unreadByType.value = res?.byType ?? {}
+      const next = res?.count ?? 0
       // 未读数较上次已知值**增大** ⇒ 期间来了新消息，列表需要重拉第 1 页
       // （只增不减的判定：markRead/clearAll 造成的减少不会误触发）。
-      if (lastKnownUnread >= 0 && unreadCount.value > lastKnownUnread) {
+      // ⚠️ 比较必须用**旧基线**，因此要在 setUnreadCount 覆盖基线之前做。
+      if (lastKnownUnread >= 0 && next > lastKnownUnread) {
         hasStaleUnread.value = true
       }
-      lastKnownUnread = unreadCount.value
+      setUnreadCount(next)
+      unreadByType.value = res?.byType ?? {}
       // 未读数是角标的唯一真源 ⇒ 拉到就同步一次（watch 只在变化时触发）
       syncAppBadge(unreadCount.value)
     } catch {
@@ -202,13 +220,14 @@ export const useNotificationStore = defineStore('notification', () => {
    * 现在：列表只增不减（到 MAX_LIST_SIZE 为止），并用独立的 loadedCount
    * 记录服务端已返回的累计条数，hasMore 不再依赖被截断后的长度。
    */
-  async function fetchList(page = 1, page_size = 20) {
+  async function fetchList(page = 1, page_size = 20): Promise<boolean> {
     const seq = ++_listSeq
     loading.value = true
+    error.value = ''
     try {
       const res = await notificationApi.list(page, page_size, filterType.value)
       // 已有更新的请求发出 / 已登出 → 丢弃本次响应
-      if (seq !== _listSeq) return
+      if (seq !== _listSeq) return false
       // request 已拆包 data 字段，res 直接是 { list, total, page, page_size }
       const pageItems = res?.list ?? []
       if (page === 1) {
@@ -225,8 +244,13 @@ export const useNotificationStore = defineStore('notification', () => {
       if (list.value.length > MAX_LIST_SIZE) {
         list.value = list.value.slice(-MAX_LIST_SIZE)
       }
+      return true
     } catch (e) {
       console.error('[notification] fetchList failed', e)
+      // ⚠️ 错误态要能被页面读到：否则断网时页面只会渲染「暂无消息」，
+      //   用户以为是自己没有消息，而不是网络问题（且不会自动重试）。
+      error.value = '消息加载失败，请检查网络后重试'
+      return false
     } finally {
       // 只有最新那次请求负责关闭 loading，避免旧请求提前把 loading 置 false
       if (seq === _listSeq) loading.value = false
@@ -266,7 +290,7 @@ export const useNotificationStore = defineStore('notification', () => {
     ]
     if (targets.length === 0 || targets.every(n => n.isRead)) return
     targets.forEach(n => { n.isRead = true })
-    if (unreadCount.value > 0) unreadCount.value--
+    setUnreadCount(unreadCount.value - 1)
     // ⚠️ 类型徽标也要同步（2026-11 修 P1）：
     //   否则消息页的类型 chip 仍显示旧未读数（要下拉刷新才对）。
     const types = new Set(targets.map(n => n.type))
@@ -279,7 +303,7 @@ export const useNotificationStore = defineStore('notification', () => {
     } catch {
       // 回滚：把所有被改的实例一起改回去
       targets.forEach(n => { n.isRead = false })
-      unreadCount.value++
+      setUnreadCount(unreadCount.value + 1)
       types.forEach(t => {
         unreadByType.value[t] = (unreadByType.value[t] ?? 0) + 1
       })
@@ -342,7 +366,7 @@ export const useNotificationStore = defineStore('notification', () => {
     panelList.value = []
     total.value = 0
     loadedCount.value = 0
-    unreadCount.value = 0
+    setUnreadCount(0)
     // ⚠️ 类型徽标也要归零（2026-11 修 P1）
     Object.keys(unreadByType.value).forEach(k => {
       unreadByType.value[k as NotificationType] = 0
@@ -359,7 +383,7 @@ export const useNotificationStore = defineStore('notification', () => {
       panelList.value = prevPanel
       total.value = prevTotal
       loadedCount.value = prevLoaded
-      unreadCount.value = prevUnread
+      setUnreadCount(prevUnread)
       // ⚠️ 类型徽标也要回滚（2026-11 修 P1）
       unreadByType.value = prevByType
       uni.showToast({ title: '清空失败，请重试', icon: 'none' })
@@ -388,7 +412,7 @@ export const useNotificationStore = defineStore('notification', () => {
     unreadItems.forEach(n => { n.isRead = true })
     panelUnread.forEach(n => { n.isRead = true })
     const prevCount = unreadCount.value
-    unreadCount.value = 0
+    setUnreadCount(0)
     // ⚠️ 类型徽标也要归零（2026-11 修 P1）：
     //   否则消息页的类型 chip 仍显示旧的未读数。
     const prevByType = { ...unreadByType.value }
@@ -402,8 +426,10 @@ export const useNotificationStore = defineStore('notification', () => {
     } catch {
       unreadItems.forEach(n => { n.isRead = false })
       panelUnread.forEach(n => { n.isRead = false })
-      unreadCount.value = prevCount
+      setUnreadCount(prevCount)
       unreadByType.value = prevByType
+      // 失败必须给出反馈：否则用户点下去毫无反应，还以为已读成功
+      uni.showToast({ title: '操作失败，请重试', icon: 'none' })
     }
   }
 
@@ -502,6 +528,7 @@ export const useNotificationStore = defineStore('notification', () => {
     filterType.value = ''
     // loading 不复位会让登出后的通知面板永远停在骨架屏
     loading.value = false
+    error.value = ''
     settings.value = {
       pushEnabled: true,
       pushTypes: { ...DEFAULT_NOTIFICATION_TYPES },
@@ -509,7 +536,7 @@ export const useNotificationStore = defineStore('notification', () => {
   }
 
   return {
-    list, panelList, total, loadedCount, unreadCount, unreadByType, filterType, loading, settings,
+    list, panelList, total, loadedCount, unreadCount, unreadByType, filterType, loading, error, settings,
     hasUnread, badgeText, hasReadNotifications, hasStaleUnread, hasMore,
     fetchUnreadCount, fetchList, fetchPanelList, markRead, markAllRead, clearRead, clearAll,
     fetchSettings, updatePushEnabled, updatePushType,

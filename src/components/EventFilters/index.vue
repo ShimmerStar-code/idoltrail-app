@@ -133,7 +133,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from "vue"
+import { ref, computed, watch } from "vue"
 import { EVENT_TYPE_OPTIONS, EVENT_STATUS_OPTIONS } from "@/constants/eventMeta"
 import { GENRES, getGenreByCode } from "@/constants/genres"
 
@@ -155,11 +155,23 @@ const emit = defineEmits<{
   (e: "update:selectedDate", v: string): void
   (e: "update:calendarExpanded", v: boolean): void
   (e: "open-city"): void
+  /**
+   * 内部弹层是否可见。
+   * 父页面用它给 page-meta 加 overflow:hidden，锁住背景列表的滚动
+   * （否则弹层开着、底下列表也能滑动）。
+   */
+  (e: "picker-visible", v: boolean): void
 }>()
 
 const showTypePicker = ref(false)
 const showCirclePicker = ref(false)
 const showStatusPicker = ref(false)
+
+/** 任一内部弹层可见时通知父页面锁背景滚动 */
+const anyPickerVisible = computed(
+  () => showTypePicker.value || showCirclePicker.value || showStatusPicker.value,
+)
+watch(anyPickerVisible, (v) => emit("picker-visible", v), { immediate: true })
 
 const typeLabel = computed(() => {
   const t = EVENT_TYPE_OPTIONS.find((o) => o.code === props.selectedType)
@@ -269,13 +281,15 @@ function pickStatus(code: string) {
 }
 
 /* 简易弹层 */
+/* ⚠️ z-index 必须与全站统一（CityPicker 9999 / SessionCalendar 9998 / 全局 uni-popup 9999），
+   原来这里是 999，与全局差 10 个数量级 ⇒ 同屏时层级不可控。 */
 .picker-mask {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.4);
   display: flex;
   align-items: flex-end;
-  z-index: 999;
+  z-index: 9999;
 }
 .picker-panel {
   width: 100%;
@@ -283,6 +297,8 @@ function pickStatus(code: string) {
   background: #fff;
   border-radius: 24rpx 24rpx 0 0;
   padding: 16rpx 0 32rpx;
+  /* ⚠️ 底部安全区：最后一行选项会被 iOS Home Indicator 压住 */
+  padding-bottom: calc(32rpx + env(safe-area-inset-bottom));
   overflow-y: auto;
 }
 .picker-row {

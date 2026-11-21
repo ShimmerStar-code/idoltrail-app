@@ -47,6 +47,12 @@ export function compare(v_1 : string = '0', v_2 : string = '0') {
 
 /**
  * 重启应用使新版本生效（getApp().restart 仅 Vapor Android/iOS 支持，其他模式下为空操作）
+ *
+ * ⚠️ 本地补丁（idoltrail）：原实现里 `#ifdef APP-HARMONY` 分支调用的是
+ *   `plus.runtime.quit()`，但**鸿蒙没有 plus 运行时**（框架里所有 plus 能力都走
+ *   `weex.requireModule("plus")`，JS 层拿不到全局 `plus`）
+ *   ⇒ 鸿蒙产物里这一行会抛 `ReferenceError: plus is not defined`。
+ *   改为运行时探测 plus 是否存在，鸿蒙走不到原生重启逻辑。
  */
 export function restart() : void {
   // #ifdef VUE3-VAPOR && APP && !APP-HARMONY
@@ -57,7 +63,14 @@ export function restart() : void {
   plus.runtime.restart()
   // #endif
   // #ifdef APP-HARMONY
-  plus.runtime.quit()
+  try {
+    const plusRef = (globalThis as any).plus
+    if (plusRef && plusRef.runtime && typeof plusRef.runtime.quit === 'function') {
+      plusRef.runtime.quit()
+    }
+  } catch (e) {
+    console.error('[uni-upgrade-center] harmony restart failed', e)
+  }
   // #endif
   // #endif
 }

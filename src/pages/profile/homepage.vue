@@ -277,7 +277,6 @@ import { publicUserApi, socialApi } from '@/api/social'
 import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
 import { getUserAvatarSrc } from '@/utils/avatar'
-import { goBackOrTab } from '@/utils/pages'
 import { openExternalUrl } from '@/utils/openExternal'
 import { sharePage } from '@/utils/share'
 import {
@@ -290,6 +289,10 @@ import { interestTags } from '@/constants/interests'
 import { socialAccountText } from '@/utils/socialAccount'
 import type { SocialPlatform } from '@/constants/social'
 import type { PublicUserProfile, SocialLink } from '@/types/social'
+import { useDelayedRedirect } from '@/composables/useDelayedRedirect'
+
+/** 延迟跳转：组件卸载时自动取消，避免用户自己返回后又被弹回 */
+const { schedule: scheduleRedirect } = useDelayedRedirect()
 
 const userStore = useUserStore()
 const { statusBarHeight } = getNavBarMetrics()
@@ -401,7 +404,7 @@ onLoad((options) => {
   } else {
     if (!userStore.isLoggedIn) {
       uni.showToast({ title: '请先登录', icon: 'none' })
-      setTimeout(() => goBackOrTab('/pages/profile/index'), 600)
+      scheduleRedirect('/pages/profile/index', 600)
       return
     }
     uid.value = userStore.user?.id ?? ''

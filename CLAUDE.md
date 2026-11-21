@@ -912,13 +912,13 @@ uni build -p app-harmony --mode=prod
 | **耗时上报用注入式** | `utils/request.ts` ↔ `utils/analytics.ts` 用 `setLatencyReporter()` 注入连接，静态 import 会成环 |
 | **上报路径排除自身** | `request.ts` 里 `/analytics/events` 与 `/auth/refresh` 不计耗时，否则自我放大 |
 
-### 事件清单（当前 21 个）
+### 事件清单（当前 22 个）
 
 启动与合规：`app_launch`、`privacy_consent`、`session_end`；
 首页：`home_view`、`home_refresh`、`region_switch`、`sort_change`、`category_select`；
 内容消费：`list_view`、`event_card_click`、`event_detail_view`、`share_click`、`agenda_add`；
 转化：`subscribe_click`、`search_submit`、`search_result_click`、`login_result`；
-其它：`city_locate`、`city_select`、`notification_click`、`api_latency`。
+其它：`city_locate`、`city_select`、`notification_click`、`xiaomi_subscribe_result`、`api_latency`。
 
 ### 活跃口径
 

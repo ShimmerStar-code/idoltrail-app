@@ -34,8 +34,9 @@ import {
 import { useNotificationStore } from '@/stores/notification'
 import { useSubscribeStore } from '@/stores/subscribe'
 import { useEventStore } from '@/stores/event'
-import { syncPushToken, unbindPushToken } from '@/composables/usePush'
-import { track } from '@/utils/analytics'
+import { syncPushToken, unbindPushToken, resetPushTokenBinding } from '@/composables/usePush'
+import { track, clearAnalyticsQueue } from '@/utils/analytics'
+import { clearLocatedCity } from '@/utils/location'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
 
 export interface LoginModalOptions {
@@ -354,6 +355,14 @@ export const useUserStore = defineStore('user', () => {
     // 401 回跳快照也必须清：它记的是「上一个账号被踢出时想回的页面」。
     // 不清的话 A 账号 401 → 登出 → B 账号登录，仍会被带回 A 的页面。
     clearReturnTo()
+    // 推送 cid 的去重状态必须跟着登录态一起失效：
+    // 后端绑定行已随登出被删，若不复位，重新登录时 reportCid 会短路、不再上报，
+    // ⇒ 新账号在服务端没有任何设备记录 ⇒ 再也收不到系统推送。
+    resetPushTokenBinding()
+    // 埋点队列同样带账号语义（A 账号期间产生的事件不能带着 B 的 token 上报）
+    clearAnalyticsQueue()
+    // 城市缓存也是本地态：换账号后应重新定位，而不是沿用上一个人的城市
+    clearLocatedCity()
   }
 
   // 引导会话:
@@ -367,8 +376,9 @@ export const useUserStore = defineStore('user', () => {
       return false
     }
     try {
-      // skipAuthRedirect: 这是诊断性请求,401 不应该弹强制 modal
-      // (强制 modal 已经在 request.ts 的 refresh 失败分支里弹了)
+      // skipAuthRedirect: 冷启动时**不弹**强制登录框 —— 弹窗会挡住整个首页，
+      // 用户还没做任何事就被要求登录，体验很差。这里只清理登录态，
+      // 让用户在使用中自然触发登录（401 → notifySessionExpired → 强制 modal）。
       const me = await request<User>('/user/me', { skipAuthRedirect: true })
       setUser(me)
       resetSessionExpiredNotice()
@@ -377,6 +387,10 @@ export const useUserStore = defineStore('user', () => {
       return true
     } catch (e: any) {
       const code = Number(e?.code ?? e?.errCode ?? 0)
+      // ⚠️ 只有明确的「认证失效」码才登出。
+      //   request.ts 的 refresh 分支在确认会话过期时 reject 的是 bizError('登录已过期', 40102)，
+      //   断网 / 超时 / 5xx 则 reject code=0 的「服务暂时不可用」⇒ 走下面的临时不可用分支，
+      //   保留本地会话供下次恢复（避免一次抖动就清掉有效 token）。
       if (![401, 40101, 40102].includes(code)) {
         // 断网、超时和服务端 5xx 都不是登出依据，保留本地会话供下次恢复。
         console.warn('[userStore] bootstrapSession temporarily unavailable', e?.errMsg || e?.message || e)

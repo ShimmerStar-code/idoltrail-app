@@ -14,8 +14,8 @@
  *   3. 弹窗/支付面板遮挡期间不要用 uni.showToast 提示错误，统一内联展示。
  */
 
-/** 当前平台标识：'ios' | 'android' | 'devtools' | 'web' */
-export type NativePlatform = 'ios' | 'android' | 'devtools' | 'web'
+/** 当前平台标识：'ios' | 'android' | 'harmony' | 'devtools' | 'web' */
+export type NativePlatform = 'ios' | 'android' | 'harmony' | 'devtools' | 'web'
 
 /** 支付渠道 */
 export type PayProvider = 'appleiap' | 'wxpay' | 'alipay'
@@ -60,12 +60,18 @@ function makePayError(
  * 读取当前运行平台。
  *
  * 条件编译：H5 与小程序端该函数同样可用，但支付入口只在 App 端开放。
+ *
+ * ⚠️ 这里用 `#ifdef APP`（不是 `APP-PLUS`）：
+ *   `uni.getSystemInfoSync()` 是跨端 API，而 APP-PLUS 宏在**鸿蒙编译时不成立**
+ *   ⇒ 早期版本里鸿蒙恒返回 'web'，isAndroidPlatform() / isAppleIAPPlatform()
+ *   在鸿蒙上永远为 false。
  */
 export function getNativePlatform(): NativePlatform {
-  // #ifdef APP-PLUS
+  // #ifdef APP
   const info = uni.getSystemInfoSync()
   const os = String(info?.osName || info?.platform || '').toLowerCase()
   if (os.indexOf('ios') >= 0 || os.indexOf('iphone') >= 0) return 'ios'
+  if (os.indexOf('harmony') >= 0) return 'harmony'
   // uni-app 5+ 里 APP-PLUS-ANDROID / APP-PLUS-IOS 更精确，但 osName 已足够；
   // App 端非 iOS 即 Android
   return 'android'
