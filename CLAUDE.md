@@ -418,11 +418,35 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 | 手动入口 | `src/pages/profile/about.vue` 的「检查更新」 | 之前是 `openExternalUrl(download_url)` 跳浏览器下载（要用户自己找文件再点安装，还要处理"允许安装未知来源"）→ 已换成插件升级页 |
 | 启动自动检查 | `App.vue` 的 `afterPrivacyConsent()` → `scheduleStartupUpdateCheck()` | 延迟 3s、静默失败、同一版本不重复打扰（`fans:upgrade:prompted:v1`） |
 
+**发版录入已简化**（2026-11-29，服务端 v0.3.24 + admin-web）：
+
+后台「App 版本与下载」录入一条版本，从「填 13 个字段」变成「贴链接 → 点一下 → 写说明」：
+
+| 环节 | 现在怎么做 |
+|------|-----------|
+| SHA256 / 文件大小 | 点「读取安装包信息」，服务端下载一次安装包算出来（`POST /admin/app-versions/probe` + `GET /admin/app-versions/probe/{id}` 轮询）。抄错一位十六进制 ⇒ 客户端校验判「失败」且不可重试 |
+| 版本号 | 从下载地址的文件名反推（CI 的对象名是 `app-releases/idoltrail-app-<版本号>.apk`）；推不出来就人工填 |
+| 升级策略四件套 | 新建版本时自动继承当前版本那套（`GET /admin/app-versions/template`），后台折叠面板里可改 |
+| CI 发布 | `scripts/ci/sync-app-version.mjs` 幂等（先查后写，同 tag 重跑不再 40951）+ 自动套用策略模板 + notes 取提交标题 |
+
+⚠️ **探测是异步的**：服务端要下整个安装包（几十 MB，跨境链路实测 24MB 要十几到一分钟），
+同步等待会被服务端 30s 写超时与 nginx 60s 读超时掐断（客户端只看到
+`Empty reply from server`）⇒ 后端把下载放进后台任务，前端轮询进度。
+
 **为什么不用插件自带的 `checkUpdate()`**：它硬编码调 uniCloud 云函数 `uni-upgrade-center`，
 版本记录放在 uniCloud 集合 `opendb-app-versions`。若再引入一套，
 运营就要在**两个地方**录版本、官网下载区还得单独维护 —— 那不是「统一」，是又多一个源。
 插件的 `showUpdate(packageInfo)` 明确支持**显式传入包信息**，所以不需要云函数、
 不需要 uniCloud 数据库、不需要第二个服务空间。
+
+**官方 Admin 管理端为什么不搬进来**（2026-11 评估结论）：
+官方的 `uni-upgrade-center` 管理页面是 **uni-app(Vue3) 工程**（`uni-forms` /
+`uni-file-picker` / `uniCloud.database()` / `onLoad` / `getOpenerEventChannel`），
+而 `idoltrail-admin-web` 是**纯 Web SPA**（Vue3 + Element Plus + axios）——
+底座不兼容，无法「作为组件嵌入」。真正可行的是**按官方的功能与字段规格**在
+admin-web 用 Element Plus 等价实现（数据仍落 Go 后端 `app_versions`），
+已落地：最低强制版本、应用市场列表、安装提醒、鸿蒙平台。
+官方页面**不作为代码搬运**，只作为功能规格参考。
 
 红线：
 
@@ -433,12 +457,23 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
   放进分包会 navigateTo 失败（uni_modules 的页面**不会**自动进路由表）。
 - **iOS 不走整包升级**：分发是 App Store / TestFlight，App 内没有可直装的整包，
   `appUpdate.ts` 返回 `unsupported_platform`，UI 提示去商店。
+- **鸿蒙不走插件的升级弹窗页**（`appUpdate.ts` 的 `promptHarmonyUpdate` 自实现）：
+  插件的 `#ifdef APP-HARMONY` 分支要求传**页面内组件**（全局 util 拿不到），
+  且传统 uni-app 的鸿蒙既没有 `plus.runtime.install` 也没有 `uni.installApk`
+  ⇒ 插件在鸿蒙上**不具备整包安装能力**；加上华为 AppGallery 不允许外部覆盖安装，
+  ⇒ 鸿蒙的「整包升级」唯一正确形态是**跳应用市场**（`uts-harmony-openurl`）。
 - `manifest.json` 需要 `REQUEST_INSTALL_PACKAGES` 权限（Android 8+ 安装 APK 必需，
   属功能性权限，不在启动时申请）。
-- **版本号三处要对齐**：`manifest.json` 的 `versionName` / `versionCode`（versionCode 必须递增，
-  否则覆盖安装被系统拒绝）、`src/constants/appInfo.ts` 的 `APP_VERSION_NAME`（关于页展示）、
-  后台 `app_versions` 的 `version_name`。「关于我们」页显示的是**运行时**版本
-  （`getAppVersion()`），不是包内常量 —— 常量是发版快照，会与实际安装版本脱节。
+- **版本号要对齐**（口径统一为 `major*1e6 + minor*1e3 + patch`）：
+  `manifest.json` 顶层 `versionName`/`versionCode`、
+  `manifest.json` 的 `app-plus.distribute.android.versionname`/`versioncode`、
+  `src/constants/appInfo.ts` 的 `APP_VERSION_NAME`（关于页展示）、
+  后台 `app_versions` 的 `version_name`。
+  ⚠️ **CI 的 `scripts/ci/set-release-version.mjs` 会一次性改前四处并回读断言**
+  （2026-11 修：原脚本只认字符串 versionCode、且只改顶层 ⇒ 打 tag 直接失败，
+  且 `android.versioncode` 永远是陈旧值）。后端 `DeriveVersionCode` 用同一公式。
+  「关于我们」页显示的是**运行时**版本（`getAppVersion()`），不是包内常量 ——
+  常量是发版快照，会与实际安装版本脱节。
 - **插件的 TS 源码不参与本项目的类型检查**（它是按 uni-app x + 条件编译写的，
   自身在传统 uni-app 的 TS 环境里就编译不过）。做法见 `tsconfig.json`：
   `exclude` 排掉 `src/uni_modules` + `paths` 把插件的两个模块指向
@@ -447,6 +482,28 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 - ⚠️ `src/uni_modules/uni-upgrade-center-app/utils/update-manager.ts` 第 1 行有**本地补丁**
   （类型导入改成 `import type`），消掉每次构建的两条 "is not exported by" 警告。
   插件升级覆盖后需重新打。
+
+#### 升级策略四件套（后端下发，插件已实现）
+
+官方 `uni-upgrade-center` 的**客户端**能力我们全吸收了，**插件代码一行都没改** ——
+缺的只是「后端把字段下发下来」（后端 migration 0092）：
+
+| 字段 | 含义 | 客户端效果 |
+|------|------|-----------|
+| `min_version` | 最低强制版本 | 客户端版本**低于**它时按强制更新处理。**服务端**用 `app_version` query 比对后下发 `effective_is_mandatory`（客户端只负责按结果弹窗） |
+| `store_list` | 应用市场列表 | 安卓优先按 `priority` 降序跳商店，**全部失败才回落下载 APK**（插件 `checkStoreScheme`） |
+| `update_prompt` | 安装提醒 | 安卓走**通知栏后台下载**，完成后弹窗提示安装，不打断当前操作 |
+| `update_prompt_content` | 提醒内容 | 空串用客户端默认文案 |
+
+⚠️ **SHA256 校验只在「安装提醒」那条路径生效**：插件的 `verifyPackageSha256`
+只在 `notifyApkDownloaded`（通知栏下载）里被调用；弹窗页直接下载那条路径
+**不校验**（插件在传统 uni-app 上的已知限制，官方 changelog 也写明
+「uni-app 客户端忽略该开关」）。所以开了 `update_prompt` 才有完整性校验，
+UI 上**不要**宣称「已校验」。`toPackageInfo` 只在摘要格式合法时才开
+`verify_sha256`（摘要非法会让插件判「校验失败」且**不可重试**）。
+
+⚠️ `min_version` 初始一律留空（= 不启用）。一开就会把门槛以下的旧客户端
+全部拦死，必须先在内部测试包验证再对正式渠道开启。
 
 ### 弹层与提示
 
@@ -693,6 +750,12 @@ v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltr
 - `manifest.json` 勾选 `Push` 模块 + `sdkConfigs.push.unipush{version:"2",offline:true}` 即完成集成，**不需要把 uni-push 放进 `src/uni_modules`**，HBuilderX 构建时内置 SDK 会带上。
 - 取 cid 走 `uni.getPushClientId()`，拿到后经 `/api/v1/user/devices/push-token` 上报后端。
 - **服务端下发必须经 uniCloud 云函数**（官方只有 `uni-cloud-push` 扩展库），自建 Go 服务无法直连，也**不存在 AppKey**。详见 `../idoltrail-server-main/CLAUDE.md` 的 uni-push 章节。
+- **云函数源码以本仓库 `uniCloud-alipay/cloudfunctions/` 为准**（关联支付宝云服务空间
+  `idoltrail`，HBuilderX 上传部署的就是这份）；`idoltrail-server-main/unicloud/cloudfunctions/`
+  里那份是**随服务端仓库存档的副本**，只用于阅读/评审。
+  ⚠️ 改云函数只改本仓库这份，或改完立即同步两边；**只改服务端仓库的副本不会被部署**
+  （2026-11-26 踩坑实录：华为安卓 category 支持改了服务端仓库副本，
+  连续上传 3 次本仓库旧副本，线上一直是旧代码）。`univerify-exchange` 同理。
 - 点击跳转由本端解析 `payload` 处理：`resolvePushUrl()` 支持 `payload.url` 直达，
   或 `relatedType` + `relatedId` 组合（与站内通知路径约定一致）。后端传的 `ClickURL` 会落在 `payload.url`。
 - 真机验证**离线通知**必须用**含 uni-push 模块的自定义基座或云打包**安装，标准 HBuilder 运行基座没有厂商通道。
@@ -1012,6 +1075,19 @@ npm run type-check   # vue-tsc --noEmit
 npm run lint         # eslint .
 npm run build:app    # App 资源构建，产物 dist/build/app
 ```
+
+### Serena MCP 直连客户端（内置 serena 卡死时）
+
+内置 serena MCP 报 `MCP error -32001: Request timed out` 时，改用 server 仓的直连客户端
+（同一套 serena，只是新起一个进程，毫秒级返回）：
+
+```bash
+pip install mcp   # 一次性依赖
+python ../idoltrail-server-main/scripts/tools/serena_mcp.py find \
+  --file src/pages/event/detail.vue --name loadChanges --body
+```
+
+说明见 `../idoltrail-server-main/docs/agent-tools/serena-mcp-python.md`。
 
 ### Go 后端改动的验证走 WSL
 

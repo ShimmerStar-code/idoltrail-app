@@ -77,6 +77,16 @@ jobs:
         id: version
         run: node scripts/ci/set-release-version.mjs "$RELEASE_TAG"
 
+      - name: 提取发布说明
+        # 更新说明用提交标题：之前后台里写死的是
+        # 「GitHub Actions 发布 v0.1.4」，对用户没有任何信息量。
+        # 提交标题至少说明这一版改了什么。
+        run: |
+          set -eu
+          subject=$(git log -1 --pretty=%s | tr -d '\r' | cut -c1-500)
+          echo "RELEASE_NOTES=$subject" >> "$GITHUB_ENV"
+          echo "发布说明：$subject"
+
       - name: 安装 HBuilderX CLI
         run: |
           set -eu
@@ -138,7 +148,7 @@ jobs:
           "$cli" project open --path "$GITHUB_WORKSPACE"
 
       - name: 升级中心纯 Node 回归
-        run: HBUILDERX_PATH="$RUNNER_TEMP/hbuilderx" node --test uni_modules/uni-upgrade-center-app/tests/*.test.cjs
+        run: HBUILDERX_PATH="$RUNNER_TEMP/hbuilderx" node --test src/uni_modules/uni-upgrade-center-app/tests/*.test.cjs
 
       - name: HBuilder CLI 云打包 APK
         env:
@@ -204,6 +214,11 @@ jobs:
           test -n "$actual"
           test "$actual" = "$expected"
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+          # 安装包摘要：后台要存 sha256，客户端安装前校验完整性。
+          # ⚠️ 必须在「同步后台当前版本」之前算好 —— 那一步要读这个变量。
+          sha=$(sha256sum "$APK_PATH" | awk '{print $1}')
+          test -n "$sha"
+          echo "APK_SHA256=$sha" >> "$GITHUB_ENV"
 
       - name: 上传 APK 到 OSS
         if: github.event_name == 'push' && github.ref_type == 'tag'
