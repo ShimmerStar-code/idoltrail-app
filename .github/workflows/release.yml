@@ -204,6 +204,10 @@ jobs:
           set -eu
           curl --fail --location --retry 3 "$DCLOUD_APK_URL" --output "$APK_PATH"
           test -s "$APK_PATH"
+          # 下面两处是**校验**（把 APK 里的值与已知值比对），不是「从内容算信息」：
+          #   - aapt dump badging      → 包名 / versionName / versionCode
+          #   - apksigner --print-certs → 签名证书指纹
+          # APK 文件本来就在 runner 上，校验零额外成本。
           badging=$(aapt dump badging "$APK_PATH")
           echo "$badging" | grep -q "package: name='com.idoltrail.app'"
           echo "$badging" | grep -q "versionCode='$RELEASE_VERSION_CODE'"
@@ -214,11 +218,13 @@ jobs:
           test -n "$actual"
           test "$actual" = "$expected"
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
-          # 安装包摘要：后台要存 sha256，客户端安装前校验完整性。
-          # ⚠️ 必须在「同步后台当前版本」之前算好 —— 那一步要读这个变量。
-          sha=$(sha256sum "$APK_PATH" | awk '{print $1}')
-          test -n "$sha"
-          echo "APK_SHA256=$sha" >> "$GITHUB_ENV"
+          # ⚠️ 这里**不再算安装包摘要**（sha256sum）：
+          #   摘要只有「安装提醒」那条路径（插件的 notifyApkDownloaded）会用，
+          #   而那条路径默认是关的；弹窗下载那条路径插件根本不校验。
+          #   ⇒ 为一个没启用的校验去算/去拉几十 MB 不值当
+          #   （实测香港→内地 24MB 要十几到一分钟，还会被写超时/读超时掐断）。
+          #   文件大小用 stat 拿 —— 那是文件属性，不是内容计算。
+          stat -c "APK_FILE_SIZE=%s" "$APK_PATH" >> "$GITHUB_ENV"
 
       - name: 上传 APK 到 OSS
         if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -242,7 +248,6 @@ jobs:
           url="${OSS_PUBLIC_URL%/}/${object}"
           curl --fail --location --head "$url" > /dev/null
           echo "APK_DOWNLOAD_URL=$url" >> "$GITHUB_ENV"
-          stat -c "APK_FILE_SIZE=%s" "$APK_PATH" >> "$GITHUB_ENV"
 
       - name: 同步后台当前版本
         if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -252,13 +257,14 @@ jobs:
 
       - name: 生成发布信息
         run: |
-          sha256sum "$APK_PATH" > release-info.txt
+          # 只记文件属性与校验结论，不算安装包摘要（理由见「下载并校验 APK」那步）
           {
             echo "version: $RELEASE_VERSION"
             echo "version_code: $RELEASE_VERSION_CODE"
             echo "commit: $GITHUB_SHA"
+            echo "file_size: $(stat -c %s "$APK_PATH")"
             echo "download_url: ${APK_DOWNLOAD_URL:-未发布（手动试运行）}"
-          } >> release-info.txt
+          } > release-info.txt
 
       - name: 上传 APK 构建产物
         uses: actions/upload-artifact@v4

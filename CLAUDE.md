@@ -418,20 +418,36 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 | 手动入口 | `src/pages/profile/about.vue` 的「检查更新」 | 之前是 `openExternalUrl(download_url)` 跳浏览器下载（要用户自己找文件再点安装，还要处理"允许安装未知来源"）→ 已换成插件升级页 |
 | 启动自动检查 | `App.vue` 的 `afterPrivacyConsent()` → `scheduleStartupUpdateCheck()` | 延迟 3s、静默失败、同一版本不重复打扰（`fans:upgrade:prompted:v1`） |
 
-**发版录入已简化**（2026-11-29，服务端 v0.3.24 + admin-web）：
+**发版录入已简化**（2026-11-29，服务端 v0.3.25 + admin-web）：
 
 后台「App 版本与下载」录入一条版本，从「填 13 个字段」变成「贴链接 → 点一下 → 写说明」：
 
 | 环节 | 现在怎么做 |
 |------|-----------|
-| SHA256 / 文件大小 | 点「读取安装包信息」，服务端下载一次安装包算出来（`POST /admin/app-versions/probe` + `GET /admin/app-versions/probe/{id}` 轮询）。抄错一位十六进制 ⇒ 客户端校验判「失败」且不可重试 |
+| 文件大小 | 点「读取安装包信息」，服务端**只发一个 HEAD** 问源站要 `Content-Length`（`POST /admin/app-versions/probe`）。源站不支持 HEAD 时退回 `Range: bytes=0-0` 取 1 个字节、从 `Content-Range` 解析总长 |
 | 版本号 | 从下载地址的文件名反推（CI 的对象名是 `app-releases/idoltrail-app-<版本号>.apk`）；推不出来就人工填 |
 | 升级策略四件套 | 新建版本时自动继承当前版本那套（`GET /admin/app-versions/template`），后台折叠面板里可改 |
 | CI 发布 | `scripts/ci/sync-app-version.mjs` 幂等（先查后写，同 tag 重跑不再 40951）+ 自动套用策略模板 + notes 取提交标题 |
 
-⚠️ **探测是异步的**：服务端要下整个安装包（几十 MB，跨境链路实测 24MB 要十几到一分钟），
-同步等待会被服务端 30s 写超时与 nginx 60s 读超时掐断（客户端只看到
-`Empty reply from server`）⇒ 后端把下载放进后台任务，前端轮询进度。
+⚠️ **不再计算安装包 SHA256**（2026-11-29 决定）：
+
+- 摘要只有「安装提醒」那条路径（插件的 `notifyApkDownloaded`）会用来校验完整性，
+  而那条路径默认是关的；弹窗页直接下载那条路径插件**根本不校验**
+  （传统 uni-app 上的已知限制，见插件 `update-manager.ts`）。
+- ⇒ 为一个当前没启用的校验，把几十 MB 拉过境（实测香港→国内 OSS 拉 24MB 要
+  十几到一分钟）不值当；而且同步等待会被服务端 30s 写超时与 nginx 60s 读超时
+  掐断（客户端只看到 `Empty reply from server`）。
+- 客户端侧安全：`toPackageInfo` 只在摘要合法时才开 `verify_sha256`，
+  摘要为空 ⇒ 不开 ⇒ 插件跳过校验（不报错、不卡死）。
+- `app_versions.sha256` **列保留**（历史数据 + 客户端仍读该字段），但不再自动填充；
+  后台表单里改为**只读展示**历史值，提交时不带这个字段（PUT 语义是「缺省 = 不改」）。
+- **发布流程里 APK 文件还被用在哪**（都是「校验」或「文件属性」，不是内容计算）：
+  | 位置 | 干什么 | 性质 |
+  |------|--------|------|
+  | `release.yml` 的 `aapt dump badging` | 包名 / versionName / versionCode 与已知值比对 | 校验 |
+  | `release.yml` 的 `apksigner verify --print-certs` | 签名证书指纹与 `EXPECTED_APK_CERT_SHA256` 比对 | 校验 |
+  | `release.yml` 的 `stat -c %s` | 文件字节数 | 文件属性 |
+  | `release.yml` 的 `oss cp` | 上传安装包 | 传输（必须有文件本体） |
 
 **为什么不用插件自带的 `checkUpdate()`**：它硬编码调 uniCloud 云函数 `uni-upgrade-center`，
 版本记录放在 uniCloud 集合 `opendb-app-versions`。若再引入一套，

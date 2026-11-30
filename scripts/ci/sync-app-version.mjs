@@ -33,14 +33,15 @@ const fileSize = Number(process.env.APK_FILE_SIZE)
 if (!Number.isSafeInteger(versionCode) || versionCode <= 0) throw new Error('versionCode 无效')
 if (!Number.isSafeInteger(fileSize) || fileSize <= 0) throw new Error('APK 文件大小无效')
 
-// 安装包摘要：后台存下来，客户端下载完可校验完整性。
-// ⚠️ 之前这个字段一直不传 ⇒ app_versions.sha256 永远是空串
-//   ⇒ 后台的「SHA256 校验」开关形同虚设。
-// 允许缺省（本地手工跑时没有摘要），但传了就必须是合法摘要。
-const sha256 = (process.env.APK_SHA256 || '').trim().toLowerCase()
-if (sha256 && !/^[0-9a-f]{64}$/.test(sha256)) {
-  throw new Error(`APK_SHA256 格式非法：${process.env.APK_SHA256}`)
-}
+// ⚠️ 这里**不传 sha256**：安装包摘要只有「安装提醒」那条路径
+//   （插件的 notifyApkDownloaded）会用来校验完整性，而那条路径默认是关的；
+//   弹窗页直接下载那条路径插件根本不校验。
+//   ⇒ 为一个没启用的校验去算/去拉几十 MB 不值当
+//     （实测香港→国内 OSS 拉 24MB 要十几到一分钟）。
+//   客户端侧也安全：toPackageInfo 只在摘要合法时才开 verify_sha256，
+//   摘要为空 ⇒ 不开 ⇒ 插件跳过校验（不会报错、不会卡死）。
+//
+// 文件大小用 stat 拿 —— 那是文件属性，不是内容计算。
 
 const baseUrl = process.env.APP_API_BASE_URL.replace(/\/+$/, '')
 const accessKey = process.env.APP_VERSION_ACCESS_KEY
@@ -105,7 +106,7 @@ const payload = {
   version_code: versionCode,
   download_url: process.env.APK_DOWNLOAD_URL,
   file_size: fileSize,
-  ...(sha256 ? { sha256 } : {}),
+  // ⚠️ 不传 sha256（理由见文件开头）
   // 渠道沿用上一版（正式版的渠道标签是空串）。
   // 之前这里写死 'github-actions' —— 那不是后台渠道下拉里的值，
   // 运营在页面上看到的是英文原文，还得手动改回来。
@@ -132,7 +133,6 @@ if (existing) {
       version_code: payload.version_code,
       download_url: payload.download_url,
       file_size: payload.file_size,
-      ...(payload.sha256 ? { sha256: payload.sha256 } : {}),
       channel: payload.channel,
       min_version: payload.min_version,
       store_list: payload.store_list,
