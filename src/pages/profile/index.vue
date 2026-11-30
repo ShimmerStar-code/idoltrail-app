@@ -35,7 +35,7 @@
               </view>
             </view>
             <!--
-              贡献值：只用「星币图标 + 数字」表示，不带文字标签。
+              星币（用户口中的「贡献值」）：只用「星币图标 + 数字」表示，不带文字标签。
               口径唯一 —— user_profiles.star_coins（情报被收录的记分，每条 10 分）。
               原先这里并排显示了「星币 N」和「贡献值 M」两个数，
               但 M 是捐赠累计金额（单位：分），与 N 量纲不同、视觉上无法区分，
@@ -151,6 +151,22 @@
             </view>
           </view>
         </view>
+
+        <!--
+          版本号：显示**编译时** manifest.json 里设的版本号
+          （APP_VERSION_NAME，CI 打 tag 时与 manifest.json 一起写入）。
+
+          为什么不用运行时版本（plus.runtime.version）：
+          「关于我们」页已经显示运行时版本了（那里还要配「检查更新」按钮）。
+          这里显示编译时快照，是为了让用户看到的版本号与**发版记录**
+          （后台 app_versions.version_name、官网下载区）严格同源 ——
+          那几处用的都是 manifest 里那个值。
+
+          ⚠️ 这行是「快照」，跟着包走：装了哪个包就显示那个包的版本号。
+        -->
+        <view class="app-version">
+          <text class="app-version__text">版本 v{{ APP_VERSION_NAME }}</text>
+        </view>
       </scroll-view>
     </view>
   </PageLayout>
@@ -165,6 +181,7 @@ import { getNavBarMetrics } from "@/utils/system";
 import { getUserAvatarSrc } from "@/utils/avatar";
 import { DONATE_ENABLED } from "@/utils/env";
 import { interestTags } from "@/constants/interests";
+import { APP_VERSION_NAME } from "@/constants/appInfo";
 import { onShow } from "@dcloudio/uni-app";
 import { computed, ref } from "vue";
 const statusBarHeight = ref(20);
@@ -242,11 +259,11 @@ const menuItems = [
     iconColor: "#fff",
     action: () => guardedNav("/pages/event/submit"),
   },
-  // 贡献榜：**不加登录门槛**。榜单是公开的（拉新入口），
+  // 友人帐：**不加登录门槛**。榜单是公开的（拉新入口），
   // 未登录用户也能看到别人上榜 —— 这正是引导他去注册上传的钩子；
   // 页面内自己会提示「登录后查看你的名次」。
   {
-    label: "贡献榜",
+    label: "友人帐",
     icon: "/static/icons/rank_icon.svg",
     iconBg: "rgba(0,0,0,0.0)",
     iconColor: "#fff",
@@ -601,5 +618,15 @@ function copyQQGroup() {
   font-size: 24rpx;
   font-weight: 600;
   color: #333;
+}
+/* 版本号：编译时 manifest.json 里设的版本号 */
+.app-version {
+  display: flex;
+  justify-content: center;
+  padding: 8rpx 0 40rpx;
+}
+.app-version__text {
+  font-size: 22rpx;
+  color: rgba(153, 153, 153, 1);
 }
 </style>
