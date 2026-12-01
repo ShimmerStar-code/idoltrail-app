@@ -2,7 +2,7 @@
 //
 // ⚠️ PushVendor 与后端 `user_devices.push_vendor` 必须**逐字对齐**
 // （后端 internal/handler/user.go 的 normalizePushVendor 白名单）：
-//   xiaomi / huawei / honor / oppo / vivo / other
+//   xiaomi / huawei / honor / oppo / vivo / apple / other
 //
 // 为什么需要厂商标识：
 //   小米 2026 消息分类新规要求「订阅类消息只下发给已授权的小米设备」，
@@ -15,8 +15,11 @@
 //
 // ⚠️ 'other' 与 '' 的区别：
 //   ''（空）= 未知，客户端没有这个能力（旧版 App 不上报）；
-//   'other' = 知道不是小米（iOS / 魅族 / 三星等）。
+//   'other' = 知道不是小米（三星 / 模拟器等）。
 //   后端对两者**一视同仁**（按非小米处理），空值只是额外不覆盖已有记录。
+//
+// ⚠️ 'apple'（2026-12-01 新增）：iOS 显式上报自己，
+//   避免 iOS 混在 'other' 里（后台「按品牌」分布看不出 iOS 占比）。
 
 /** 设备厂商标识 */
 export type PushVendor =
@@ -25,6 +28,7 @@ export type PushVendor =
   | 'honor'
   | 'oppo'
   | 'vivo'
+  | 'apple'
   | 'other'
 
 /** 后端接受的厂商白名单（与 PushVendor 一致，导出便于校验与测试） */
@@ -34,5 +38,6 @@ export const PUSH_VENDORS: readonly PushVendor[] = [
   'honor',
   'oppo',
   'vivo',
+  'apple',
   'other',
 ]

@@ -16,6 +16,8 @@ import { subscriptionApi } from '@/api/subscription'
 import { track } from '@/utils/analytics'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
 import {
+  isXiaomiSubscribeConfigured,
+  isXiaomiSubscribeSupported,
   requestXiaomiSubscribeWithConfirm,
 } from '@/utils/xiaomiSubscribe'
 import type {
@@ -56,7 +58,7 @@ function trackSubscribe(
  *
  * ⚠️ 为什么在「用户点了订阅」这一刻申请：
  *   小米 2026 消息分类新规要求订阅类消息**必须由用户主动订阅后才可下发**，
- *   而「在 App 内点了订阅某个艺人/城市/场馆/活动」是**最明确的主动订阅意图** ——
+ *   而「在 App 内点了订阅某个偶像/城市/场馆/活动」是**最明确的主动订阅意图** ——
  *   此刻弹授权窗转化最高，也不会被当成无缘无故的打扰。
  *
  * ⚠️ 为什么只在**新增**订阅时调、取消订阅时不调：
@@ -76,6 +78,10 @@ function trackSubscribe(
  *   而且失败不影响「订阅」本身已经成功，没有理由打断用户。
  */
 function promptXiaomiSubscribe(): void {
+  // ⚠️ 非小米设备（OPPO/vivo/华为）早退：它们没有「小米订阅授权」这个概念，
+  //   设备门控必须发生在任何弹窗之前（2026-11-24 真机日志：ColorOS 上
+  //   弹出了「开启订阅提醒」预告 modal）。
+  if (!isXiaomiSubscribeConfigured() || !isXiaomiSubscribeSupported()) return
   try {
     requestXiaomiSubscribeWithConfirm((outcome) => {
       if (!outcome.ok) {
@@ -214,7 +220,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     try {
       // 三个都是 ids_only：只取 id 数组，不拉任何卡片 VO。
       // 早前活动侧为了拿 id 集合，拉的是 ongoing + expired 各 100 条完整
-      // EventCardVO（每条都带艺人/场次/时间等嵌套结构），为了几十个 id 传回
+      // EventCardVO（每条都带偶像/场次/时间等嵌套结构），为了几十个 id 传回
       // 几百 KB JSON —— 这是订阅态反显最大的开销来源，且在 App 端表现为进页卡顿。
       const [a, c, e, v] = await Promise.allSettled([
         subscriptionApi.myArtistIds(),
@@ -359,7 +365,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   // ─────────────────────── 写 ───────────────────────
 
   /**
-   * 切换艺人订阅状态：
+   * 切换偶像订阅状态：
    * - 乐观更新 + 失败回滚
    * - 成功后同时同步 myArtists 列表（如果当前已加载）
    */
@@ -443,7 +449,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   }
 
   /**
-   * 切换场馆订阅状态（乐观更新 + 失败回滚，与艺人/城市/活动同一套）。
+   * 切换场馆订阅状态（乐观更新 + 失败回滚，与偶像/城市/活动同一套）。
    *
    * 场馆订阅 = 「我盯的这个场馆有新活动时通知我」。
    */

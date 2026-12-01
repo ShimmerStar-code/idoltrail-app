@@ -19,13 +19,13 @@
 
 ## 二、后端分发路径（三条）
 
-活动/城市/艺人变更后，`internal/service/notification.go` 有三个 Dispatch 入口：
+活动/城市/偶像变更后，`internal/service/notification.go` 有三个 Dispatch 入口：
 
 | 入口 | 触发者 | 目标人群 |
 |------|--------|---------|
-| `DispatchEventChange` | 改了某个活动（时间/场地/信息/艺人） | **订阅了该活动**的用户 |
+| `DispatchEventChange` | 改了某个活动（时间/场地/信息/偶像） | **订阅了该活动**的用户 |
 | `DispatchCityChange` | 同上（城市订阅是批量订阅） | **订阅了该城市**的用户 |
-| `DispatchArtistRelatedEvents` | 艺人相关变更 | **订阅了该艺人**的用户 |
+| `DispatchArtistRelatedEvents` | 偶像相关变更 | **订阅了该偶像**的用户 |
 
 运营后台的入口统一走 `internal/handler/admin_event.go` 的 `dispatchToEventAndCity`，
 它同时分发到「活动订阅者」和「城市订阅者」，两条路径**共享同一份 `Notified` map**（同一用户不重复收）。
@@ -36,7 +36,7 @@
 |---------|-------------|
 | 活动订阅 | 该活动的**全部**变更：`new_event` / `time_change` / `venue_change` / `artist_change` / `info_change` / `event_cancel` / `event_unpublish` / `event_removed` |
 | 城市订阅 | **只有** `new_event`（新活动上线）、`event_cancel` / `event_unpublish` / `event_removed`（活动取消 / 下架 / 移除）和 `session_change`（**场次的新增 / 删除**） |
-| 艺人订阅 | 该艺人的相关变更 |
+| 偶像订阅 | 该偶像的相关变更 |
 
 **为什么城市订阅要收窄**：城市订阅是批量订阅（订了北京 = 订阅北京全部活动），
 运营每改一次时间/场地，就等于给每个城市订阅者发一条，数量与用户「我关心什么」完全脱钩。
@@ -66,7 +66,9 @@ App 铃铛角标顶到 99+。变更类通知改为**活动订阅者专享**，�
 之前 DRAFT 活动也照发，2026-10-29 那批里有 663 条（64%）指向从未公开的活动。
 
 > **取消 ≠ 下架 ≠ 删除**（2026-11 拆分）：取消的活动详情页仍可见（标记「已取消」），
-> 通知跳活动详情；下架（DRAFT）与删除的活动用户不可见，通知跳首页（`related_type=home`）。
+> 通知跳活动详情；下架（DRAFT）与删除的活动用户不可见 —— 但下架/删除是**运营内部操作**，
+> 用户端极少遇到，通知同样跳活动详情页，页面落到「活动不存在或已下架」空态
+> （带「查看消息中心」按钮），不白屏也不误导。
 
 ### 排序兜底
 

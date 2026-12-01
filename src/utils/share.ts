@@ -14,6 +14,7 @@
 // ⚠️ App 端**不接入微信分享 SDK**：分享面板是系统级的，
 //   微信小程序在独立代码库（idoltrail-wechat）处理。
 
+import { setAnalyticsSource } from "@/utils/analytics";
 
 export interface ShareOptions {
   title: string
@@ -24,6 +25,23 @@ export interface ShareOptions {
 }
 
 const SHARE_TITLE = 'idoltrail - 演唱会 / 音乐活动信息平台'
+
+/**
+ * 分享成功后打上来源渠道标记。
+ *
+ * ⚠️ 语义说明：App 端没有深链能力（分享出去的链接无法把用户带回 App），
+ *   所以这里的 'share' 表示「会话内发生了分享动作」，**不是**「分享回流」。
+ *   真正的回流渠道走启动参数里的 src（见 utils/analytics.ts 的 readLaunchSource）。
+ *
+ * 只在**分享成功**后打标：用户点了取消也算分享会让渠道口径失真。
+ */
+function markShareSucceeded() {
+  try {
+    setAnalyticsSource('share')
+  } catch (e) {
+    // 埋点失败绝不影响分享
+  }
+}
 
 /**
  * 拉起系统分享面板。
@@ -57,7 +75,7 @@ export function shareApp(opts: Partial<ShareOptions> = {}) {
       summary: opts.summary || title,
       imageUrl: opts.imageUrl,
     },
-    () => undefined,
+    () => markShareSucceeded(),
     (e: any) => {
       console.warn('[share] cancel or fail', e)
     },
@@ -78,7 +96,7 @@ export function shareApp(opts: Partial<ShareOptions> = {}) {
       content: opts.summary || title,
       pictures,
     },
-    () => undefined,
+    () => markShareSucceeded(),
     (e: any) => console.warn('[share] cancel or fail', e),
   )
   return
@@ -88,7 +106,7 @@ export function shareApp(opts: Partial<ShareOptions> = {}) {
   // H5 预览态：退化为浏览器原生分享（需 HTTPS + 支持 Web Share API）
   const nav = globalThis.navigator as any
   if (nav?.share) {
-    nav.share({ title, url }).catch(() => {})
+    nav.share({ title, url }).then(() => markShareSucceeded()).catch(() => {})
     return
   }
   uni.showToast({ title: '当前环境不支持分享', icon: 'none' })

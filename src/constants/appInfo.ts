@@ -35,7 +35,7 @@ export const ICP_FILING_NO = '京ICP备2024102003号-2A'
  * （getAppVersion() 读 plus.runtime.version）——
  * 用户装的包可能比这个快照新或旧（灰度包、渠道包），快照会脱节。
  */
-export const APP_VERSION_NAME = '0.1.3'
+export const APP_VERSION_NAME = '0.1.4'
 
 /**
  * 版本渠道说明。当前仍是内部测试版，未上架应用商店，

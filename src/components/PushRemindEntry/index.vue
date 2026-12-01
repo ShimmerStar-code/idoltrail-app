@@ -275,7 +275,7 @@ async function onToggle() {
       await new Promise<void>((resolve) => {
         requestXiaomiSubscribeWithConfirm((outcome) => {
           // ⚠️ 这里**不要**再上报埋点：
-          //   · SUBSCRIBE_CLICK 表示「用户订阅了某个艺人/活动/城市」，
+          //   · SUBSCRIBE_CLICK 表示「用户订阅了某个偶像/活动/城市」，
           //     而这里只是打开了小米订阅提醒通道，语义完全不同；
           //   · 小米订阅结果由 xiaomiSubscribe.ts 用专用的 XIAOMI_SUBSCRIBE_RESULT 上报，
           //     这里再报一次会重复计数。

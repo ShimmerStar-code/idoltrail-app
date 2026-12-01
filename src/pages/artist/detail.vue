@@ -37,7 +37,7 @@
         </view>
 
         <scroll-view scroll-y class="scroll-body">
-          <!-- 艺人卡片：底色/文字用该艺人的主题色（与活动卡片同色） -->
+          <!-- 偶像卡片：底色/文字用该偶像的主题色（与活动卡片同色） -->
           <view
             class="artist-card"
             :style="{
@@ -84,7 +84,7 @@
             </view>
           </view>
 
-          <!-- 组合成员：仅组合类艺人显示，点击进入成员详情 -->
+          <!-- 组合成员：仅组合类偶像显示，点击进入成员详情 -->
           <view v-if="members.length" class="section-pad">
             <view class="section-title-row">
               <text class="section-title section-title--highlight">组合成员</text>
@@ -135,7 +135,6 @@
                 :key="ev.id"
                 :event="ev"
                 variant="flat"
-                :entryGenreCode="topGenreCode"
                 :theme-artist-id="store.detail?.id"
                 :theme-color="store.detail?.theme_color"
                 @select="toEvent"
@@ -207,13 +206,13 @@ const store = artistStore;
 const statusBarHeight = ref(20);
 const navRightPadding = ref(16);
 
-/** 本页面正在浏览的艺人 id。store.detail 是全局共享槽位，需要靠它判断数据是否被顶掉。 */
+/** 本页面正在浏览的偶像 id。store.detail 是全局共享槽位，需要靠它判断数据是否被顶掉。 */
 const artistId = ref("");
 
 onLoad((options) => {
   const id = options?.id;
   if (!id || id === "undefined") {
-    uni.showToast({ title: "艺术家ID缺失", icon: "none" });
+    uni.showToast({ title: "偶像ID缺失", icon: "none" });
     return;
   }
   artistId.value = id;
@@ -236,7 +235,7 @@ onShow(() => {
     artistStore.detail = null;
     artistStore.fetchDetail(artistId.value);
   }
-  // 换人后要重置头像降级标记，否则上一位艺人的加载失败会污染当前页
+  // 换人后要重置头像降级标记，否则上一位偶像的加载失败会污染当前页
   avatarLoadFailed.value = false;
 });
 
@@ -263,7 +262,7 @@ const relatedEvents = computed(() => {
   return Array.isArray(detailEvents) ? detailEvents.slice(0, 3) : [];
 });
 
-// ── 标题:艺人名(别名一、别名二、…) ──
+// ── 标题:偶像名(别名一、别名二、…) ──
 const titleWithAliases = computed(() => {
   const d = store.detail;
   if (!d) return "";
@@ -272,7 +271,7 @@ const titleWithAliases = computed(() => {
 });
 
 // ── 主题色 ──
-// 与活动卡片（EventCard）取同一个色：该艺人配了就用配的，没配按 id 哈希取预设色
+// 与活动卡片（EventCard）取同一个色：该偶像配了就用配的，没配按 id 哈希取预设色
 const theme = computed(() =>
   resolveArtistTheme(store.detail?.theme_color, store.detail?.id),
 );
@@ -300,7 +299,7 @@ const subscriberText = computed(() => {
 /**
  * 国家/地区文案统一走 @/constants/artistCountries 的 artistRegionLabel，
  * 本页不再自带一份映射表（此前这份只有 10 条，加拿大 / 巴西 / 印度 / 尼日利亚
- * 等艺人在详情页会直接显示裸 ISO 码，且与偶像首页的分组标签表不一致）。
+ * 等偶像在详情页会直接显示裸 ISO 码，且与偶像首页的分组标签表不一致）。
  */
 
 // ── 流派:取置信度最高的一项（信息标签与相关演出的取色共用同一份）──
@@ -452,7 +451,7 @@ const MEMBER_PAGE_SIZE = 20;
  * 把详情里的 relations 转成成员条目（回退路径用）。
  *
  * 口径说明（踩过坑，别再改回只看 relation_type）：
- * 库里 artist_relations.relation_type 存的**不是关系语义，而是被关联艺人的类型**
+ * 库里 artist_relations.relation_type 存的**不是关系语义，而是被关联偶像的类型**
  * —— 爬虫批量写入时落的是 Group / Person / Orchestra / Character…，
  * 全库 20 万行里 relation_type='member' 的只有后台手工录的个位数。
  * 只按 /member/i 过滤，成员区块永远为空。
@@ -550,7 +549,7 @@ function loadMoreMembers() {
 /**
  * 详情到位后拉成员。
  *
- * 只有组合才有成员（个人艺人不发请求）；同一个艺人只拉一次 ——
+ * 只有组合才有成员（个人偶像不发请求）；同一个偶像只拉一次 ——
  * 从成员页返回组合页会触发详情重拉，但成员数据没变，没必要重复请求。
  */
 let _membersLoadedFor = "";
@@ -832,7 +831,7 @@ function toEventList() {
   flex: 1;
 }
 
-/* 艺人卡片：底色与文字由内联 theme.base / theme.ink 覆盖（见模板） */
+/* 偶像卡片：底色与文字由内联 theme.base / theme.ink 覆盖（见模板） */
 .artist-card {
   margin: 22rpx 30rpx 0;
   background: #e4e5e9;

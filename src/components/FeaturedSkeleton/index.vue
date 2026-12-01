@@ -1,6 +1,6 @@
 <template>
   <view class="featured-skeleton">
-    <!-- 头部：艺人 + NEW 占位 -->
+    <!-- 头部：偶像 + NEW 占位 -->
     <view class="featured-skeleton-head">
       <view class="featured-skeleton-artist">
         <Skeleton

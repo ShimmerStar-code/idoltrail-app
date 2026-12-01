@@ -12,7 +12,7 @@
     6. 我的上报(只读列表, 展示审核状态)
     7. 底部固定「提交情报」按钮
 
-  刻意不做结构化录入(艺人/城市/场馆/时间):
+  刻意不做结构化录入(偶像/城市/场馆/时间):
     截图本身承载了大部分信息, 运营看图辨认的成本远低于让用户逐项填表,
     而填表会大幅抬高放弃率。这个功能省的是运营时间, 不能再拿用户时间去换。
 
@@ -36,11 +36,11 @@
           <text class="intro-text"
             >拍下海报或演出信息发给我们。运营核实后会把它加进 App，被采用就能上榜。</text
           >
-          <!-- 贡献榜入口：把「上传 → 被收录 → 上榜」这条链路显式串起来。
+          <!-- 友人帐入口：把「上传 → 被收录 → 上榜」这条链路显式串起来。
                不加登录门槛 —— 未登录也能看别人上榜，这是引导注册上传的钩子。 -->
           <view class="intro-link" @click="goRanking">
             <uni-icons type="medal-filled" size="16" color="#FEA500" />
-            <text class="intro-link__text">看看谁在贡献榜上</text>
+            <text class="intro-link__text">看看谁在友人帐上</text>
             <uni-icons type="right" size="10" color="#FEA500" />
           </view>
         </view>
@@ -185,7 +185,7 @@ function goBack() {
   else uni.switchTab({ url: '/pages/profile/index' })
 }
 
-/** 去看贡献榜（个人中心的「贡献榜」页） */
+/** 去看友人帐（个人中心的「友人帐」页） */
 function goRanking() {
   uni.navigateTo({ url: '/pages/profile/ranking' })
 }
@@ -335,7 +335,7 @@ onMounted(() => {
   line-height: 1.7;
 }
 
-/* 贡献榜入口 */
+/* 友人帐入口 */
 .intro-link {
   display: flex;
   align-items: center;

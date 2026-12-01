@@ -73,7 +73,13 @@ export interface EventBrief {
   city: string
   genre: string
   type: string   // 活动类型：event_type_ref.type_code（CONCERT / FESTIVAL / FAN_MEETING / ANIME_EXPO / CONCERT_HALL）
-  status?: string // 存储状态 PUBLISHED/ENDED/CANCELLED...（卡片按其 + end_date 派生“已结束”）
+  status?: string // 存储状态 DRAFT/PUBLISHED（可见性）
+  /**
+   * 活动有效态（服务端按场次聚合下发，2026-11-30）。
+   *
+   * 缺失时前端回落到旧口径（status + end_date）自行派生。
+   */
+  effective_status?: string
   /** 该活动总场次数（后端下发，不受列表筛选影响）。缺失时前端退回 sessions.length */
   session_count?: number
   /** 覆盖城市数，>1 表示巡演 */
@@ -86,7 +92,7 @@ export interface EventBrief {
     name: string
     avatar_url: string
     /**
-     * 艺人主题色，空串表示运营未配置。
+     * 偶像主题色，空串表示运营未配置。
      * EventCard 取色需要 artist_id（哈希兜底）或 theme_color（运营配置），
      * 两者至少要有一个，否则卡片会退化成中性灰。
      */

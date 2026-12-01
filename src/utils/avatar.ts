@@ -2,7 +2,7 @@
  * 头像统一取值入口。
  *
  * 全 app 的头像渲染都必须走这里，不要在模板里写 `item.avatar_url || '...'`：
- *   - 艺人 → getArtistAvatarSrc(artist)
+ *   - 偶像 → getArtistAvatarSrc(artist)
  *   - 用户 → getUserAvatarSrc(user)
  *   - 已知类型/gender 但没有 URL → getDefaultAvatarSrc(type, gender)
  *
@@ -52,11 +52,11 @@ export function getDefaultAvatarSrc(type?: string, gender?: string): string {
 }
 
 /**
- * 艺人头像。
+ * 偶像头像。
  *
  * 库里没头像、或后端 ResolveAvatar 填的是默认占位图 → 一律给本地默认图。
- * 关键在于「不把默认图当网络图用」：走 URL 会让同一张默认图被每个艺人各拉一次，
- * 偶像首页一次 9 × N 个艺人就是几十次重复请求。
+ * 关键在于「不把默认图当网络图用」：走 URL 会让同一张默认图被每个偶像各拉一次，
+ * 偶像首页一次 9 × N 个偶像就是几十次重复请求。
  *
  * 分类优先级：type/gender → 默认图 URL 反推 → 男。
  * type/gender 是数据真相，能纠正库里存错的默认值（如组合存成 boy.png）；

@@ -69,14 +69,14 @@
       </view>
 
       <view v-if="d" class="content">
-        <!-- 信息卡片：底色用主艺人主题色（与活动卡片/艺人详情页同色） -->
+        <!-- 信息卡片：底色用主偶像主题色（与活动卡片/偶像详情页同色） -->
         <view class="card" :style="{ background: theme.base }">
           <view class="avatar-wrap">
             <image class="avatar" :src="firstArtistAvatar" mode="aspectFill" />
           </view>
           <view class="card-body">
             <view class="title-card">
-              <!-- 状态胶囊：已结束/延期/已取消（按当天日期派生，每次进入页面即重判） -->
+              <!-- 状态胶囊：已结束/已取消/已售罄等（取服务端有效态，每次进入页面即取） -->
               <view
                 v-if="statusPillText"
                 class="event-status-pill"
@@ -90,7 +90,7 @@
               <text class="event-title">{{ d.title }}</text>
             </view>
 
-            <!-- 艺人标签 chips -->
+            <!-- 偶像标签 chips -->
             <view class="chips">
               <template v-if="validArtists.length > 0">
                 <view v-for="a in displayedArtists" :key="a.artist_name" class="chip">
@@ -252,6 +252,27 @@
                   )
                 }}</text>
               </view>
+              <!-- 场次运营态标记（已售罄/已结束/已取消/定档；售票中是常态，不标） -->
+              <view
+                v-if="sessionStatusTag(currentSession)"
+                class="session-status-tag"
+                :style="{
+                  background: sessionStatusTag(currentSession)!.bg,
+                }"
+              >
+                <text
+                  class="session-status-tag-text"
+                  :style="{ color: sessionStatusTag(currentSession)!.fg }"
+                  >{{ sessionStatusTag(currentSession)!.text }}</text
+                >
+              </view>
+              <!-- 通知入口的变更标记：场次/时间/场馆有改动 -->
+              <view
+                v-if="changedKinds.has('time') || changedKinds.has('venue') || changedKinds.has('session')"
+                class="changed-tag"
+              >
+                <text class="changed-tag-text">有变更</text>
+              </view>
               <view v-if="d.sessions.length > 1" class="session-count">
                 <text class="session-count-text" :style="{ color: theme.ink }">{{
                   activeSessionIdx + 1 }} / {{ d.sessions.length }}</text
@@ -366,6 +387,10 @@
           <view class="notice-title-wrap">
             <view class="notice-title-bar"></view>
             <text class="section-title notice-section-title">演出阵容</text>
+            <!-- 通知入口的变更标记：阵容有改动 -->
+            <view v-if="changedKinds.has('artist')" class="changed-tag">
+              <text class="changed-tag-text">有变更</text>
+            </view>
           </view>
           <scroll-view scroll-x class="artist-scroll">
             <view class="artist-list">
@@ -388,6 +413,46 @@
               </view>
             </view>
           </scroll-view>
+        </view>
+
+        <!-- ── 最近更新 ──
+             这个活动最近改过什么（近 7 天内的变更，服务端过滤）。
+             推送只说「活动时间变了」，用户点进来仍不知道改了哪一场、旧值是什么；
+             这里与服务端通知文案同源（同一套变更记录），不会出现两套说法。
+
+             位置：放在「购票」之前。
+             购票是转化入口，变更信息挡在购票前面就得让人主动展开才看得见，
+             放在购票后面则「想看变更」的人要跳过购票区。
+             允许折叠：默认展开，用户可收起（标题行点一下就切）。 -->
+        <view v-if="changeList.length > 0" class="section">
+          <view
+            class="change-head"
+            :class="{ 'change-head--collapsed': changeCollapsed }"
+            hover-class="change-head-hover"
+            @tap="changeCollapsed = !changeCollapsed"
+          >
+            <view class="notice-title-wrap">
+              <view class="notice-title-bar"></view>
+              <text class="section-title notice-section-title">最近更新</text>
+              <text class="change-count">{{ changeList.length }} 条</text>
+            </view>
+            <text class="change-toggle">{{
+              changeCollapsed ? "▾ 展开" : "▴ 收起"
+            }}</text>
+          </view>
+            <text v-if="publishedAtText" class="change-published"
+              >发布于 {{ publishedAtText }}</text
+            >
+            <view v-if="!changeCollapsed" class="change-list">
+            <view
+              v-for="(c, i) in changeList"
+              :key="`${c.type}-${c.created_at}-${i}`"
+              class="change-item"
+            >
+              <text class="change-time">{{ formatChangeTime(c.created_at) }}</text>
+              <text class="change-text">{{ c.summary }}</text>
+            </view>
+          </view>
         </view>
 
         <!-- ── 购票 ── -->
@@ -417,6 +482,10 @@
           <view class="notice-title-wrap">
             <view class="notice-title-bar"></view>
             <text class="section-title notice-section-title">演出介绍</text>
+            <!-- 通知入口的变更标记：介绍/信息有改动 -->
+            <view v-if="changedKinds.has('info')" class="changed-tag">
+              <text class="changed-tag-text">有变更</text>
+            </view>
           </view>
           <image
             v-if="d.poster_url"
@@ -505,15 +574,21 @@ import { formatCity } from "@/constants/cities";
 import { formatCityCountry } from "@/constants/countries";
 import { resolveArtistTheme, withAlpha } from "@/constants/artistTheme";
 import { DISCLAIMER_SHORT, REPORT_EMAIL } from "@/constants/disclaimer";
-import type { EventSession } from "@/types/event";
+import type { EventChange, EventSession } from "@/types/event";
+import { eventApi } from "@/api/event";
 import {
   EVENT_TYPE_LABEL,
-  EVENT_STATUS_OPTIONS,
-  STATUS_BADGE_STYLE,
-  effectiveEventStatus,
+  SESSION_STATUS_LABEL,
+  SESSION_BADGE_STYLE,
   todayYMD,
   GENERIC_AUDIENCE_NOTICE,
 } from "@/constants/eventMeta";
+import { useEventStatus } from "@/composables/useEventStatus";
+import {
+  isSessionExpired as isSessionExpiredOn,
+  sessionRank as sessionRankOn,
+  isTimeRowExpired,
+} from "@/utils/sessionStatus";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import { computed, onMounted, ref, watch } from "vue";
 
@@ -528,6 +603,72 @@ const navRightPadding = ref(16);
 const pushRemindEntryRef = ref<InstanceType<
   typeof PushRemindEntry
 > | null>(null);
+
+/**
+ * 活动最近变更（详情页「最近更新」）。
+ *
+ * 为什么要有它：推送只说「活动时间变了」，用户点进详情页仍然不知道
+ * 是哪一场、旧值是什么 ⇒ 运营改了什么必须在这里能看见。
+ */
+const changeList = ref<EventChange[]>([]);
+
+/**
+ * 「最近更新」是否折叠。
+ *
+ * 默认展开（变更信息是这次改动的重点，不能默认藏起来），
+ * 用户点标题行即可收起 / 展开。
+ */
+const changeCollapsed = ref(false);
+
+/**
+ * 活动时间（首次发布时刻），格式化成「2026-11-20」。
+ *
+ * 为什么要有它：服务端只返回**发布之后**的变更，
+ * 这行说明「下面这些变更都是上线之后才发生的」，也给用户一个时间参照。
+ */
+const publishedAtText = computed(() => {
+  const raw = d.value?.published_at;
+  if (!raw) return "";
+  const t = new Date(raw);
+  if (Number.isNaN(t.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+});
+
+/**
+ * 需要标记的变更类别：time / venue / artist / info / session。
+ * 由「最近更新」记录的类型推导（time_change → time …）。
+ *
+ * 对所有访客可见（2026-11-27 产品口径）：服务端只返回**近 7 天**的变更，
+ * 「保鲜期」由服务端把关，这里无需再按入口（通知/浏览）区分。
+ */
+const changedKinds = computed<Set<string>>(() => {
+  const kinds = new Set<string>();
+  for (const c of changeList.value) {
+    const k = String(c.type || "").replace(/_change$/, "");
+    if (k) kinds.add(k);
+  }
+  return kinds;
+});
+
+/** 拉取变更历史。失败静默：这是增强信息，不能因为它失败就挡住整个详情页。 */
+async function loadChanges(eventId: number) {
+  try {
+    const res = await eventApi.changes(eventId, 10);
+    changeList.value = res?.list ?? [];
+  } catch {
+    changeList.value = [];
+  }
+}
+
+/** 变更时间：后端给的是 RFC3339，格式化成「2026-11-23 16:40」。 */
+function formatChangeTime(raw?: string) {
+  if (!raw) return "";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 /** 复制侵权举报邮箱（详情页底部免责声明的入口） */
 function copyReportEmail() {
@@ -567,6 +708,7 @@ onLoad((options) => {
   // 缓存内的动态字段已各自保证新鲜度：is_liked / likes_count 由
   // store.toggleLike 写回，subscribe_count 由 store.adjustSubscribeCount 就地修正。
   store.fetchDetail(numId);
+  loadChanges(numId);
   // 埋点：详情页曝光（source 由列表页跳转时带上，缺失则为 unknown）
   track(ANALYTICS_EVENTS.EVENT_DETAIL_VIEW, {
     event_id: numId,
@@ -628,51 +770,32 @@ onShow(() => {
 });
 
 function isSessionExpired(session: EventSession, now?: Date): boolean {
-  const endDate = [
-    session.event_date,
-    ...(session.times ?? []).map((time) => time.event_date),
-  ]
-    .filter((date): date is string => !!date)
-    .reduce((latest, date) => {
-      const value = date.slice(0, 10);
-      return value > latest ? value : latest;
-    }, "");
   // 不传 now 时走 todayYmdStr：它是响应式的，跨零点回到前台会重算，
-  // 模板里读它的场次也会跟着重新渲染。
-  const today = now ? todayYMD(now) : todayYmdStr.value;
-  return session.status === "ENDED" || (!!endDate && endDate < today);
+  // 模板里读它的场次也会跟着重新渲染。判定本体在 utils/sessionStatus。
+  return isSessionExpiredOn(session, now ? todayYMD(now) : todayYmdStr.value);
 }
 
 /**
- * 场次的过期判定用**最晚**一天：一场跨多天的演出（11-08~11-10），
- * 到 11-09 还没演完，不算过期。后端 session 排序用的是同一个口径。
+ * 场次运营态标签（售票中不标 —— 那是常态，标了反而像异常）。
+ *
+ * 服务端下发的 session.status 是权威口径：
+ * ON_SALE（默认）/ SOLD_OUT（人工）/ ENDED（定时任务自动置）/ CANCELLED（人工终态）。
  */
-function sessionLastDate(session: EventSession): string {
-  return [
-    session.event_date,
-    ...(session.times ?? []).map((time) => time.event_date),
-  ]
-    .filter((date): date is string => !!date)
-    .reduce((latest, date) => {
-      const value = date.slice(0, 10);
-      return value > latest ? value : latest;
-    }, "");
-}
-
-/** 待定：连一天具体时间都没有 */
-function isSessionPending(session: EventSession): boolean {
-  return !sessionLastDate(session);
+function sessionStatusTag(session: EventSession | null): { text: string; bg: string; fg: string } | null {
+  const st = session?.status
+  if (!st || st === "ON_SALE") return null
+  const style = SESSION_BADGE_STYLE[st] || { bg: "rgba(150,150,150,0.16)", fg: "rgba(60,60,67,0.75)" }
+  return { text: SESSION_STATUS_LABEL[st] || st, bg: style.bg, fg: style.fg }
 }
 
 /**
  * 场次档位：0 有效 / 1 待定 / 2 过期。
  *
  * 待定**不算过期活动**，排在有效之后、过期之前（与后端 SessionOrderBy 同口径）。
+ * 判定本体在 utils/sessionStatus；这里只接「今天」的响应式（不传时取 todayYmdStr）。
  */
 function sessionRank(session: EventSession, now?: Date): number {
-  if (isSessionExpired(session, now)) return 2;
-  if (isSessionPending(session)) return 1;
-  return 0;
+  return sessionRankOn(session, now ? todayYMD(now) : todayYmdStr.value);
 }
 
 const visibleSessions = computed(() => {
@@ -720,11 +843,11 @@ const visibleSessionTimeRows = computed<SessionTimeRow[]>(() => {
       date: datePart ? `${y}.${mm}.${dd}` : "",
       weekday: datePart ? `周${WEEKDAYS[new Date(y, m - 1, day).getDay()]}` : "",
       clock: t.start_time ? String(t.start_time).slice(0, 5) : "",
-      // 过期口径：场次被标 ENDED，或这一条的日期早于今天。
-      // 与 isSessionExpired 的场次级判定同源，但**逐条**判定 ——
+      // 过期口径：场次被标 ENDED/CANCELLED，或这一条的日期早于今天。
+      // 与 isSessionExpired 的场次级判定同源（utils/sessionStatus），但**逐条**判定 ——
       // 跨多天的演出（11-08~11-10）里 11-08 那条已经过了，该红；
       // 场次整体未过期不代表每一条都没过期。
-      expired: session.status === "ENDED" || (!!datePart && datePart < today),
+      expired: isTimeRowExpired(session.status, datePart, today),
     };
   });
 });
@@ -815,7 +938,7 @@ watch(
   }
 );
 
-// ---- 艺人 chips ----
+// ---- 偶像 chips ----
 // 后端 artists 里可能混入空名条目（如脏数据 / 拆分演出场次产生的空行），
 // 直接 v-for 会渲染出空白 chip，先过滤掉。
 const validArtists = computed(() =>
@@ -825,13 +948,13 @@ const validArtists = computed(() =>
 const displayedArtists = computed(() =>
   expanded.value ? validArtists.value : validArtists.value.slice(0, CHIP_LIMIT)
 );
-// 头像取第一个有效艺人，缺省走 getArtistAvatarSrc 内部的占位图
+// 头像取第一个有效偶像，缺省走 getArtistAvatarSrc 内部的占位图
 const firstArtistAvatar = computed(() => getArtistAvatarSrc(validArtists.value[0]));
 
 // ---- 主题色 ----
 // 必须取「未过滤」的 artists[0] 而不是 validArtists[0]：
 // EventCard 也是按 artists[0] 取色的，两边口径要一致，
-// 否则首个艺人 artist_name 为空的脏数据会让同一活动在两页显示不同颜色。
+// 否则首个偶像 artist_name 为空的脏数据会让同一活动在两页显示不同颜色。
 const theme = computed(() => {
   const a = (d.value?.artists ?? [])[0];
   return resolveArtistTheme(a?.theme_color, a?.artist_id);
@@ -886,7 +1009,9 @@ function sessionLabel(session: EventSession, idx: number, total: number): string
 }
 
 /** 场次坐标是否可用：未录入经纬度时判为未知，不能调起地图 */
-function hasCoords(s: EventSession): boolean {
+function hasCoords(
+  s: EventSession,
+): s is EventSession & { latitude: number; longitude: number } {
   return Number.isFinite(s.latitude) && Number.isFinite(s.longitude)
     && s.latitude !== 0 && s.longitude !== 0;
 }
@@ -1032,21 +1157,14 @@ const isSubscribed = computed(() =>
   d.value ? subscribeStore.isEventSubscribed(d.value.id) : false
 );
 
-// ── 展示状态：按“今天”日期派生（PUBLISHED 且 end_date 已过 → ENDED）──
-const effStatus = computed(() => (d.value ? effectiveEventStatus(d.value) : ""));
-const statusPillText = computed(() => {
-  if (!effStatus.value || effStatus.value === "PUBLISHED") return "";
-  return (
-    EVENT_STATUS_OPTIONS.find((o) => o.code === effStatus.value)?.label || effStatus.value
-  );
-});
-const statusPillStyle = computed(
-  () =>
-    STATUS_BADGE_STYLE[effStatus.value] || {
-      bg: "rgba(150,150,150,1)",
-      fg: "#fff",
-    }
-);
+// ── 展示状态：服务端下发的有效态（按场次聚合）。
+// 徽章规则（售票中不显示 / 查表文案 / 配色）收敛到 useEventStatus，
+// 与 EventCard 共用一份，不再各写一遍。
+const {
+  code: effStatus,
+  label: statusPillText,
+  style: statusPillStyle,
+} = useEventStatus(d);
 
 /**
  * 订阅数的本地修正由 store.adjustSubscribeCount 承担（写 detail.value 即写透缓存）。
@@ -1400,7 +1518,7 @@ const noticeIsGeneric = computed(
   }
 
   /* 贡献者行：与上面的活动类型胶囊同规格，说明「这条信息是谁提供的」。
-     昵称用主题色，既能和品牌胶囊区分开，又和艺人名的高亮方式一致。 */
+     昵称用主题色，既能和品牌胶囊区分开，又和偶像名的高亮方式一致。 */
   .card-contributor-row {
     display: flex;
     align-items: center;
@@ -1610,7 +1728,7 @@ const noticeIsGeneric = computed(
   width: 40rpx;
   height: 40rpx;
   border-radius: 50%;
-  /* 原为橙色渐变；改为墨色单层，色相跟随艺人主题 */
+  /* 原为橙色渐变；改为墨色单层，色相跟随偶像主题 */
   background: var(--ti, rgba(0, 0, 0, 0.12));
   display: flex;
   align-items: center;
@@ -2059,5 +2177,94 @@ const noticeIsGeneric = computed(
   width: 100%;
   height: 320rpx;
   border-radius: 16rpx;
+}
+/* 通知入口的「有变更」标记：小 pill，颜色醒目但不喧宾夺主。
+   只标类别（时间/场馆/阵容…），明细在下方「最近更新」列表里。 */
+/* 场次运营态标记（已售罄/已结束/已取消/定档）：pill，弱化不抢主体 */
+.session-status-tag {
+  margin-left: 12rpx;
+  padding: 2rpx 14rpx;
+  border-radius: 999rpx;
+  flex-shrink: 0;
+  align-self: center;
+}
+.session-status-tag-text {
+  font-size: 20rpx;
+  font-weight: 600;
+}
+.changed-tag {
+  margin-left: 12rpx;
+  padding: 2rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 149, 0, 0.14);
+  flex-shrink: 0;
+  align-self: center;
+}
+.changed-tag-text {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: rgba(230, 126, 0, 1);
+  line-height: 1.6;
+}
+
+/* ── 最近更新 ─────────────────────────────────────────────────── */
+/* 标题行：左边沿用其它 section 的「黄底条 + 标题」，右边放折叠开关。
+   整行可点，按下时给一点透明度反馈（与购票行的 hover 一致）。 */
+.change-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+/* 折叠时标题行下面没有内容，别留一段空白 */
+.change-head--collapsed {
+  margin-bottom: 0;
+}
+/* 发布时间：说明下面这些变更都是上线之后发生的 */
+.change-published {
+  display: block;
+  font-size: 24rpx;
+  color: #999999;
+  margin-bottom: 8rpx;
+}
+.change-head-hover {
+  opacity: 0.6;
+}
+.change-head .notice-title-wrap {
+  margin-bottom: 0;
+}
+.change-count {
+  margin-left: 16rpx;
+  font-size: 24rpx;
+  color: #999999;
+}
+.change-toggle {
+  flex-shrink: 0;
+  font-size: 26rpx;
+  color: #999999;
+}
+/* .section 是 align-items: flex-start 的 flex 列 ⇒ 直接子元素会按内容宽度收缩，
+   这里必须显式撑满，否则变更明细的换行会失效。 */
+.change-list {
+  width: 100%;
+}
+.change-item {
+  display: flex;
+  align-items: flex-start;
+  padding: 12rpx 0;
+  border-top: 1rpx solid #f2f2f2;
+}
+.change-time {
+  flex-shrink: 0;
+  width: 220rpx;
+  font-size: 22rpx;
+  color: #999999;
+}
+.change-text {
+  flex: 1;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #555555;
 }
 </style>

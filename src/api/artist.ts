@@ -41,7 +41,7 @@ export const artistApi = {
   }),
 
   /**
-   * 偶像页分组列表：每个国家取一组艺人（默认 9 个）。
+   * 偶像页分组列表：每个国家取一组偶像（默认 9 个）。
    * sort 决定"取哪 per 个"和"组内怎么排"，不是先取完再重排：
    * 后端 ROW_NUMBER 的 ORDER BY 与输出 ORDER BY 用同一列，所以
    * sort=event_count 取到的就是活动最多的那批人（默认是订阅数最多的）。
@@ -65,7 +65,7 @@ export const artistApi = {
   /**
    * 偶像详情。
    *
-   * relations=none：跳过全量 relations（组合艺人能到几百条 ≈ 90KB），
+   * relations=none：跳过全量 relations（组合偶像能到几百条 ≈ 90KB），
    * 成员改走 members 接口分页拉。后端未支持该参数时会忽略它（照旧返回 relations），
    * 前端据此回退，功能不会因此坏掉。
    */

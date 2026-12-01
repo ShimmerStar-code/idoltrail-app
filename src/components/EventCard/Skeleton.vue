@@ -2,7 +2,7 @@
   EventCardSkeleton  活动卡骨架屏
   ─────────────────────────────────────────────
   与 EventCard/index.vue 新结构对应（外层色块 + 白色内层）：
-    头部：60rpx 圆形头像 + 艺人名 + 徽章 + 书签
+    头部：60rpx 圆形头像 + 偶像名 + 徽章 + 书签
     白色内层：标题行（100% + 60%）+ 3 个 chip
 -->
 <template>
@@ -32,8 +32,8 @@ import Skeleton from "@/components/Skeleton/index.vue"
 </script>
 
 <style scoped>
-/* 骨架底色取中性灰（resolveArtistTheme 在无艺人时的返回值），
-   避免加载完成瞬间从灰色跳到某个鲜艳的艺人主题色 */
+/* 骨架底色取中性灰（resolveArtistTheme 在无偶像时的返回值），
+   避免加载完成瞬间从灰色跳到某个鲜艳的偶像主题色 */
 .event-card-skeleton {
   margin: 24rpx 30rpx 0;
   border-radius: 40rpx;

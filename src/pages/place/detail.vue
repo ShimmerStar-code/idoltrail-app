@@ -619,7 +619,7 @@ onLoad(async (options) => {
   line-height: 1;
 }
 
-/* ── Section 标题（与艺人详情页同款） ── */
+/* ── Section 标题（与偶像详情页同款） ── */
 .section-pad {
   margin: 0 30rpx;
 }

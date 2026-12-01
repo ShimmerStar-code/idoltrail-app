@@ -3,18 +3,18 @@
 // 与 countries.ts 的区别（刻意不同，不要合并成一张表）：
 // - countries.ts 是「城市·国家」用的法定国名表，港澳台统一折叠成「中国」
 //   （避免「香港.中国香港」重复）；见该文件顶部注释。
-// - 本表是艺人语境，港澳台是独立的演出地区，保留「中国台湾 / 中国香港」。
+// - 本表是偶像语境，港澳台是独立的演出地区，保留「中国台湾 / 中国香港」。
 //
 // 两层关系（后者派生自前者，加国家只需改 ARTIST_REGION_LABELS）：
-//   ARTIST_REGION_LABELS  艺人所属国家/地区的精确名  → 详情页 tag、组合成员
+//   ARTIST_REGION_LABELS  偶像所属国家/地区的精确名  → 详情页 tag、组合成员
 //   ARTIST_GROUP_LABELS   首页分组标签，SG/MY/TH 合并成「新马泰」 → 偶像首页、下钻页标题
 
 import { COUNTRY_NAMES } from "./countries";
 
-/** ISO 3166-1 alpha-2 → 艺人所属国家/地区中文名 */
+/** ISO 3166-1 alpha-2 → 偶像所属国家/地区中文名 */
 export const ARTIST_REGION_LABELS: Record<string, string> = {
   ...COUNTRY_NAMES,
-  // 港澳台在艺人语境下是独立演出地区，不折叠成「中国」
+  // 港澳台在偶像语境下是独立演出地区，不折叠成「中国」
   TW: "中国台湾",
   HK: "中国香港",
   MO: "中国澳门",

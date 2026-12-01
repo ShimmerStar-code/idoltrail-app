@@ -52,6 +52,11 @@ jobs:
       - name: 协议版本锁校验
         run: npm run check:agreements
 
+      # 活动生命周期跨仓契约：状态取值域 / 桶名 / 文案锁定 /
+      # app-wechat eventMeta.ts 一致性（CI 无兄弟仓时跨仓项自动跳过）。
+      - name: 活动状态契约校验
+        run: npm run check:event-contract
+
       - name: lint
         run: npm run lint
 

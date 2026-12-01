@@ -1,0 +1,55 @@
+通道名称
+通道ID	通道名称	通道类别	提醒等级	提醒方式	通道类型
+push_oplus_category_service	通讯与服务		私信	2	通知栏，锁屏，铃声，振动	默认通道
+push_oplus_category_content	内容与营销		公信	——	通知栏	默认通道
+push_oplus_category_mild	弱提醒通讯与服务消息		私信	1	通知栏	授权通道
+
+push_oplus_category_service的
+消息分类code	消息分类名称
+IM	即时聊天、音频、视频通话
+DEVICE_REMINDER	个人设备提醒
+ORDER	个人订单/物流状态变化
+TODO	个人日程/待办
+SUBSCRIPTION	个人订阅
+ACCOUNT	个人帐号与资产变化
+IMPORTANT_ALARM	设备重要消息提醒
+
+
+push_oplus_category_mild的消息分类code
+IM	即时聊天、音频、视频通话
+DEVICE_REMINDER	个人设备提醒
+ORDER	个人订单/物流状态变化
+TODO	个人日程/待办
+SUBSCRIPTION	个人订阅
+ACCOUNT	个人帐号与资产变化
+
+push_oplus_category_content的消息分类code
+消息分类code	消息分类名称
+NEWS	新闻资讯
+CONTENT	内容推荐
+MARKETING	平台活动
+SOCIAL	社交动态
+
+
+模板ID	标题模板	内容模板	应用ID	应用名称	消息类别	状态	驳回原因	创建人	创建时间	操作
+6b0402ed61874b01493244af	账号安全提醒	您的安全手机号已变更为${phone}$，若非本人操作，请立即修改密码并联系客服	37954296	idoltrail	ACCOUNT(个人帐号与资产变化)	审核通过		昵称013V71qD916K51	2026-11-23 17:10:05	
+查看详情
+删除
+6b04027ef715280148d9d85d	订阅变更提醒	您订阅的${kind}$「${names}$」等有${num}$条更新，点击查看详情	37954296	idoltrail	SUBSCRIPTION(个人订阅)	审核通过		昵称013V71qD916K51	2026-11-23 17:08:14	
+查看详情
+删除
+6b040247f715280148d9d856	${status}$｜${event}$	您订阅的《${event}$》${detail}$	37954296	idoltrail	SUBSCRIPTION(个人订阅)	审核通过		昵称013V71qD916K51	2026-11-23 17:07:19	
+查看详情
+删除
+6b0401abdd0b7c01490d894d	新增场次｜${event}$	您订阅的《${event}$》新增${city}$站：${date}$在${place}$举办，点击查看详情	37954296	idoltrail	SUBSCRIPTION(个人订阅)	审核通过		昵称013V71qD916K51	2026-11-23 17:04:43	
+查看详情
+删除
+6b040175dd0b7c01490d8948	${label}$｜${event}$	您订阅的《${event}$》${detail}$，点击查看详情	37954296	idoltrail	SUBSCRIPTION(个人订阅)	审核通过		昵称013V71qD916K51	2026-11-23 17:03:49	
+查看详情
+删除
+6b04014bf715280148d9d84b	您订阅的${subject}$有新活动啦！	${date}$将在${city}$·${place}$举办${type}$《${event}$》，点击查看详情	37954296	idoltrail	SUBSCRIPTION(个人订阅)	审核通过		昵称013V71qD916K51	2026-11-23 17:03:07	
+查看详情
+删除
+6b018d9add0b7c01490d863f	账号状态	您的登录状态已过期，不再接受推送消息，打开app更新登录状态	37954296	idoltrail	ACCOUNT(个人帐号与资产变化)	审核通过		昵称013V71qD916K51	2026-11-21 20:24:58	
+查看详情
+删除

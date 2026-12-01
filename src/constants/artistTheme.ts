@@ -1,8 +1,8 @@
 /**
- * artistTheme 艺人主题色
+ * artistTheme 偶像主题色
  * ─────────────────────────────────────────────
- * 「一位艺人一个主题色」：活动卡片、艺人详情页、活动详情页、场馆页等
- * 凡是展示该艺人活动的位置，都取同一个色。
+ * 「一位偶像一个主题色」：活动卡片、偶像详情页、活动详情页、场馆页等
+ * 凡是展示该偶像活动的位置，都取同一个色。
  *
  * 取色优先级：
  *   1. 后端 artists.theme_color（运营在后台 Web 配置，#RRGGBB）
@@ -11,7 +11,7 @@
  *   3. theme_color 是板外的任意 hex（外部直接调 API 写入）→ 用 HSL
  *      推导出浅底 + 深墨，保证仍是浅色系且文字可读
  *   4. 没有 theme_color → 按 artist_id 哈希取板内某色，稳定不飘
- *   5. 连艺人都没有（无艺人的活动）→ 中性灰，不参与分配
+ *   5. 连偶像都没有（无偶像的活动）→ 中性灰，不参与分配
  *
  * 后端约定：artists.theme_color 允许 NULL / 空串，含义是「未配置」。
  * 对应 migration 0049_add_artist_theme_color、internal/model/theme_color.go。
@@ -23,7 +23,7 @@
 export interface ArtistTheme {
   /** 浅色背景（卡片色块底色） */
   base: string;
-  /** 浅底上的深色前景（艺人名文字、图标） */
+  /** 浅底上的深色前景（偶像名文字、图标） */
   ink: string;
   /** 色板名称，仅用于调试与后台展示 */
   name: string;
@@ -45,7 +45,7 @@ export const ARTIST_THEME_PALETTE: readonly ArtistTheme[] = [
   { name: "燕麦米", base: "#EDE3D4", ink: "#7A6042" },
 ];
 
-/** 无艺人时的中性色，不参与哈希分配，避免暗示某个艺人的身份色 */
+/** 无偶像时的中性色，不参与哈希分配，避免暗示某个偶像的身份色 */
 export const NEUTRAL_ARTIST_THEME: ArtistTheme = {
   name: "中性灰",
   base: "#E4E5E9",
@@ -157,7 +157,7 @@ function findPaletteByBase(base: string): ArtistTheme | null {
 }
 
 /**
- * 解析艺人主题色。
+ * 解析偶像主题色。
  *
  * 结果记忆化：本函数是纯函数（相同入参必得相同输出），但每次调用都要跑一遍
  * normalizeHex 正则 + 可能的 hexToHsl/hslToHex 转换 + 对象展开。
@@ -169,7 +169,7 @@ function findPaletteByBase(base: string): ArtistTheme | null {
  *    共享引用反而让 Vue 的依赖比对更早短路。若将来有调用方就地修改返回值，
  *    需要改成返回浅拷贝。
  *
- * 缓存必须有上限：key 是「theme_color|artist_id」，取值集合随浏览过的艺人单调增长，
+ * 缓存必须有上限：key 是「theme_color|artist_id」，取值集合随浏览过的偶像单调增长，
  * 没有 TTL 也没有容量限制的话，条目会永久驻留。超过阈值就整表清空
  * （值本身是纯函数产物，清掉只是下次重算，代价可忽略）。
  */

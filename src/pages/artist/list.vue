@@ -106,7 +106,7 @@
             </scroll-view>
           </view>
 
-          <view v-if="store.groupedList.length === 0" class="empty">暂无艺术家</view>
+          <view v-if="store.groupedList.length === 0" class="empty">暂无偶像</view>
         </template>
       </scroll-view>
 
@@ -384,7 +384,7 @@ function byEventCountDesc(a: Artist, b: Artist) {
  * ARTIST_GROUP_LABELS 把 SG/MY/TH 合并成同一个"新马泰"分组，而后端是按
  * 国家各自取前 per 个、按国家分段返回的。拼接起来的一组实际上是
  * "新加坡前 9 + 马来西亚前 9 + 泰国前 9"，整体并不满足降序，
- * 跨国家的艺人需要在这里统一重排。
+ * 跨国家的偶像需要在这里统一重排。
  *
  * 分组之间的顺序也由这里定：后端外层是 ORDER BY country（字母序），
  * 与产品要求的"中日韩美英加巴印新马泰尼日利亚"不一致，
@@ -515,7 +515,7 @@ function viewAll(codes: string[]) {
   /* 可见度：白底 + #ececec 细边框在屏幕上几乎看不见（用户反馈
      「搜索框太低调，都看不见」）。浅灰底也只是亮度差 2%，依旧偏淡。
      改用品牌橙淡底 + 橙色描边 —— 色相差比亮度差更容易被一眼看到，
-     也和页面里其它橙色元素（订阅按钮、贡献榜）呼应。 */
+     也和页面里其它橙色元素（订阅按钮、友人帐）呼应。 */
   background: rgba(254, 165, 0, 0.12);
   border-radius: 44rpx;
   border: 1rpx solid rgba(254, 165, 0, 0.3);

@@ -2,7 +2,20 @@ export interface Event {
   id: number
   title: string
   type: string
+  /**
+   * 活动可见性状态：只有 DRAFT / PUBLISHED。
+   *
+   * ⚠️ 运营态（售票中/已售罄/已结束/已取消）在**场次**上，
+   *    活动级只有服务端聚合出来的 effective_status。
+   */
   status: string
+  /**
+   * 活动有效态（服务端按场次聚合下发，2026-11-30）。
+   *
+   * 取值：ON_SALE / SOLD_OUT / SCHEDULED / TBD / ENDED / CANCELLED。
+   * 缺失时（服务端未升级 / 旧缓存）前端会回落到旧口径自行派生。
+   */
+  effective_status?: string
   poster_url: string
   start_date: string | null
   end_date: string | null
@@ -27,16 +40,16 @@ export interface Event {
   /**
    * 首场城市（英文，如 Beijing）。
    *
-   * 艺人详情接口的 events[] 不带 sessions，只能靠这个字段显示城市胶囊。
+   * 偶像详情接口的 events[] 不带 sessions，只能靠这个字段显示城市胶囊。
    */
   city?: string
   artists?: {
     artist_id?: string
     artist_name: string
     avatar_url?: string
-    /** 艺人主题色 #RRGGBB，后台 Web 端配置；空/缺失表示未配置 */
+    /** 偶像主题色 #RRGGBB，后台 Web 端配置；空/缺失表示未配置 */
     theme_color?: string
-    /** 艺人分类（Person/Group…）与性别，用于默认头像兜底 */
+    /** 偶像分类（Person/Group…）与性别，用于默认头像兜底 */
     type?: string
     gender?: string
   }[]
@@ -49,13 +62,22 @@ export interface EventSession {
   address: string
   city: string
   country: string
+  /**
+   * 场次运营态：TBD / SCHEDULED / ON_SALE / SOLD_OUT / ENDED / CANCELLED。
+   *
+   * ENDED 由服务端定时任务按举办地当地时区自动置（单向，不会自动改回 ON_SALE）；
+   * CANCELLED 是人工终态。
+   */
   status: string
-  /** 关联场馆 ID，为空表示未绑定场馆，无法跳转场馆详情页 */
-  place_id: string
-  /** 场馆经纬度，0 或缺失表示未知，无法调起地图 */
-  latitude: number
-  longitude: number
+  /** 关联场馆 ID，为 null 表示未绑定场馆，无法跳转场馆详情页 */
+  place_id: string | null
+  /** 场馆经纬度，null / 0 表示未知，无法调起地图 */
+  latitude: number | null
+  longitude: number | null
   event_date?: string
+  /** 场次首日 / 末日（YYYY-MM-DD，服务端按 event_times 归集，2026-11-30） */
+  start_date?: string | null
+  end_date?: string | null
   times: { event_date: string; start_time: string; door_time: string }[]
 }
 
@@ -74,6 +96,13 @@ export interface EventContributor {
 export interface EventDetail extends Event {
   description: string
   official_url: string
+  /**
+   * 首次发布时间（RFC3339）。
+   *
+   * 服务端只在「最近更新」里返回**发布之后**的变更，
+   * 这个时间点就是那条线的基准；草稿 / 未发布活动为 null。
+   */
+  published_at?: string | null
   sessions: EventSession[]
   artists: { artist_id?: string; artist_name: string; role_type: string; setlist_order: number; avatar_url?: string; theme_color?: string }[]
   genres: { genre_code: string }[]
@@ -88,4 +117,35 @@ export interface EventDetail extends Event {
   // 以下字段已废弃，保留兼容旧缓存，勿再使用
   comments_count?: number
   collect_count?: number
+}
+
+/**
+ * 活动变更历史（详情页「最近更新」）。
+ *
+ * 与服务端通知文案同源：服务端用同一套 ChangeNotice 生成 summary，
+ * 不会出现「推送一种说法、详情页另一种说法」。
+ */
+export interface EventChange {
+  /** 变更类型：time_change / venue_change / session_change / artist_change / info_change */
+  type: string
+  /** 动作：create / update / remove */
+  action: string
+  /** 变更涉及的场次城市 */
+  session_city?: string
+  /** 变更涉及的场馆 */
+  session_place?: string
+  /** 场次名（运营自定义） */
+  session_name?: string
+  /** 旧值 */
+  old_value?: string
+  /** 新值 */
+  new_value?: string
+  /** 变更的字段名（标题 / 主办方 …） */
+  field_name?: string
+  /** 补充说明 */
+  detail?: string
+  /** 人话摘要（服务端生成，与站内消息/推送正文同源） */
+  summary?: string
+  /** 变更时间 */
+  created_at?: string
 }

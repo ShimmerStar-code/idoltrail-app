@@ -88,5 +88,8 @@ export interface ArtistDetail extends Artist {
     last_event_date?: string
     /** 首场城市（英文，如 Beijing）——该接口不返回 sessions，只能靠它显示城市胶囊 */
     city?: string
+    /** 活动有效态（服务端按全量场次聚合下发，2026-11-30 起）。
+     *  缺该字段时 EventCard 兜底不渲染徽章（绝不渲染 PUBLISHED 字面量） */
+    effective_status?: string
   }[]
 }

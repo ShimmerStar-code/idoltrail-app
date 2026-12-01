@@ -1,4 +1,4 @@
-// 贡献榜接口
+// 友人帐接口
 //
 //   GET /public/rankings?period=all|month|week&page=&page_size=
 //

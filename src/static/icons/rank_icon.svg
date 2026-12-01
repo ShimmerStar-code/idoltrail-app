@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="24px" height="24px" viewBox="0 0 24 24" version="1.1" xmlns="http://www.w3.org/2000/svg">
-    <title>贡献榜</title>
+    <title>友人帐</title>
     <!-- 奖杯：贡献排名 -->
     <g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
         <path d="M7 4.5 L17 4.5 L17 9 A5 5 0 0 1 7 9 Z"

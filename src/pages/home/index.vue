@@ -8,7 +8,7 @@
   这是「安装后大量卸载」的主要成因之一。
 
   新版结构（自上而下）：
-    1. 城市行 + 贡献榜 + 通知铃铛
+    1. 城市行 + 友人帐 + 通知铃铛
     2. 搜索框（聚焦后展开历史 / 热门词面板）
     3. 区域 tab（本地/全国/全球）+ 排序胶囊 + 分类入口
     4. 个性化入口行（登录转化钩子）
@@ -35,10 +35,10 @@
             <image class="city-arrow" src="/static/icons/arrow-down.svg" mode="aspectFit" />
           </view>
           <view class="head-actions">
-            <!-- 贡献榜入口：让用户从首页一眼就能进排行榜 -->
+            <!-- 友人帐入口：让用户从首页一眼就能进排行榜 -->
             <view class="rank-btn" @click="goRanking">
               <image class="rank-btn__icon" src="/static/icons/rank_icon.svg" mode="aspectFit" />
-              <text class="rank-btn__text">贡献榜</text>
+              <text class="rank-btn__text">友人帐</text>
             </view>
             <view class="notice-btn" @click="toggleNotifPanel">
               <image class="notice-icon" src="/static/icons/notice.svg" mode="aspectFit" />
@@ -286,10 +286,7 @@ import {
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { onShow, onPageScroll, onHide, onUnload } from "@dcloudio/uni-app";
 import { GENRES } from "@/constants/genres";
-import {
-  effectiveEventStatus,
-  EVENT_TYPE_OPTIONS,
-} from "@/constants/eventMeta";
+import { EVENT_TYPE_OPTIONS } from "@/constants/eventMeta";
 import { HOT_ARTIST_FALLBACK } from "@/constants/hotArtists";
 import { getStatusBarHeight } from "@/utils/system";
 import { locateCity, type LocatedCity } from "@/utils/location";
@@ -496,7 +493,8 @@ const FEED_PAGE_SIZE = 10;
 
 function buildFeedParams(): Record<string, any> {
   const params: Record<string, any> = {
-    status: "PUBLISHED",
+    // 「live」= 还有未结束场次的活动（服务端按场次聚合，不再是「已发布」这个可见性）
+    status: "live",
     order: sortCode.value,
   };
   if (activeRegion.value === 0) {
@@ -549,18 +547,13 @@ async function reloadFeed(opts: { reset?: boolean } = {}) {
 }
 
 // ── 窗口化渲染 ──────────────────────────────────────────────────
-// 精选/过期派生状态每次渲染按「今天」判定；nowTick 仅在 onShow 时自增，
-// 用于跨天回到本页能即时剔除新过期的条目。
-const nowTick = ref(0);
 /** 「系统推送提醒」入口（已订阅时整块隐藏，状态在 onShow 同步） */
 const pushRemindEntryRef = ref<InstanceType<
   typeof PushRemindEntry
 > | null>(null);
-const feedEvents = computed(() => {
-  void nowTick.value;
-  const l = homeStore.feed?.list ?? [];
-  return l.filter((ev) => effectiveEventStatus(ev) !== "ENDED");
-});
+// ⚠️ feed 内容直接信任服务端（2026-12-01 修 A2）：服务端已按场次聚合
+// 排除已结束的活动，客户端二次过滤（设备时区 + 活动级 end_date）口径不同会误过滤。
+const feedEvents = computed(() => homeStore.feed?.list ?? []);
 
 const {
   visibleItems,
@@ -808,7 +801,7 @@ function loadSearchHistory() {
  * 搜索面板出现的条件：已聚焦 + 还没输入关键词。
  *
  * 旧版还要求「确实有历史记录」，于是新用户点搜索框 → 面板整个不出现，
- * 只剩一个空输入框，看起来像搜索坏了。新版没有历史时展示热门词/热门艺人。
+ * 只剩一个空输入框，看起来像搜索坏了。新版没有历史时展示热门词/热门偶像。
  */
 const showSearchPanel = computed(
   () => searchActive.value && !searchKeyword.value.trim(),
@@ -936,7 +929,7 @@ onMounted(() => {
     notifStore.fetchUnreadCount();
   }
   loadSearchHistory();
-  // 热门艺人：后台预取，不阻塞首屏
+  // 热门偶像：后台预取，不阻塞首屏
   void artistStore.fetchGrouped(9);
 });
 
@@ -986,9 +979,8 @@ onPageScroll(() => {
   }, 100);
 });
 
-// 切走再回（从订阅页/详情页返回）：按当天日期重判过期 + 补拉 feed 与订阅态
+// 切走再回（从订阅页/详情页返回）：解除隐藏标记 + 补拉 feed 与订阅态
 onShow(() => {
-  nowTick.value++; // 触发 feedEvents 重新过滤（跨天回到本页也能即时剔除新过期的"售票中"）
   // 回到前台：解除「切走期间丢弃定位结果」的标记
   homeHidden = false;
   // 埋点：首页曝光（每次回到首页都记一次，反映真实的活跃频次）
@@ -1019,7 +1011,7 @@ onHide(() => {
   // ⚠️ 搜索 store 是**全局单例**，偶像页的搜索会整片覆盖它。
   //   不在这里清的话：首页搜「BLACKPINK」→ 切到「偶像」tab 搜「BTS」
   //   → 偶像页的 searchArtists 把 artists 换成 BTS 的全量、并清空 events/places
-  //   → 切回首页时搜索面板展开着，标题是 BLACKPINK、内容却是 BTS 的艺人，
+  //   → 切回首页时搜索面板展开着，标题是 BLACKPINK、内容却是 BTS 的偶像，
   //     演出/场馆两栏直接消失。
   //   清掉关键词与结果 ⇒ 切回来是干净的默认视图。
   if (searchTimer) {
@@ -1061,7 +1053,7 @@ function toggleNotifPanel() {
 function goEventList() {
   uni.navigateTo({ url: "/pages/event/list" });
 }
-/** 贡献排行榜 */
+/** 友人帐 */
 function goRanking() {
   uni.navigateTo({ url: "/pages/profile/ranking" });
 }
@@ -1131,7 +1123,7 @@ function goSubmit() {
   height: 12rpx;
   margin-left: 4rpx;
 }
-/* 右侧操作区：贡献榜入口 + 通知铃铛 */
+/* 右侧操作区：友人帐入口 + 通知铃铛 */
 .head-actions {
   display: flex;
   align-items: center;

@@ -23,7 +23,7 @@
  *   }
  *
  * 签名算法必须与 Go 侧 signParams 逐字节一致：
- *   参与签名的 key（**固定 8 个，缺一不可**）：
+ *   参与签名的 key（**基础 8 个，缺一不可**）：
  *     appid、clientids、content、payload、title、
  *     xm_channel_id、xm_template_id、xm_template_param
  *   按 key 升序拼成 "appid=x&clientids=a,b&content=c&payload=...&title=t&xm_channel_id=..."
@@ -34,8 +34,28 @@
  *
  * ⚠️ **空值也参与签名**：非小米批次这三个 xm_* 字段是空串，两端都按空串算。
  *   少一个 key 就会验签失败（code=-1），表现为「日志全绿但一条都推不出去」。
- *   ⚠️ 同理**不要给这三个字段新增签名 key**（例如 vivo 回执 id）：
- *   改了 key 集合就必须**同时**更新两端，否则现网云函数与新版后端互相验签失败。
+ *
+ * ⚠️ OPPO 私信通道字段（2026-11 新增）的验签口径 —— **条件扩展**：
+ *   请求里出现**任意一个** op_* key ⇒ 按 8+6 个 key 验签
+ *   （op_channel_id、op_category、op_notify_level、
+ *     op_template_id、op_title_params、op_content_params，空值同样参与）；
+ *   一个 op_* key 都没有 ⇒ 按旧的 8 个 key 验签。
+ *
+ * ⚠️ OPPO 私信批次（带 op_channel_id）**必须走单推接口**：
+ *   OPPO 官方限制「通讯与服务（私信）消息仅支持单推」（个推《多厂商参数》
+ *   注意事项第 1 条），任务模式（list/cid）下发会被 OPPO 侧静默丢弃、
+ *   个推仍报 successed_offline（2026-11-24 实测：回执全绿但设备无通知）。
+ *   本函数对 opOptions 非空的批次自动改用 /push/single/batch/cid（单推族）。
+ *
+ * ⚠️ vivo 模板推送字段（2026-11 新增）的验签口径 —— 与 op_* 同一模式：
+ *   请求里出现**任意一个** vv_* key ⇒ 签名集再加 2 个 key
+ *   （vv_template_id、vv_template_params，空值同样参与）。
+ *
+ *   新版 Go 端**恒定发送全部 16 个 key**（非对应厂商批次 op_* / vv_* 为空串），
+ *   旧版 Go 端一个都不发 ⇒ 两种口径各自确定，**升级顺序必须是
+ *   先部署本云函数、再部署 Go 服务**（反过来新 Go 对旧云函数会 code=-1）。
+ *
+ * ⚠️ 不要再改这套 key 集合：改了就必须再次同步两端部署。
  *   需要新增「全局一个」的厂商参数时，走环境变量（见下）。
  *
  * 为什么必须签名：
@@ -50,9 +70,11 @@
  *                             服务端已按厂商分组，只有小米批次才会带这个字段。
  *   UNIPUSH_XM_TEMPLATE_ID    小米模板 id（/extra/template_id），与 xm_template_param **成对**下发
  *   UNIPUSH_XM_TEMPLATE_PARAM 小米模板填充参数（/extra.template_param，已序列化 JSON 字符串）
- *   UNIPUSH_VV_CALLBACK_ID    vivo 回执 id（/extra/callback.id）。**部署期配置**：
- *                             不进签名 ⇒ 现网云函数与新版后端可以同时在线，
- *                             不存在「改签名 key 导致全量 code=-1」的风险。
+ *   UNIPUSH_VV_CALLBACK_ID    vivo 回执 id（/options/callBackId，值如 11871）。
+ *                             **部署期配置**：不进签名 ⇒ 现网云函数与新版后端
+ *                             可以同时在线，不存在「改签名 key 导致全量 code=-1」
+ *                             的风险。需先在 vivo 控制台把回执地址配为
+ *                             个推 vivo 回执接收地址（见 vivo 文档《消息回执》）。
  *   UNIPUSH_HM_CATEGORY       鸿蒙（HarmonyOS NEXT）通道的**默认**消息分类 category
  *                             （push_channel.harmony.notification.category），
  *                             默认 SUBSCRIPTION（华为已审核通过的订阅类自分类权益）。
@@ -63,6 +85,13 @@
  *                             LOW=资讯营销）。**默认不带**（荣耀默认按营销类）；
  *                             需荣耀开发者平台「消息自分类权益」开通后才可配 NORMAL，
  *                             未开通就带属违规套用。同样走环境变量、不进签名。
+ *   UNIPUSH_HW_CATEGORY       华为安卓（EMUI / 安卓双框架）通道的**默认**消息分类
+ *                             category（/message/android/notification/category）。
+ *                             **默认不带**（华为按资讯营销类处理）；需华为开发者平台
+ *                             「消息自分类权益」开通后才可配 SUBSCRIPTION，
+ *                             未开通就带属违规套用。个别类型复用鸿蒙的
+ *                             HM_CATEGORY_BY_TYPE 映射覆盖（同一套华为分类体系）。
+ *                             走环境变量、不进签名。
  *   UNIPUSH_OP_CATEGORY       OPPO 内容与营销（公信）通道的分类（NEWS / CONTENT /
  *                             MARKETING / SOCIAL），默认 CONTENT（内容推荐）；
  *                             announcement 固定映射 MARKETING。
@@ -141,8 +170,9 @@ const MAX_PAYLOAD = 800
 //   这些开关的「正确值」是**唯一**的，配错就是静默故障 ——
 //   日志全绿、服务端回执 successed_offline，用户却什么都收不到：
 //   · DIRECT_NOTIFICATION=false ⇒ 走扩展库 transmission 形态 ⇒ 不建系统通知栏；
-//   · USE_TASK_MODE=false ⇒ 单播模式设备离线时没有承载离线投递计划
-//     ⇒ 厂商通道拿不到任务 ⇒ App 被杀后既没通知栏也没有厂商流量；
+//   · USE_TASK_MODE=false ⇒ 走逐台单推（single/cid）：单推同样支持离线投递
+//     （ttl + strategy 对单推与任务模式同语义），只是每批多 N 次 HTTP，
+//     除 OPPO 私信批次（仅支持单推，见 sendNotificationSingle）外没有收益；
 //   · FORCE_NOTIFICATION=true ⇒ 服务端强制建栏 ⇒ 客户端监听不到消息内容
 //     ⇒ 消息中心列表与角标都不刷新（提示与刷新只能二选一）；
 //   · ALLOW_LEGACY_FALLBACK=true ⇒ 回退路径不建通知栏
@@ -269,24 +299,83 @@ function verify(event) {
   const xmTemplateId = String((event && event.xm_template_id) || '').trim()
   const xmTemplateParam = String((event && event.xm_template_param) || '')
 
+  // OPPO 私信通道（通讯与服务）字段。
+  //
+  // op_channel_id / op_category / op_notify_level：通道与分类（私信通道
+  //   只允许 SUBSCRIPTION/ACCOUNT/… 那套分类，与公信通道的 CONTENT/MARKETING 不通用）。
+  // op_template_id / op_title_params / op_content_params：私信模板 id 与
+  //   标题/正文参数（**已序列化的 JSON 字符串**，OPPO 要求标题与正文分开传）。
+  //
+  // 为什么参与签名：与 xm_* 同理 —— 这些字段决定消息的落地通道与展示文案。
+  const opChannelId = String((event && event.op_channel_id) || '').trim()
+  const opCategory = String((event && event.op_category) || '').trim()
+  const opNotifyLevel = String((event && event.op_notify_level) || '').trim()
+  const opTemplateId = String((event && event.op_template_id) || '').trim()
+  const opTitleParams = String((event && event.op_title_params) || '')
+  const opContentParams = String((event && event.op_content_params) || '')
+
+  // vivo 系统消息模板字段。
+  //
+  // vv_template_id：审核通过的 vivo 模板 id（Getui VV 槽位
+  //   /templateNotification/templateId，配 /header/message-type=4）。
+  // vv_template_params：模板变量（**已序列化的 JSON 字符串**，扁平的
+  //   {"keywords1":"..."} 对象 —— vivo 把标题与正文变量混在一个 map 里）。
+  //
+  // 为什么参与签名：与 xm_*/op_* 同理 —— 这些字段决定通知栏展示文案。
+  const vvTemplateId = String((event && event.vv_template_id) || '').trim()
+  const vvTemplateParams = String((event && event.vv_template_params) || '')
+
   if (!appid) return fail(-2, '缺少 appid')
   if (clientids.length === 0) return fail(-2, '缺少 clientids 或为空')
   if (!title) return fail(-2, '缺少 title')
   if (!content) return fail(-2, '缺少 content')
 
-  const expected = signParams(
-    {
-      appid: appid,
-      clientids: clientids.join(','),
-      content: content,
-      payload: payload,
-      title: title,
-      xm_channel_id: xmChannelId,
-      xm_template_id: xmTemplateId,
-      xm_template_param: xmTemplateParam
-    },
-    secret
-  )
+  // hasOpFields：请求里**是否存在** op_* 字段（区别于「值为空」）。
+  //
+  // ⚠️ 它同时是验签口径的开关（见文件头注释）：
+  //   新版 Go 端恒定发送全部 6 个 op_* key（空值也发送）⇒ 按 8+6 验签；
+  //   旧版 Go 端一个都不发 ⇒ 按旧的 8 个 key 验签。两种口径各自确定，
+  //   且「剥离 op_* 字段」会让签名对不上（新 Go 的签名里含 op_*），不可降级伪造。
+  const hasOpFields =
+    !!(event &&
+      (event.op_channel_id !== undefined ||
+        event.op_category !== undefined ||
+        event.op_notify_level !== undefined ||
+        event.op_template_id !== undefined ||
+        event.op_title_params !== undefined ||
+        event.op_content_params !== undefined))
+
+  // hasVvFields：与 hasOpFields 同一模式的验签口径开关（见文件头注释）。
+  //   新版 Go 端恒定发送全部 2 个 vv_* key（空值也发送）⇒ 签名集 +2；
+  //   旧版 Go 端一个都不发 ⇒ 按不含 vv_* 的口径验签。两种口径各自确定。
+  const hasVvFields =
+    !!(event &&
+      (event.vv_template_id !== undefined ||
+        event.vv_template_params !== undefined))
+
+  const signBase = {
+    appid: appid,
+    clientids: clientids.join(','),
+    content: content,
+    payload: payload,
+    title: title,
+    xm_channel_id: xmChannelId,
+    xm_template_id: xmTemplateId,
+    xm_template_param: xmTemplateParam
+  }
+  if (hasOpFields) {
+    signBase.op_channel_id = opChannelId
+    signBase.op_category = opCategory
+    signBase.op_notify_level = opNotifyLevel
+    signBase.op_template_id = opTemplateId
+    signBase.op_title_params = opTitleParams
+    signBase.op_content_params = opContentParams
+  }
+  if (hasVvFields) {
+    signBase.vv_template_id = vvTemplateId
+    signBase.vv_template_params = vvTemplateParams
+  }
+  const expected = signParams(signBase, secret)
   const received = String((event && event.sign) || '')
   // timingSafeEqual 要求两长度相同，先比较长度
   const expectedBuf = Buffer.from(expected, 'utf8')
@@ -319,6 +408,18 @@ function verify(event) {
     xmChannelId: xmChannelId,
     xmTemplateId: xmTemplateId,
     xmTemplateParam: xmTemplateParam,
+    // OPPO 私信通道字段（空值 = 非 OPPO 批次 / 走公信兜底）
+    opChannelId: opChannelId,
+    opCategory: opCategory,
+    opNotifyLevel: opNotifyLevel,
+    opTemplateId: opTemplateId,
+    opTitleParams: opTitleParams,
+    opContentParams: opContentParams,
+    hasOpFields: hasOpFields,
+    // vivo 模板推送字段（空值 = 非 vivo 批次 / 走运营消息兜底）
+    vvTemplateId: vvTemplateId,
+    vvTemplateParams: vvTemplateParams,
+    hasVvFields: hasVvFields,
     // hasXmFields：请求里**是否存在** xm_* 字段（区别于「值为空」）。
     //
     // ⚠️ 这是"是否小米批次"的判据：服务端按厂商分组下发，
@@ -383,7 +484,7 @@ function clampTitle(str, max, warnings, label) {
  *      iv. 不支持未分配的 Unicode 字符。
  *
  * 为什么要在这里净化（而不是让业务侧保证）：
- *   模板参数来自业务数据（活动标题、艺人名、场地名……），
+ *   模板参数来自业务数据（活动标题、偶像名、场地名……），
  *   其中出现 emoji（🎤🎸）/ 装饰符号是常态。
  *   小米侧一旦判定参数非法会**整条拒收**，表现是「入队成功但设备收不到」，
  *   服务端无任何错误日志 ⇒ 极难排查。
@@ -636,6 +737,30 @@ function resolveHmCategory(payloadObj) {
   return String(process.env.UNIPUSH_HM_CATEGORY || '').trim() || 'SUBSCRIPTION'
 }
 
+// 华为安卓（EMUI / 安卓双框架）离线通道的消息分类 category
+// （push_channel HW 的 /message/android/notification/category）。
+//
+// 与鸿蒙（resolveHmCategory）是**同一套华为自分类体系**，取值一致
+// （SUBSCRIPTION / ACCOUNT / MARKETING…）：华为的自分类权益按应用开通，
+// 安卓与鸿蒙共用同一批复结果，按类型的覆盖映射因此直接复用
+// HM_CATEGORY_BY_TYPE。
+//
+// ⚠️ 门控语义与 UNIPUSH_HO_IMPORTANCE 一致（默认不下发）：
+//   权益未开通前**不配** UNIPUSH_HW_CATEGORY ⇒ 返回空串、不下发 category
+//   （华为按资讯营销类处理）；「携带未开通权益的 category 属违规，
+//   将面临限制应用发送消息等处罚」⇒ 确认开通后再配 SUBSCRIPTION。
+//   与鸿蒙不同：鸿蒙的 category 是个推 harmony.notification 的必填字段
+//   所以必须给默认值；安卓 HW 槽位没有必填要求，「留空」是合法选项。
+function resolveHwCategory(payloadObj) {
+  const def = String(process.env.UNIPUSH_HW_CATEGORY || '').trim().toUpperCase()
+  if (!def) return ''
+  const t = payloadObj && typeof payloadObj === 'object' ? String(payloadObj.type || '').trim() : ''
+  if (Object.prototype.hasOwnProperty.call(HM_CATEGORY_BY_TYPE, t)) {
+    return HM_CATEGORY_BY_TYPE[t]
+  }
+  return def
+}
+
 // OPPO 消息分类（/channel_id + /category + /notify_level）。
 //
 // OPPO 把消息分为「内容与营销」（公信，默认通道，**无需申请**）与
@@ -671,6 +796,76 @@ function resolveOpCategory(payloadObj) {
 // OPPO 公信渠道 id（OPUSH 后台登记），可用环境变量覆盖。
 function resolveOpChannelId() {
   return String(process.env.UNIPUSH_OP_CHANNEL_ID || '').trim() || 'push_oplus_category_content'
+}
+
+// 构造 OP 槽位（options.android.ups.notification.options.OP）。
+//
+// 两条路径（直连 / 扩展库）共用同一口径：
+//   opOpt 非空（OPPO 私信批次）⇒ 用请求里的私信通道字段：
+//     /channel_id + /category + /notify_level + /private_msg_template_id
+//     + /private_title_parameters + /private_content_parameters。
+//     ⚠️ OPPO 要求模板参数是 **JSON 对象**（不是字符串），且标题/正文分开传；
+//        传字符串会被 OPPO 侧判参数非法。
+//   opOpt 为空 ⇒ 公信通道兜底（行为与接入私信通道前完全一致）。
+function buildOpSlot(payloadObj, opOpt) {
+  if (!opOpt) {
+    return {
+      '/channel_id': resolveOpChannelId(),
+      '/category': resolveOpCategory(payloadObj),
+      '/notify_level': 1
+    }
+  }
+  const slot = {
+    '/channel_id': opOpt.channelId,
+    '/category': opOpt.category,
+    '/notify_level': opOpt.notifyLevel
+  }
+  if (opOpt.templateId) {
+    slot['/private_msg_template_id'] = opOpt.templateId
+    if (opOpt.titleParams) {
+      try {
+        slot['/private_title_parameters'] = JSON.parse(opOpt.titleParams)
+      } catch (e) { /* sanitizeTemplateParam 已保证合法 JSON，这里是双保险 */ }
+    }
+    if (opOpt.contentParams) {
+      try {
+        slot['/private_content_parameters'] = JSON.parse(opOpt.contentParams)
+      } catch (e) { /* 同上 */ }
+    }
+  }
+  return slot
+}
+
+// 构造 VV 槽位（options.android.ups.notification.options.VV）。
+//
+// 两条路径（直连 / 扩展库）共用同一口径：
+//   vvOpt 非空（vivo 系统消息批次）⇒ 模板推送：
+//     /header/message-type=4 + /templateNotification/templateId
+//     + /templateNotification/templateParams。
+//     ⚠️ Getui 文档：用模板推送时**不传 /category**（分类由模板归属的通道决定）；
+//        templateParams 是 **JSON 对象**（不是字符串），key 必须正好是
+//        模板里的变量名（keywordsN），多传少传都会被 vivo 侧拒收。
+//   vvOpt 为空 ⇒ 运营消息兜底（不带模板字段，与接入模板前行为一致）。
+//
+// 回执 id（/options/callBackId）两种形态都带：
+//   vivo 侧统计到达/折损要用；接入了个推 vivo 回执时此参数**必填**，
+//   值来自环境变量 UNIPUSH_VV_CALLBACK_ID（部署期配置，不进签名）。
+function buildVvSlot(vvOpt, vvCallbackId) {
+  const slot = {}
+  if (vvCallbackId) {
+    slot['/options/callBackId'] = vvCallbackId
+  }
+  if (!vvOpt || !vvOpt.templateId) {
+    return slot
+  }
+  slot['/header/message-type'] = 4
+  slot['/templateNotification/templateId'] = vvOpt.templateId
+  if (vvOpt.params) {
+    try {
+      slot['/templateNotification/templateParams'] = JSON.parse(vvOpt.params)
+    } catch (e) { /* sanitizeTemplateParam 已保证合法 JSON，这里是双保险 */ }
+  }
+  return slot
 }
 
 // 取 appid：优先请求传入，其次环境变量。
@@ -764,14 +959,14 @@ function buildNotificationIntent(pushConfig, title, content, payloadObj, encoded
   return intent
 }
 
-// 直接向 Getui 下发一条通知消息（push_message.notification）。
+// 构造直连下发的公共请求（**不含 audience**：任务模式一整批共用一个，
+// 单推模式每台设备一个，由调用方补）。
 //
-// 用任务模式（/push/list/message + /push/list/cid）而不是单播（/push/single/cid）：
-//   单播的语义是「此刻在线才投递」，设备离线时这条消息没有承载离线投递计划，
-//   厂商通道拿不到任务，于是 App 被杀后既没通知栏、也没有任何厂商通道流量。
-//   任务模式会建立一条带离线时效的推送任务，由 Getui 投给厂商通道（小米），
-//   这正是 DCloud 后台推送能做到离线送达的路径。
-async function sendNotificationDirect(appid, pushConfig, clientIds, title, content, payloadObj, options, opts) {
+// ⚠️ 离线投递与接口形态无关：settings.ttl（默认 2 小时）+ strategy
+//   对任务模式（list/cid）与单推（single/cid）同语义 —— 设备离线时
+//   都由厂商通道承载。旧注释「单播 = 此刻在线才投递、离线没有承载」
+//   的说法是错的（2026-11-24 按个推 REST 文档纠正）。
+async function prepareDirectRequest(appid, pushConfig, title, content, payloadObj, options, opts) {
   const cfg = opts || {}
   // Getui 侧的 appid 才是 URL 里要用的那个：
   // pushConfig.appId 是个推应用 id（21 位），与 DCloud AppID（__UNI__ 开头）不是一回事，
@@ -815,6 +1010,11 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
     VV: {},
     OP: {}
   }
+  // 华为消息分类：自分类权益开通后由 UNIPUSH_HW_CATEGORY 门控（见 resolveHwCategory）。
+  const hwCategory = resolveHwCategory(payloadObj)
+  if (hwCategory) {
+    upsOptions.HW['/message/android/notification/category'] = hwCategory
+  }
   if (options && options.android && options.android.XM) {
     Object.assign(upsOptions.XM, options.android.XM)
   }
@@ -824,16 +1024,11 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
   if (xmChannelId) {
     upsOptions.XM['/extra.channel_id'] = xmChannelId
   }
-  // vivo 回执 id：带上才能拿到 vivo 侧的到达/折损统计。
-  //
-  // ⚠️ 取自**环境变量**（部署期配置），不是逐条消息参数：
-  //   它是 vivo 开放平台登记的回执 id（全局一个），
-  //   放进请求协议就得改签名 key 集合 ⇒ 现网云函数与新版后端互相验签失败
-  //   ⇒ 全量推送 code=-1。环境变量不影响签名，两端可同时在线。
+  // vivo 槽位：系统消息批次走模板推送（/header/message-type=4 + 模板字段），
+  // 否则运营消息兜底；回执 id（/options/callBackId）两种形态都带。
+  // 取值约束与「为什么走环境变量而不是逐条消息参数」见 buildVvSlot 的注释。
   const vvCallbackId = String(process.env.UNIPUSH_VV_CALLBACK_ID || '').trim()
-  if (vvCallbackId) {
-    upsOptions.VV['/extra/callback.id'] = vvCallbackId
-  }
+  upsOptions.VV = buildVvSlot(cfg.vvOptions || null, vvCallbackId)
   // 荣耀（HONOR）消息分类：/android/notification/importance = LOW / NORMAL。
   //
   // 荣耀把消息分为「服务与通讯」（NORMAL：锁屏+通知栏+铃声震动，量级宽）与
@@ -853,11 +1048,9 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
   if (hoImportance === 'NORMAL' || hoImportance === 'LOW') {
     upsOptions.HO['/android/notification/importance'] = hoImportance
   }
-  // OPPO 消息分类（内容与营销通道，默认通道无需申请）。
-  // channel_id / category / notify_level=1 的取值约束见 resolveOpCategory 的注释。
-  upsOptions.OP['/channel_id'] = resolveOpChannelId()
-  upsOptions.OP['/category'] = resolveOpCategory(payloadObj)
-  upsOptions.OP['/notify_level'] = 1
+  // OPPO 槽位：私信批次用请求里的通道/模板字段，否则公信通道兜底。
+  // 取值约束见 buildOpSlot 与 resolveOpCategory 的注释。
+  upsOptions.OP = buildOpSlot(payloadObj, cfg.opOptions || null)
   // settings：strategy 决定走哪条通道，ttl 决定离线保留时长。
   //   default=1 在线走个推通道 / 离线走厂商通道
   //   default=3 只走个推通道（用于验证「请求体本身能否出通知栏」）
@@ -870,12 +1063,11 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
   if (ttl > 0) {
     settings.ttl = ttl
   }
-  const requestBody = {
+  const base = {
     request_id: crypto.createHash('md5')
-      .update(String(Date.now()) + Math.ceil(1e7 * Math.random()) + getuiAppid + clientIds.join(','))
+      .update(String(Date.now()) + Math.ceil(1e7 * Math.random()) + getuiAppid + title)
       .digest('hex'),
     group_name: '',
-    audience: { cid: clientIds },
     settings: settings,
     push_message: { notification: notification },
     push_channel: {
@@ -942,16 +1134,26 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
       ...httpOpts,
       data: data
     })
+  return { getuiAppid: getuiAppid, base: base, post: post }
+}
+
+// 任务模式（/push/list/message + /push/list/cid）下发一条通知消息。
+//
+// 适用：除 OPPO 私信批次外的所有批次 —— OPPO 通讯与服务（私信）仅支持
+// 单推（见 sendNotificationSingle 的注释），走这里会被 OPPO 侧静默丢弃。
+async function sendNotificationDirect(appid, pushConfig, clientIds, title, content, payloadObj, options, opts) {
+  const p = await prepareDirectRequest(appid, pushConfig, title, content, payloadObj, options, opts)
+  const requestBody = Object.assign({}, p.base, { audience: { cid: clientIds } })
 
   // 第一步：建任务，拿到 taskid
-  const msgRes = await post('/push/list/message', requestBody)
+  const msgRes = await p.post('/push/list/message', requestBody)
   const msgBody = msgRes && msgRes.data
   if (!msgBody || msgBody.code !== 0 || !msgBody.data || !msgBody.data.taskid) {
     return { body: msgBody, requestBody: requestBody, stage: 'list/message' }
   }
   const taskid = msgBody.data.taskid
   // 第二步：把 cid 绑到任务上
-  const cidRes = await post('/push/list/cid', {
+  const cidRes = await p.post('/push/list/cid', {
     audience: { cid: clientIds },
     taskid: taskid,
     is_async: false,
@@ -970,6 +1172,58 @@ async function sendNotificationDirect(appid, pushConfig, clientIds, title, conte
     stage: 'list/cid',
     delivery: delivery,
   }
+}
+
+// 单推族接口（toSingle）下发。
+//
+// 为什么需要：OPPO 官方限制「通讯与服务（私信）消息仅支持单推」
+// （个推《多厂商参数》注意事项第 1 条、《厂商通道限额&QPS说明》同述）。
+// 任务模式（list/cid）下发的私信模板消息：个推接受并报 successed_offline，
+// 但 OPPO 侧按规则**静默丢弃**——表现为「回执全绿但用户收不到」
+// （2026-11-24 实测确认：同一设备公信通道任务模式可达、私信通道任务模式不可达）。
+//
+// singleMode：
+//   'batch'  ⇒ /push/single/batch/cid（批量单推，msg_list ≤ 200，仍是单推族）
+//   'single' ⇒ 逐台 /push/single/cid（A/B 验证用，区分两种单推形态的厂商行为）
+//
+// ⚠️ 单推同样支持离线投递（settings.ttl + strategy 与任务模式同语义），
+//   设备离线时由厂商通道承载 —— 「单播 = 仅在线」的旧认知是错的。
+//
+// request_id 必须逐台唯一（重复会导致消息丢失）：在 base.request_id
+// 的基础上拼 cid 再取 md5（32 位，落在官方 10~32 位限制内）。
+const SINGLE_BATCH_MAX = 200
+
+async function sendNotificationSingle(appid, pushConfig, clientIds, title, content, payloadObj, options, opts, singleMode) {
+  const p = await prepareDirectRequest(appid, pushConfig, title, content, payloadObj, options, opts)
+  const buildMsg = (cid) =>
+    Object.assign({}, p.base, {
+      request_id: crypto.createHash('md5').update(p.base.request_id + ':' + cid).digest('hex'),
+      audience: { cid: [cid] }
+    })
+  const delivery = []
+  let lastBody = null
+  if (singleMode === 'single') {
+    for (const cid of clientIds) {
+      const msg = buildMsg(cid)
+      const res = await p.post('/push/single/cid', msg)
+      lastBody = res && res.data
+      if (!lastBody || lastBody.code !== 0) {
+        return { body: lastBody, requestBody: msg, stage: 'single/cid', delivery: delivery }
+      }
+      for (const d of deliveryList(collectDeliveryStatuses(lastBody.data, {}))) delivery.push(d)
+    }
+    return { body: lastBody, requestBody: p.base, stage: 'single/cid', delivery: delivery }
+  }
+  for (const c of chunk(clientIds, SINGLE_BATCH_MAX)) {
+    const msgList = c.map(buildMsg)
+    const res = await p.post('/push/single/batch/cid', { is_async: false, msg_list: msgList })
+    lastBody = res && res.data
+    if (!lastBody || lastBody.code !== 0) {
+      return { body: lastBody, requestBody: msgList, stage: 'single/batch/cid', delivery: delivery }
+    }
+    for (const d of deliveryList(collectDeliveryStatuses(lastBody.data, {}))) delivery.push(d)
+  }
+  return { body: lastBody, requestBody: p.base, stage: 'single/batch/cid', delivery: delivery }
 }
 
 // 调试用：查询任务的逐台送达明细（Getui 回执）。
@@ -1158,25 +1412,69 @@ exports.main = async (event, context) => {
       : { t: Date.now(), probe: 'direct_test' }
     // payload 在 intent 里是否做 URL 编码：裸 JSON 里的 {} " : 会与 intent:// URI 语法冲突
     const payloadEncoded = String((rawEvent && rawEvent.payload_encode) || '0') === '1'
+    // OPPO 私信通道 / vivo 模板推送字段（调试透传，debug 入口不参与签名）：
+    // 带上即可在真机上验证「OPPO 通讯与服务（私信）/ vivo 系统消息」的
+    // 真实下发形态 —— 厂商通道是否接受模板、任务模式（list/cid）是否可达。
+    const dtWarnings = []
+    let opOptions = null
+    const dtOpChannelId = String((rawEvent && rawEvent.op_channel_id) || '').trim()
+    if (dtOpChannelId) {
+      const level = Number(String((rawEvent && rawEvent.op_notify_level) || '').trim())
+      opOptions = {
+        channelId: dtOpChannelId,
+        category: String((rawEvent && rawEvent.op_category) || '').trim().toUpperCase() || 'SUBSCRIPTION',
+        notifyLevel: level === 1 || level === 2 || level === 16 ? level : 1,
+        templateId: String((rawEvent && rawEvent.op_template_id) || '').trim(),
+        titleParams: sanitizeTemplateParam(String((rawEvent && rawEvent.op_title_params) || ''), dtWarnings),
+        contentParams: sanitizeTemplateParam(String((rawEvent && rawEvent.op_content_params) || ''), dtWarnings)
+      }
+    }
+    let vvOptions = null
+    const dtVvTemplateId = String((rawEvent && rawEvent.vv_template_id) || '').trim()
+    if (dtVvTemplateId) {
+      vvOptions = {
+        templateId: dtVvTemplateId,
+        params: sanitizeTemplateParam(String((rawEvent && rawEvent.vv_template_params) || ''), dtWarnings)
+      }
+    }
     const opts = {
       strategyDefault: Number((rawEvent && rawEvent.strategy) || 0),
       ttl: Number((rawEvent && rawEvent.ttl) || 0),
       xmChannelId: String((rawEvent && rawEvent.xm_channel_id) || ''),
       payloadEncoded: payloadEncoded,
-      clickType: String((rawEvent && rawEvent.click_type) || 'intent')
+      clickType: String((rawEvent && rawEvent.click_type) || 'intent'),
+      opOptions: opOptions,
+      vvOptions: vvOptions
     }
+    // mode=task（默认，/push/list/cid 任务模式）/ single（逐台 /push/single/cid）/
+    // single_batch（/push/single/batch/cid）—— 用于 A/B 验证
+    // 「OPPO 通讯与服务（私信）仅支持单推」的厂商侧行为。
+    const dtMode = String((rawEvent && rawEvent.mode) || 'task').trim().toLowerCase()
     try {
-      const r = await sendNotificationDirect(
-        resolvedAppidGuess(rawEvent),
-        pushConfig,
-        [cid],
-        title,
-        body,
-        payloadObj,
-        { android: {} },
-        opts
-      )
-      return { code: 0, message: 'ok', opts: opts, title: title, result: r }
+      const r =
+        dtMode === 'single' || dtMode === 'single_batch'
+          ? await sendNotificationSingle(
+              resolvedAppidGuess(rawEvent),
+              pushConfig,
+              [cid],
+              title,
+              body,
+              payloadObj,
+              { android: {} },
+              opts,
+              dtMode === 'single' ? 'single' : 'batch'
+            )
+          : await sendNotificationDirect(
+              resolvedAppidGuess(rawEvent),
+              pushConfig,
+              [cid],
+              title,
+              body,
+              payloadObj,
+              { android: {} },
+              opts
+            )
+      return { code: 0, message: 'ok', mode: dtMode, opts: opts, warnings: dtWarnings, title: title, result: r }
     } catch (err) {
       return fail(-7, '直连下发异常：' + ((err && err.message) || String(err)))
     }
@@ -1283,6 +1581,42 @@ exports.main = async (event, context) => {
   // 违反会被整条拒收且无任何日志 ⇒ 统一在下发前净化。
   const xmTemplateParam = sanitizeTemplateParam(rawTemplateParam, warnings)
 
+  // OPPO 私信通道（通讯与服务）：请求带 op_channel_id ⇒ 这是 OPPO 批次
+  // （服务端已按厂商分组），用请求里的私信通道字段下发；
+  // 否则走公信通道兜底（resolveOpChannelId / resolveOpCategory，行为不变）。
+  //
+  // ⚠️ 模板参数与 xm 同一套净化规则（禁 emoji / 截长 / 禁纯空格）——
+  //   OPPO 没有公布独立的参数约束，复用最严口径，宁严勿宽。
+  // ⚠️ notify_level 只认 1/2/16，其余按 1：
+  //   2/16 属通讯与服务通道能力（未申请就带会被拒收），
+  //   服务端只会在私信批次里给 2（见 notification_oppo.go）。
+  let opOptions = null
+  if (v.hasOpFields && v.opChannelId) {
+    const level = Number(v.opNotifyLevel)
+    opOptions = {
+      channelId: v.opChannelId,
+      category: v.opCategory.toUpperCase() || 'SUBSCRIPTION',
+      notifyLevel: level === 1 || level === 2 || level === 16 ? level : 1,
+      templateId: v.opTemplateId,
+      titleParams: sanitizeTemplateParam(v.opTitleParams, warnings),
+      contentParams: sanitizeTemplateParam(v.opContentParams, warnings)
+    }
+  }
+
+  // vivo 系统消息模板：请求带 vv_template_id ⇒ 这是 vivo 系统消息批次
+  // （服务端已按厂商分组），走模板推送（/header/message-type=4）；
+  // 否则 VV 槽位只带回执 id，走运营消息兜底（行为不变）。
+  //
+  // ⚠️ 模板参数与 xm/op 同一套净化规则（禁 emoji / 截长 / 禁纯空格）——
+  //   vivo 没有公布独立的参数约束，复用最严口径，宁严勿宽。
+  let vvOptions = null
+  if (v.hasVvFields && v.vvTemplateId) {
+    vvOptions = {
+      templateId: v.vvTemplateId,
+      params: sanitizeTemplateParam(v.vvTemplateParams, warnings)
+    }
+  }
+
   // 任务模式（list/cid）：建立带离线时效的推送任务，设备离线时由厂商通道投递。
   const useTaskMode = USE_TASK_MODE
   // payload 在 intent 里是否 URL 编码。裸 JSON 的 {} " : 会与 intent:// URI 语法冲突，
@@ -1333,15 +1667,10 @@ exports.main = async (event, context) => {
     if (!androidOptions.XM) androidOptions.XM = {}
     androidOptions.XM['/extra/template_param'] = xmTemplateParam
   }
-  // vivo 回执 id：带上才能拿到 vivo 侧的到达/折损统计。
-  //
-  // ⚠️ 走**环境变量**而不是逐条消息参数：它是 vivo 开放平台登记的回执 id（全局一个）。
-  //   若放进请求协议就得改签名 key 集合 ⇒ 现网云函数与新版后端互相验签失败
-  //   ⇒ 全量推送 code=-1。环境变量不影响签名，两端都能同时在线。
+  // vivo 槽位：与直连路径同一口径（系统消息批次走模板推送，否则运营消息兜底；
+  // 回执 id 两种形态都带）。取值约束见 buildVvSlot 的注释。
   const vvCallbackId = String(process.env.UNIPUSH_VV_CALLBACK_ID || '').trim()
-  if (vvCallbackId) {
-    androidOptions.VV = { '/extra/callback.id': vvCallbackId }
-  }
+  androidOptions.VV = buildVvSlot(vvOptions, vvCallbackId)
   // 荣耀消息分类与角标：与直连路径（sendNotificationDirect）同一口径，
   // importance 由 UNIPUSH_HO_IMPORTANCE 门控（需荣耀自分类权益已开通）。
   const hoOptions = {
@@ -1353,12 +1682,19 @@ exports.main = async (event, context) => {
     hoOptions['/android/notification/importance'] = hoImportance
   }
   androidOptions.HO = hoOptions
-  // OPPO 消息分类（内容与营销通道，与直连路径同一口径）。
-  androidOptions.OP = {
-    '/channel_id': resolveOpChannelId(),
-    '/category': resolveOpCategory(payload),
-    '/notify_level': 1
+  // 华为消息分类与角标：与直连路径（prepareDirectRequest）同一口径，
+  // category 由 UNIPUSH_HW_CATEGORY 门控（需华为自分类权益已开通）。
+  const hwOptions = {
+    '/message/android/notification/badge/add_num': 1,
+    '/message/android/notification/badge/class': 'io.dcloud.PandoraEntry'
   }
+  const hwCategory = resolveHwCategory(payload)
+  if (hwCategory) {
+    hwOptions['/message/android/notification/category'] = hwCategory
+  }
+  androidOptions.HW = hwOptions
+  // OPPO 槽位：与直连路径同一口径（私信批次走请求字段，否则公信兜底）。
+  androidOptions.OP = buildOpSlot(payload, opOptions)
   if (Object.keys(androidOptions).length > 0) {
     messageExtras.options = { android: androidOptions }
   }
@@ -1369,15 +1705,14 @@ exports.main = async (event, context) => {
   if (xmTemplateParam && !xmTemplateId) {
     warnings.push('已设置小米 template_param 但 template_id 为空：小米要求成对下发，本次只带 param')
   }
-  // mustReport: true 让扩展库走 /push/list/cid（任务模式）而不是 /push/single/cid（单播）。
+  // mustReport: true 让扩展库走 /push/list/cid（任务模式）而不是 /push/single/cid（单推）。
   //
-  // 为什么需要：单播（single）在语义上是「此刻设备在线才投递」，
-  // 设备离线时这条消息没有承载离线投递计划，厂商通道拿不到任务，
-  // 于是 App 被杀后既没通知栏、也没有任何厂商通道流量。
-  // 任务模式（list）会建立一条带离线时效的任务，由 Getui 按 strategy 投给厂商通道。
+  // 两种模式都支持离线投递（settings.ttl + strategy 对两者同语义），
+  // 任务模式的价值是「一批一次 HTTP + 聚合 taskid」；
+  // ⚠️ OPPO 私信批次是例外：OPPO 通讯与服务仅支持单推，见 sendNotificationSingle。
   //
   // 注意：list/cid 走的是「先建任务再绑 cid」两步接口，返回值里才有 taskId；
-  // 单播返回的是每台设备的即时状态。两者 errCode 都是 0 才算成功。
+  // 单推返回的是每台设备的即时状态（也各自带 taskid）。两者 errCode 都是 0 才算成功。
   if (useTaskMode) {
     messageExtras.mustReport = true
   }
@@ -1391,10 +1726,29 @@ exports.main = async (event, context) => {
     xm_template_id: xmTemplateId || null,
     xm_template_param_present: !!xmTemplateParam,
     vv_callback_id: vvCallbackId || null,
+    // vivo 系统消息批次（模板推送）的实际下发形态；null = 运营消息兜底
+    vv_template: vvOptions
+      ? {
+          template_id: vvOptions.templateId,
+          params_present: !!vvOptions.params
+        }
+      : null,
     hm_category: resolveHmCategory(payload),
     ho_importance: String(process.env.UNIPUSH_HO_IMPORTANCE || '').trim().toUpperCase() || null,
-    op_category: resolveOpCategory(payload),
-    op_channel_id: resolveOpChannelId(),
+    hw_category: resolveHwCategory(payload) || null,
+    op_category: opOptions ? opOptions.category : resolveOpCategory(payload),
+    op_channel_id: opOptions ? opOptions.channelId : resolveOpChannelId(),
+    // OPPO 私信批次（通讯与服务通道）的实际下发形态；null = 公信兜底
+    op_private: opOptions
+      ? {
+          template_id: opOptions.templateId || null,
+          notify_level: opOptions.notifyLevel,
+          title_params_present: !!opOptions.titleParams,
+          content_params_present: !!opOptions.contentParams
+        }
+      : null,
+    // OPPO 私信批次是否走单推接口（OPPO 通讯与服务仅支持单推，见 sendNotificationSingle）
+    op_single_push: !!opOptions,
     task_mode: useTaskMode,
     payload_encoded: payloadEncoded,
     click_type: clickType,
@@ -1458,16 +1812,13 @@ exports.main = async (event, context) => {
         if (xmChannelId) xmOptions['/extra.channel_id'] = xmChannelId
         if (xmTemplateId) xmOptions['/extra.template_id'] = xmTemplateId
         if (xmTemplateParam) xmOptions['/extra.template_param'] = xmTemplateParam
-        const direct = await sendNotificationDirect(
-          appid,
-          pushConfig,
-          batch,
-          title,
-          content,
-          payload || {},
-          Object.keys(xmOptions).length > 0 ? { android: { XM: xmOptions } } : null,
-          { strategyDefault: strategyDefault, ttl: 7200000, xmChannelId: xmChannelId, payloadEncoded: payloadEncoded, clickType: clickType }
-        )
+        // OPPO 私信批次（opOptions 非空）：OPPO 通讯与服务通道仅支持单推
+        // （见 sendNotificationSingle 的注释），任务模式会被 OPPO 静默丢弃。
+        const directOpts = { strategyDefault: strategyDefault, ttl: 7200000, xmChannelId: xmChannelId, payloadEncoded: payloadEncoded, clickType: clickType, opOptions: opOptions, vvOptions: vvOptions }
+        const xmDirectOptions = Object.keys(xmOptions).length > 0 ? { android: { XM: xmOptions } } : null
+        const direct = opOptions
+          ? await sendNotificationSingle(appid, pushConfig, batch, title, content, payload || {}, xmDirectOptions, directOpts, 'batch')
+          : await sendNotificationDirect(appid, pushConfig, batch, title, content, payload || {}, xmDirectOptions, directOpts)
         const body = direct.body || {}
         const code = body.code
         if (code === 0 || code === undefined || code === null) {
@@ -1494,7 +1845,7 @@ exports.main = async (event, context) => {
           if (v.debugRequestBody) result.request_body = direct.requestBody
           results.push(result)
           console.log(
-            `[unipush-send] batch ${i} (direct notification) ok, ${batch.length} 台, taskid=${direct.taskid || ''}` +
+            `[unipush-send] batch ${i} (direct notification, ${direct.stage || 'list/cid'}) ok, ${batch.length} 台, taskid=${direct.taskid || ''}` +
             (result.request_id ? `, request_id=${result.request_id}` : '') +
             (result.delivery_summary
               ? `, 回执 delivered=${result.delivery_summary.delivered} ignored=${result.delivery_summary.ignored} failed=${result.delivery_summary.failed}`

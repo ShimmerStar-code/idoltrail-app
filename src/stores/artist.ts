@@ -18,7 +18,7 @@ export const useArtistStore = defineStore('artist', () => {
   const groupedList    = ref<Artist[]>([])
   const groupedLoading = ref(true)
   let   groupedFetchedAt = 0
-  // 服务端缓存 24h，但管理端改艺人会主动失效后端缓存，所以这里只要在
+  // 服务端缓存 24h，但管理端改偶像会主动失效后端缓存，所以这里只要在
   // 合理间隔内不发重复请求即可。新数据由后端的每日重算 + 管理端失效两条路径提供，
   // 客户端不需要 30 秒就拉一次（那会把一次 40KB 的响应变成每 30 秒一次）。
   const GROUPED_STALE_MS = 10 * 60 * 1000
@@ -86,7 +86,7 @@ export const useArtistStore = defineStore('artist', () => {
   let _detailSeq = 0
   async function fetchDetail(id: string) {
     const seq = ++_detailSeq
-    // relations=none：组合艺人的 relations 全量能到几百条（AKB48 436 条 ≈ 90KB），
+    // relations=none：组合偶像的 relations 全量能到几百条（AKB48 436 条 ≈ 90KB），
     // 成员走 /artists/:id/members 分页接口拉，详情里就不带这坨数据了。
     // 后端尚未支持该参数时会忽略它，详情页据此回退到 relations，功能不坏。
     const data = await artistApi.detail(id, { relations: 'none' })

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { eventApi } from '@/api/event'
+import type { EventListParams } from '@/api/event'
 import type { Event, EventDetail } from '@/types/event'
 import type { PageResult } from '@/types'
 import { GENERIC_AUDIENCE_NOTICE } from '@/constants/eventMeta'
@@ -96,7 +97,7 @@ export const useEventStore = defineStore('event', () => {
   const likedMap = ref<Record<number, boolean>>({})
   const likesCountMap = ref<Record<number, number>>({})
 
-  async function fetchList(params: Record<string, any> = {}) {
+  async function fetchList(params: EventListParams = {}) {
     const cacheKey = JSON.stringify(params)
     // ⚠️ 这段必须在自增 _listSeq 之前：同签名的在途请求持有自己的 seq，
     // 这里若再 bump 一次，那个请求回来就会因 `seq !== _listSeq` 被整条丢弃，
@@ -113,7 +114,7 @@ export const useEventStore = defineStore('event', () => {
     }
   }
 
-  async function runFetchList(params: Record<string, any>, cacheKey: string) {
+  async function runFetchList(params: EventListParams, cacheKey: string) {
     // ⚠️ seq 必须先于缓存判断自增：
     // 缓存命中时若不使旧请求失效，"慢请求 A + 缓存命中 B" 组合下
     // A 回来时 seq 仍等于 _listSeq，下面的防护形同虚设，
@@ -156,7 +157,7 @@ export const useEventStore = defineStore('event', () => {
   }
 
   /** 加载下一页并 append 到当前 list，供触底加载更多使用（不走缓存） */
-  async function loadMore(params: Record<string, any> = {}) {
+  async function loadMore(params: EventListParams = {}) {
     if (loadingMore.value) return // 防抖：正在加载时忽略
     if (loading.value) return // fetchList 正在替换列表，此时追加会污染新列表
     if (!hasMore.value) return // 已全部加载

@@ -113,7 +113,7 @@ export function getGenreByCode(code: string): GenreItem | undefined {
 /**
  * 流派 code → 中文文案。
  *
- * 首页标签区显示的是「日音/韩音」，艺人详情页此前直接吐裸码 `JPOP`，
+ * 首页标签区显示的是「日音/韩音」，偶像详情页此前直接吐裸码 `JPOP`，
  * 同一份数据两种语言，这里统一到 GENRES 的 label。
  * 未知 code（后端可能有细分流派）回退原值，至少不显示成空白。
  */

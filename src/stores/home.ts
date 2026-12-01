@@ -20,6 +20,7 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { eventApi } from '@/api/event'
+import type { EventListParams } from '@/api/event'
 import type { Event } from '@/types/event'
 import type { PageResult } from '@/types'
 
@@ -75,7 +76,7 @@ export const useHomeStore = defineStore('home', () => {
    *
    * @param params 筛选条件，必须含 order（排序口径）——不同 order 返回的是不同的行集合
    */
-  async function fetchFeed(params: Record<string, any> = {}) {
+  async function fetchFeed(params: EventListParams = {}) {
     const cacheKey = JSON.stringify(params)
     const inflight = _inFlight.get(cacheKey)
     if (inflight) return inflight
@@ -90,7 +91,7 @@ export const useHomeStore = defineStore('home', () => {
     }
   }
 
-  async function runFetch(cacheKey: string, params: Record<string, any>) {
+  async function runFetch(cacheKey: string, params: EventListParams) {
     // ⚠️ seq 必须先于缓存判断自增：缓存命中时若不使旧请求失效，
     // 「慢请求 A + 缓存命中 B」组合下 A 回来时 seq 仍等于 _seq，
     // 旧筛选条件的数据会覆盖用户刚看到的新结果。
@@ -125,7 +126,7 @@ export const useHomeStore = defineStore('home', () => {
   }
 
   /** 加载下一页并 append（翻页请求直接访问网络，合并结果回写当前筛选缓存） */
-  async function loadMore(params: Record<string, any> = {}) {
+  async function loadMore(params: EventListParams = {}) {
     if (loadingMore.value) return
     if (loading.value) return
     if (!hasMore.value) return
@@ -166,7 +167,7 @@ export const useHomeStore = defineStore('home', () => {
   }
 
   /** 下拉刷新：跳过缓存强制重拉 */
-  async function refreshFeed(params: Record<string, any> = {}) {
+  async function refreshFeed(params: EventListParams = {}) {
     _cache.delete(JSON.stringify(params))
     await fetchFeed(params)
   }

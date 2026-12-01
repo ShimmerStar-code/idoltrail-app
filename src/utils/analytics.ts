@@ -27,8 +27,19 @@ import { setLatencyReporter } from '@/utils/request'
 const KEY_QUEUE = 'fans:analytics:queue'
 /** 首次安装标记 */
 const KEY_FIRST_LAUNCH = 'fans:analytics:first_launch'
-/** 来源渠道（分享回流 / 推送落地等） */
+/** 来源渠道（外链回流 / 推送点击 / 分享动作） */
 const KEY_SOURCE = 'fans:analytics:source'
+
+/**
+ * 启动参数里可能带的渠道标记（外链 / scheme / universal link 回流）。
+ *
+ * 取值是运营约定的短标识（如 wechat_moments / douyin / weibo），
+ * 后台「维度拆分 → 来源渠道」按这个字段分组。
+ */
+const LAUNCH_SOURCE_KEYS = ['src', 'source', 'from', 'channel']
+
+/** source 字段入库长度上限（后端 analytics_events.source 是 VARCHAR(32)） */
+const SOURCE_MAX_LEN = 32
 
 /** 队列上限：超出丢弃最旧的（无限增长会把 storage 撑爆） */
 const MAX_QUEUE = 200
@@ -76,6 +87,14 @@ let lastFlushFailAt = 0
 const eventRate = new Map<string, { sec: number; count: number }>()
 
 /**
+ * 来源渠道是否「待落盘」。
+ *
+ * 落盘时机必须等到**隐私同意之后** —— 埋点的硬约束是「同意前不落盘」，
+ * 而启动参数里的 src 在 onLaunch 时就能读到（早于同意弹窗）。
+ */
+let sourceDirty = false
+
+/**
  * 初始化埋点会话。
  *
  * 由 App.vue 的 onLaunch 调用。**幂等**：重复调用不会重置 session_id，
@@ -97,10 +116,67 @@ export function initAnalytics(): void {
     uni.setStorageSync(KEY_FIRST_LAUNCH, '1')
   }
 
-  source = String(uni.getStorageSync(KEY_SOURCE) || '')
+  // 来源渠道：优先用本次启动参数（外链回流），没有则用上次记住的
+  const launchSource = readLaunchSource()
+  if (launchSource) {
+    source = launchSource
+    // 同意前只留在内存里，等用户同意后再落盘
+    sourceDirty = true
+  } else {
+    source = String(uni.getStorageSync(KEY_SOURCE) || '')
+  }
 
   // 注入接口耗时上报器（注入式，避免 request.ts ↔ analytics.ts 循环依赖）
   setLatencyReporter(reportRequestLatency)
+}
+
+/**
+ * 从启动参数里读渠道标记。
+ *
+ * 覆盖两种入口：
+ *   - 冷启动：uni.getLaunchOptionsSync()
+ *   - 热启动：uni.getEnterOptionsSync()（从后台被外链再次拉起）
+ *
+ * ⚠️ 只读**用户自己点进来的链接参数**，不碰设备标识，不涉及个人信息。
+ */
+function readLaunchSource(): string {
+  try {
+    const uniAny = uni as any
+    const optionsList: any[] = []
+    if (typeof uniAny.getEnterOptionsSync === 'function') {
+      optionsList.push(uniAny.getEnterOptionsSync())
+    }
+    if (typeof uniAny.getLaunchOptionsSync === 'function') {
+      optionsList.push(uniAny.getLaunchOptionsSync())
+    }
+    for (const opts of optionsList) {
+      const query = opts?.query
+      if (!query || typeof query !== 'object') continue
+      for (const key of LAUNCH_SOURCE_KEYS) {
+        const raw = query[key]
+        if (typeof raw === 'string' && raw.trim()) {
+          return raw.trim().slice(0, SOURCE_MAX_LEN)
+        }
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return ''
+}
+
+/**
+ * 来源渠道落盘（只在已同意隐私政策时执行）。
+ */
+function persistSourceIfAllowed(): void {
+  if (!sourceDirty || !source) return
+  if (!hasPrivacyConsent()) return
+  try {
+    uni.setStorageSync(KEY_SOURCE, source)
+    sourceDirty = false
+  } catch (e) {
+    // ignore
+  }
 }
 
 /**
@@ -141,6 +217,9 @@ export function track(event: AnalyticsEventName, props?: Record<string, any>): v
       carry.forEach((p) => enqueue(p))
     }
 
+    // 同意后才允许把来源渠道落盘（见 sourceDirty 的说明）
+    persistSourceIfAllowed()
+
     enqueue(payload)
   } catch (e) {
     // 埋点失败绝不影响主流程
@@ -170,15 +249,28 @@ export function sessionDurationMs(): number {
 }
 
 /**
- * 记录来源渠道（分享回流 / 推送落地）。
+ * 记录来源渠道（外链回流 / 推送点击 / 分享动作）。
  *
  * 只在本次会话内生效 + 落盘一次（下次启动仍然保留，
  * 方便归因「这个用户是从哪个渠道来的」）。
+ *
+ * ⚠️ 落盘受隐私同意约束：同意之前只留在内存里，
+ *    同意后再由 track() 里的 persistSourceIfAllowed() 落盘。
+ *
+ * 取值约定（后台「维度拆分 → 来源渠道」按这个分组）：
+ *   - 外链回流：启动参数里的 src（wechat_moments / douyin / …）
+ *   - 'push'：用户点了推送通知进来
+ *   - 'share'：本次会话里用户主动发起了分享
+ *     （App 端没有深链能力，分享**带回** App 的场景不存在，
+ *      这个值表示「会话内有分享动作」，不是「分享回流」）
  */
 export function setAnalyticsSource(value: string): void {
   try {
-    source = value
-    if (value) uni.setStorageSync(KEY_SOURCE, value)
+    const v = String(value || '').trim().slice(0, SOURCE_MAX_LEN)
+    if (!v) return
+    source = v
+    sourceDirty = true
+    persistSourceIfAllowed()
   } catch (e) {
     // ignore
   }

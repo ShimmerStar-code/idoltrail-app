@@ -13,8 +13,8 @@ import type {
 } from '@/types/subscription'
 
 export const subscriptionApi = {
-  // ── 艺人 ──
-  /** 只取已订阅艺人 id 数组（最快路径，给「按钮反显」用） */
+  // ── 偶像 ──
+  /** 只取已订阅偶像 id 数组（最快路径，给「按钮反显」用） */
   myArtistIds: () => request<{ ids: string[] }>('/subscriptions/artists?ids_only=true'),
   /** 完整卡片列表（偶像 tab 主数据） */
   myArtists: () => request<{ list: ArtistCardVO[] }>('/subscriptions/artists'),
@@ -53,7 +53,7 @@ export const subscriptionApi = {
 
   // ── 活动 ──
   /** 只取已订阅活动 id 数组（最快路径，给全站星标反显用）。
-   *  与艺人/城市同一套 ids_only 约定；后端不区分 ongoing/expired，反显也不需要。 */
+   *  与偶像/城市同一套 ids_only 约定；后端不区分 ongoing/expired，反显也不需要。 */
   myEventIds: () => request<{ ids: string[] }>('/subscriptions/events?ids_only=true'),
   myEvents: (status: 'ongoing' | 'expired', page = 1, page_size = 20) =>
     request<EventListEnvelope>('/subscriptions/events', {

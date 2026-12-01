@@ -4,7 +4,7 @@
   与 Subscribe/EventSubCard.vue 几何一致:
     outer:    border-radius 24rpx, padding 20rpx 20rpx 24rpx, margin-bottom 24rpx
               中性灰背景(原始卡有 5 色调色板,骨架保持中性占位)
-    head:     60rpx 圆形头像 + ~220×36 艺人名 + 60×32 NEW 徽章 + 56×56 圆形书签
+    head:     60rpx 圆形头像 + ~220×36 偶像名 + 60×32 NEW 徽章 + 56×56 圆形书签
     body:     白色内框,圆角 18rpx,padding 24rpx 26rpx 22rpx
               标题 1 行 + 3 个 chip
 -->

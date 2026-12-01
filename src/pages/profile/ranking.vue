@@ -1,7 +1,7 @@
 <!--
-  pages/profile/ranking  贡献榜
+  pages/profile/ranking  友人帐
   ─────────────────────────────────────────────
-  入口:  个人中心「贡献榜」/ 上传情报页「贡献榜」
+  入口:  个人中心「友人帐」/ 上传情报页「友人帐」
 
   作用: 肯定「上传情报（众包演出线索）」的用户 —— 情报被运营核实收录后计入贡献，
         排名次、给出「感谢您的分享」的反馈，
@@ -19,14 +19,14 @@
   口径（与后端一致, 不要在页面里另算一套）:
     - 排序依据 = 运营核实收录的情报条数（每条 10 星币）
     - 月榜 / 周榜按「被收录」的时间算, 与计入星币的时间一致
-    - 星币只是贡献榜的记分, 不兑换任何实物或权益, 文案里不要写成「赚星币」
+    - 星币只是友人帐的记分, 不兑换任何实物或权益, 文案里不要写成「赚星币」
 -->
 <template>
   <PageLayout>
     <view class="page">
       <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
         <uni-icons type="left" size="large" color="#333" @click="goBack" />
-        <text class="nav-title">贡献榜</text>
+        <text class="nav-title">友人帐</text>
         <view class="nav-rule" @click="openRule">
           <uni-icons type="info" size="16" color="#8A8F99" />
           <text class="nav-rule__text">规则</text>
@@ -36,7 +36,7 @@
       <scroll-view scroll-y class="scroll-body" @scrolltolower="loadMore">
         <!-- Hero -->
         <view class="hero">
-          <text class="hero-title">贡献榜</text>
+          <text class="hero-title">友人帐</text>
           <view class="tabs">
             <view
               v-for="t in PERIODS"
@@ -279,11 +279,11 @@
         class="rule-popup"
       >
         <view class="rule">
-          <text class="rule__title">贡献榜规则</text>
+          <text class="rule__title">友人帐规则</text>
           <view class="rule__list">
             <text class="rule__item"
               >1. 你在「上传情报」里提交的演出线索，经运营人工核实并收录进 App 后，
-              记为 1 条贡献，计 10 星币。星币只是贡献榜的记分，不兑换任何实物或权益。</text
+              记为 1 条贡献，计 10 星币。星币只是友人帐的记分，不兑换任何实物或权益。</text
             >
             <text class="rule__item"
               >2. 排名按贡献条数从多到少排列；条数相同时，先达成的人排在前面。</text
@@ -400,7 +400,7 @@ const periodLabel = computed(() => {
  * 榜单里的 star_coins 是**按周期派生**的（条数 × 10），不是账户里的累计值；
  * 贡献者卡片 / 主页里的 star_coins 才是 user_profiles 的真实累计。
  *
- * star_coins 是 App 里**唯一的贡献值口径**（后端 0074 已停用旧的 contribution 列，
+ * star_coins 是 App 里**唯一的星币口径**（= 贡献值，同一个概念；后端 0074 已停用旧的 contribution 列，
  * 那是捐赠累计金额、单位是分，与星币量纲不同，两者并排展示会让用户无法理解）。
  *
  * 页面上只用星币图标 + 数字表示，不再写「累计星币 / 本期星币」——

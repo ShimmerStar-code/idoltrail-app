@@ -23,7 +23,7 @@
       {
          "path": "pages/artist/detail",
          "style": {
-            "navigationBarTitleText": "艺术家详情",
+            "navigationBarTitleText": "偶像详情",
             "navigationStyle": "custom"
          }
       },
@@ -121,7 +121,7 @@
       {
          "path": "pages/profile/ranking",
          "style": {
-           "navigationBarTitleText": "贡献榜",
+           "navigationBarTitleText": "友人帐",
            "navigationStyle": "custom"
          }
       },

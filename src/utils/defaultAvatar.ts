@@ -3,8 +3,8 @@
  *
  * 背景
  * ─────
- * 后端 model.ResolveAvatar 会把「库里没有头像」的艺人填成 OSS 默认图地址，
- * 于是偶像首页这种一次渲染 9 × N 个艺人的页面，会对同一张
+ * 后端 model.ResolveAvatar 会把「库里没有头像」的偶像填成 OSS 默认图地址，
+ * 于是偶像首页这种一次渲染 9 × N 个偶像的页面，会对同一张
  * https://.../avatar/default/boy.png 反复发几十次网络请求——
  * 同一张图下载几十遍，白白吃流量、拖慢首屏，弱网下还会看到一片空白。
  *
@@ -45,7 +45,7 @@ export function bundledDefaultAvatar(key: DefaultAvatarKey): string {
  *
  * 口径对齐后端 model.IsDefaultAvatarURL（path 含 `/avatar/default/`）。
  * 这里不用「4 个 URL 全等集合」是刻意的：OSS 域名会变、URL 也可能带查询参数
- * （如图片处理参数），全等集合会全部漏判，然后每个艺人各拉一次默认图。
+ * （如图片处理参数），全等集合会全部漏判，然后每个偶像各拉一次默认图。
  */
 export function isDefaultAvatarUrl(url?: string): boolean {
   return !!url && url.indexOf('/avatar/default/') >= 0
@@ -64,7 +64,7 @@ const FILENAME_KEYS: Record<string, DefaultAvatarKey> = {
  *
  * 存在的理由：部分精简 VO（如 types/subscription.ts 的 EventBrief.artist）
  * 只下发 avatar_url，没有 type/gender。没有这条兜底，
- * 订阅页活动卡片上的女艺人 / 组合会被统一渲染成男头像。
+ * 订阅页活动卡片上的女偶像 / 组合会被统一渲染成男头像。
  * 后端 ResolveAvatar 已经按 type+gender 算过，这里反推的结果同样是可信的。
  */
 export function defaultAvatarKeyFromUrl(url?: string): DefaultAvatarKey | null {

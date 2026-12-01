@@ -220,6 +220,43 @@ uni-app 的 **JS 启动比原生晚**，三方 SDK（uni-push / 厂商通道 / W
 > 「目前设置 custom 模式策略，并不能完全避免在弹出隐私提示框之前读取设备信息……
 > 碰到此问题的开发者请先使用 template 模式解决」。
 
+### 活动运营态：下沉到场次，客户端只认服务端下发的 `effective_status`（2026-11-30）
+
+**服务端模型**（改完这四仓要同批上线，口径不能撕裂）：
+
+| 层 | 字段 | 含义 |
+|----|------|------|
+| 活动 | `events.status` | **只剩可见性**：`DRAFT` / `PUBLISHED` |
+| 活动 | `effective_status`（接口下发） | **派生**的活动态：按场次聚合 |
+| 场次 | `event_sessions.status` | 运营态：`TBD/SCHEDULED/ON_SALE/SOLD_OUT/ENDED/CANCELLED` |
+
+- 活动聚合优先级：`DRAFT > 全取消CANCELLED > 全结束ENDED > ON_SALE > SOLD_OUT > SCHEDULED > TBD`。
+- `ENDED` **只**由服务端定时任务按举办地当地时区自动置（单向，不会自动改回售票中）；
+  人工可改的只有 `TBD/SCHEDULED/ON_SALE/SOLD_OUT/CANCELLED`。
+- **没有「延期」**：延期 = 改场次日期。
+- C 端列表/搜索的筛选值是**桶名**（`live/on_sale/sold_out/ended/cancelled/all`），不是状态码；
+  服务端把老的 `PUBLISHED/ENDED/CANCELLED` 兼容映射到桶，`POSTPONED` 直接 400。
+
+**客户端红线**：
+
+- ❌ 不要用 `events.status` / `end_date` 自己推导「售票中 / 已结束」——那是两端口径漂移的来源。
+  一律读服务端下发的 `effective_status`（`constants/eventMeta.ts` 的 `effectiveEventStatus()`）。
+  该函数在字段缺失时（服务端未升级 / 旧缓存）**回落**到旧口径自派生，只是兜底，不是主路径。
+- ❌ 不要在客户端把 `effective_status` 当成「可见性」用：活动是否可见由服务端决定
+  （`DRAFT` 对外不可见，接口 404）。
+- 徽章文案/配色：`EVENT_EFFECTIVE_STATUS_OPTIONS`（活动）+ `SESSION_STATUS_LABEL`（场次），
+  都在 `src/constants/eventMeta.ts`；**不要**在页面里另写一份映射表。
+- 场次行要显示状态标签（`sessionStatusTag()`）：售票中不标（常态），售罄/结束/取消/定档才标。
+- `idoltrail-app` 与 `idoltrail-wechat` 的 `src/constants/eventMeta.ts` **必须完全一致**
+  （两端无共享代码）：改完用 hash/diff 校验（历史上小程序漏过场次 `CANCELLED` 分支）。
+
+**三库现状与优化路线**：[`docs/event-lifecycle-architecture.md`](docs/event-lifecycle-architecture.md)
+—— 记录了活动生命周期在 server / app / admin-web 三仓的完整实现现状、
+**「改一处必须同步几处」对照表**（状态语义散落 4~7 处）、问题清单与 P0/P1/P2 优化路线，
+以及「面向对象理念是否适用」的判断。
+§10 是**第三方审计报告的逐条核验结果**（含 12 条误判清单）。
+**改动状态语义前先读该文档的 §5.1 对照表与 §9 红线。**
+
 ### 权限：必须由用户主动触发才申请
 
 - **定位**：首页与首屏**只走 IP 粗定位**（不申请任何系统权限）；
@@ -1092,18 +1129,54 @@ npm run lint         # eslint .
 npm run build:app    # App 资源构建，产物 dist/build/app
 ```
 
-### Serena MCP 直连客户端（内置 serena 卡死时）
+### Serena MCP 直连客户端（内置 serena 卡死 / 想避开宿主实例时）
 
-内置 serena MCP 报 `MCP error -32001: Request timed out` 时，改用 server 仓的直连客户端
-（同一套 serena，只是新起一个进程，毫秒级返回）：
+内置 serena MCP 报 `MCP error -32001: Request timed out`，或不想用宿主托管的常驻实例时，
+改用 **monorepo 根 `serena/` 目录里的直连客户端**（同一套 serena，自己新起一个短生命周期进程，
+用完即退；项目根 / 语言服务器都在命令行里显式控制，多仓联调互不干扰）：
 
 ```bash
 pip install mcp   # 一次性依赖
-python ../idoltrail-server-main/scripts/tools/serena_mcp.py find \
+python ..\serena\serena_mcp.py find \
   --file src/pages/event/detail.vue --name loadChanges --body
 ```
 
-说明见 `../idoltrail-server-main/docs/agent-tools/serena-mcp-python.md`。
+子命令：`overview` / `find` / `find-refs` / `grep` / `read` / `diagnostics` / `list-dir` /
+`find-file` / `replace` / `batch`（单进程跑多个操作，省启动开销；单次调用约 4s）
+以及两个本地命令：`setup`（写目标仓的语言服务器开关）、`health`（确认语言服务器起来了）。
+
+**两个必须的前提**（缺了会直接报错，不是静默降级）：
+
+1. **必须显式传 `--agent-interface tools`**（脚本已内置）：
+   serena 2.x 默认是 `repl` 接口，MCP 只暴露 3 个工具
+   （`activate_project` / `initial_instructions` / `serena_repl`），
+   直接调 `get_symbols_overview` 会报 `Unknown tool: get_symbols_overview`。
+2. **项目必须启用语言服务器**：
+   `.serena/project.yml` 里 `language_servers: []` 时，所有符号类工具
+   （`find_symbol` / `get_symbols_overview` / `find_referencing_symbols`）会报
+   `No language servers available in the manager`。
+   本仓库在 `.serena/project.local.yml`（被 `.serena/.gitignore` 忽略，不入库）里开了：
+
+   ```yaml
+   language_servers:
+     - typescript   # *.ts / *.tsx
+     - vue          # *.vue SFC（Volar）；不需要 .vue 符号能力时删掉这一行
+   ```
+
+   首次调用时 solidlsp 会自动 npm 安装 `typescript` / `typescript-language-server` /
+   `@vue/language-server`（一次性，装到 serena 自己的资源目录）。
+   ⚠️ 开了 `vue` 后单次调用从 ~4s 涨到 ~14s（Volar 要拉起自己的 tsserver）；
+   只查 `.ts` 时把 `vue` 那行删掉更划算。
+
+其它注意：
+
+- **`grep` 的 `--include` 要写 `**/*.ts`**：写 `*.ts` 匹配不到子目录（会静默返回 0 个文件）。
+- **内置 serena MCP 的项目根是 monorepo 根**（不是本仓库），
+  用它查本仓库文件时相对路径要带 `idoltrail-app/` 前缀；
+  直连客户端默认按 cwd 自动探测仓根，路径不用加前缀。
+- 完整说明见 `../serena/README.md`（含各仓语言服务器对照表与故障排查表）；
+  server 仓另有一份早期副本 `../idoltrail-server-main/scripts/tools/serena_mcp.py`，
+  缺 `--agent-interface tools`，在 serena 2.x 下会报 `Unknown tool`，统一以 `../serena/` 为准。
 
 ### Go 后端改动的验证走 WSL
 

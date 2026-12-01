@@ -38,15 +38,9 @@
           :class="{ 'notif-item--unread': !item.isRead }"
           @click="onItemClick(item)"
         >
-          <view class="item-left">
-            <view class="type-dot" :style="{ background: typeColor(item.type) }" />
-          </view>
           <view class="item-body">
             <view class="item-top-row">
               <text class="item-title">{{ item.title }}</text>
-              <view class="type-tag" :style="{ background: typeColor(item.type) }">
-                <text class="type-tag-text">{{ typeLabel(item.type) }}</text>
-              </view>
             </view>
             <text class="item-content">{{ item.content }}</text>
             <text class="item-time">{{ formatTime(item.createdAt) }}</text>
@@ -65,8 +59,8 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import { useNotificationStore } from '@/stores/notification'
-import { notificationTypeLabel, notificationTypeColor, notificationTargetUrl } from '@/api/notification'
-import type { Notification, NotificationType } from '@/types/notification'
+import { notificationTargetUrl } from '@/api/notification'
+import type { Notification } from '@/types/notification'
 
 const props = defineProps<{
   visible: boolean
@@ -94,7 +88,8 @@ async function onItemClick(item: Notification) {
   // 通知正文已在面板/消息中心可读，留着面板反而像「点了没反应」。
   emit('close')
   if (!url) return
-  // 跳转口径与消息页、推送点击一致（relatedType 分派 + source=notification）
+  // 跳转口径与消息页、推送点击一致（relatedType 分派 + source=notification；
+  // 活动变更类通知的 relatedType 恒为 event ⇒ 一律跳活动详情页）
   uni.navigateTo({ url })
 }
 
@@ -119,14 +114,6 @@ async function onClearAll() {
 function goToMessages() {
   emit('close')
   uni.navigateTo({ url: '/pages/profile/messages' })
-}
-
-function typeLabel(type: NotificationType) {
-  return notificationTypeLabel[type] ?? '通知'
-}
-
-function typeColor(type: NotificationType) {
-  return notificationTypeColor[type] ?? 'rgba(151,217,216,1)'
 }
 
 function formatTime(iso: string) {
@@ -191,22 +178,15 @@ function formatTime(iso: string) {
 }
 .notif-item:active { background: rgba(245,245,245,1); }
 .notif-item--unread { background: rgba(248,255,248,1); }
-.item-left { padding-top: 12rpx; flex-shrink: 0; }
-.type-dot { width: 12rpx; height: 12rpx; border-radius: 50%; }
 .item-body { flex: 1; min-width: 0; }
 .item-top-row { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; margin-bottom: 6rpx; }
 .item-title { flex: 1; font-size: 24rpx; font-weight: 600; color: rgba(51,51,51,1); line-height: 1.4; }
-.type-tag {
-  border-radius: 8rpx;
-  padding: 0 10rpx;
-  height: 34rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+/* 长正文两行截断：聚合消息的完整明细可能上百字，撑爆面板（点开看全文） */
+.item-content {
+  font-size: 22rpx; color: rgba(100,100,100,1); line-height: 1.5; display: block; margin-bottom: 6rpx;
+  overflow: hidden; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
-.type-tag-text { font-size: 16rpx; font-weight: 600; color: #fff; line-height: 1; }
-.item-content { font-size: 22rpx; color: rgba(100,100,100,1); line-height: 1.5; display: block; margin-bottom: 6rpx; }
 .item-time { font-size: 20rpx; color: rgba(180,180,180,1); }
 .view-all {
   display: flex; justify-content: center; padding: 20rpx;

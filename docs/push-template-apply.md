@@ -6,8 +6,9 @@
 > 设计口径：从场景重新梳理，**不复用旧模板**（M12865/66/67、P25546/47/48/49、M12853/54/55 全部弃用）。
 > 内容结构相同的场景已合并复用：**13 个通知场景 → 7 个模板**。
 >
-> 文案同时适用于华为/荣耀/OPPO/vivo（这些厂商不需要模板，标题正文自由填写，
-> 直接复用本文档的渲染示例口径）；模板参数形态仅为小米要求。
+> 文案同时适用于华为/荣耀（这两家不需要模板，标题正文自由填写，
+> 直接复用本文档的渲染示例口径）；模板参数形态是小米/vivo/**OPPO（私信通道）**的要求，
+> 三家各自的变量语法与申请清单见下方对应章节（小米 `{$xxx$}`、vivo `{{keywordsN}}`、OPPO `${xxx}$`）。
 
 ---
 
@@ -15,7 +16,7 @@
 
 | # | 模板名 | 小米分类（channel） | 参数 | 覆盖场景 | 优先级 |
 |---|--------|--------------------|------|---------|--------|
-| T1 | 订阅新活动通知 | 资讯订阅 34（164658） | 6 | 新活动上线（艺人/场馆/城市订阅者） | P0 |
+| T1 | 订阅新活动通知 | 资讯订阅 34（164658） | 6 | 新活动上线（偶像/场馆/城市订阅者） | P0 |
 | T2 | 订阅信息变更通知 | 资讯订阅 34（164658） | 3 | 时间/场地/阵容/信息变更、活动订阅者的新活动上线 | P0 |
 | T3 | 新增场次通知 | 资讯订阅 34（164658） | 4 | 新增场次（加场） | P0 |
 | T4 | 订阅状态变更通知 | 资讯订阅 34（164658） | 3 | 活动取消 / 场次取消 / 下架 / 移除 | P0 |
@@ -31,22 +32,22 @@
 
 ---
 
-## T1 订阅新活动通知（合并：艺人/场馆/城市订阅者的新活动上线）
+## T1 订阅新活动通知（合并：偶像/场馆/城市订阅者的新活动上线）
 
 **申请填写：**
 
 | 项 | 内容 |
 |---|---|
 | 模板名称 | 订阅新活动通知 |
-| 模板标题 | `{$subject$}有新活动啦！` |
-| 模板内容 | `{$date$}在{$city$}·{$place$}将举办{$type$}《{$event$}》，点击查看详情` |
+| 模板标题 | `您订阅的{$subject$}有新活动啦！` |
+| 模板内容 | `{$date$}将在{$city$}·{$place$}举办{$type$}《{$event$}》，点击查看详情` |
 | 场景说明 | 用户在 App 内主动订阅偶像、场馆或城市后，当订阅对象有新演出活动发布时，向订阅用户推送活动的时间、城市、场馆与名称，引导用户查看详情。 |
 
 **参数表：**
 
 | 参数 | 含义 | 示例 | 备注 |
 |------|------|------|------|
-| `subject` | 订阅对象名（艺人/场馆/城市名） | 凤凰传奇 | 场馆名截 10 字（中间截断） |
+| `subject` | 订阅对象名（偶像/场馆/城市名） | 凤凰传奇 | 场馆名截 10 字（中间截断） |
 | `date` | 首个演出日期 | 2027年1月1日 | |
 | `city` | 场次城市 | 北京 | |
 | `place` | 演出场馆 | 国家体育场 | |
@@ -55,10 +56,10 @@
 
 **渲染示例：**
 
-> 凤凰传奇有新活动啦！
+> 您订阅的凤凰传奇有新活动啦！
 > 2027年1月1日将在北京·国家体育场举办演唱会《吉祥如意巡回演唱会》，点击查看详情
 
-**使用场景：** `new_event`，人群 = 艺人订阅者 / 场馆订阅者 / 城市订阅者。
+**使用场景：** `new_event`，人群 = 偶像订阅者 / 场馆订阅者 / 城市订阅者。
 （活动订阅者的「活动上线」语义不同，走 T2，detail=「已上线」。）
 
 ---
@@ -131,7 +132,7 @@
 |---|---|
 | 模板名称 | 订阅状态变更通知 |
 | 模板标题 | `{$status$}｜{$event$}` |
-| 模板内容 | `很遗憾，您订阅的《{$event$}》{$detail$}` |
+| 模板内容 | `您订阅的《{$event$}》{$detail$}` |
 | 场景说明 | 用户订阅的演出活动或场次发生取消、下架等状态变更时，第一时间通知用户，并提示退票渠道或后续安排，避免用户白跑。 |
 
 **参数表：**
@@ -145,13 +146,13 @@
 **渲染示例：**
 
 > 活动取消｜李荣浩「无尽」巡回演唱会
-> 很遗憾，您订阅的《李荣浩「无尽」巡回演唱会》因不可抗力已取消，请关注官方退票安排
+> 您订阅的《李荣浩「无尽」巡回演唱会》因不可抗力已取消，请关注官方退票安排
 
 > 场次取消｜李荣浩「无尽」巡回演唱会
-> 很遗憾，您订阅的《李荣浩「无尽」巡回演唱会》上海站已取消，请留意最新场次安排
+> 您订阅的《李荣浩「无尽」巡回演唱会》上海站已取消，请留意最新场次安排
 
 **使用场景：** `event_cancel` / `session_change`（删除动作）/ `event_unpublish` / `event_removed`。
-对全订阅关系（艺人/活动/城市/场馆）通用。
+对全订阅关系（偶像/活动/城市/场馆）通用。
 
 > ⚠️ 若审核不认可「一个模板承载四种状态」，按 `status` 词表拆成 4 个模板申请，
 > 内容不变，仅标题固定。
@@ -249,10 +250,10 @@
 
 | 模板/消息 | 小米 | 华为 category | OPPO | 荣耀 importance |
 |-----------|------|--------------|------|----------------|
-| T1~T6 订阅类 | 164658 资讯订阅(34) + 模板 | `SUBSCRIPTION`（权益已通过） | channel `push_oplus_category_content`，category `CONTENT` | `NORMAL`（自分类，权益确认后开启） |
-| T7 投稿结果 | 167030 审核进度(96) + 模板 | `MARKETING`（不在订阅/账号动态权益内，**不能冒用 SUBSCRIPTION**） | `CONTENT` | `NORMAL` |
-| C 组账号安全 | 167029 其他内容(59)，无模板 | `ACCOUNT`（「账号动态」权益已通过） | `CONTENT`（私信类未申请） | `NORMAL` |
-| D 组平台公告 | 建议申请公信通道 | `MARKETING` | `MARKETING` | `LOW` |
+| T1~T6 订阅类 | 164658 资讯订阅(34) + 模板 | `SUBSCRIPTION`（权益已通过） | **私信通道** `push_oplus_category_service`，category `SUBSCRIPTION` + 私信模板（见下方 OPPO 章节）；公信兜底 `push_oplus_category_content` / `CONTENT` | `NORMAL`（自分类，权益确认后开启） |
+| T7 投稿结果 | 167030 审核进度(96) + 模板 | `MARKETING`（不在订阅/账号动态权益内，**不能冒用 SUBSCRIPTION**） | 公信通道 `CONTENT`（不在 OPPO 私信分类语义内，不冒用私信通道） | `NORMAL` |
+| C 组账号安全 | 167029 其他内容(59)，无模板 | `ACCOUNT`（「账号动态」权益已通过） | **私信通道** category `ACCOUNT` + 私信模板 | `NORMAL` |
+| D 组平台公告 | 建议申请公信通道 | `MARKETING` | 公信通道 `MARKETING` | `LOW` |
 
 ---
 
@@ -279,3 +280,245 @@
 > 落地需要同步改 `idoltrail-server-main/internal/service/notification_xiaomi.go` 的
 > 角色→模板映射（按通知类型 + 订阅关系查新角色表）与两处云函数副本
 > （`idoltrail-app/uniCloud-alipay/...` 与 `idoltrail-server-main/unicloud/...` 必须逐字节一致）。
+
+---
+
+# vivo 模板申请（2026-11-21，2026-11-23 已分配 id、**链路已接入**）
+
+> ✅ **2026-11-23 状态：7 个模板 id 已分配（审核中），下发链路已实现并接入**：
+> Go 服务端按厂商四向分组（小米 / OPPO / vivo / 其它），vivo 组走模板推送
+> （`/header/message-type=4` + 模板字段，见 `notification_vivo.go`）；
+> 云函数 `unipush-send` 支持 vv_* 签名参数（验签口径 8+6+2，**必须先部署云函数**）；
+> 回执 id `11871` 由云函数环境变量 `UNIPUSH_VV_CALLBACK_ID` 注入（`/options/callBackId`）。
+>
+> ⚠️ **T4 / C1 的实际上申请文案还是旧版**（xlsx 实查 2026-11-23）：
+> T4 内容仍是「很遗憾，您订阅的《…》…」、C1 仍是「您订阅的账号状态有变更：…」，
+> 与三家统一后的文案不一致 —— **需去 vivo 后台把这两条改成下表的新文案**
+> （变量位置不变，不影响代码）。
+>
+> vivo 与小米的规则完全不同：**vivo 也要模板**，且必须挂「订阅渠道」。
+> 官方口径：vivo 通知分「系统消息 / 运营消息」两大类，系统消息下的 5 个二级分类
+> （订阅提醒 SUBSCRIPTION、账号与资产 ACCOUNT、日程待办 TODO、设备信息 DEVICE_REMINDER、
+> 订单与物流 ORDER）**都要接入消息模板**，接入后不限量不限频；运营消息无需模板。
+> 批量导入模板列结构：`标题 / 内容 / 变量内容示例 / 消息分类 / 渠道名称 / 场景描述`，
+> 变量语法 `{{keywords1}}`（**不是**小米的 `{$xxx$}`）。
+> 导入文件：`模板列表_20261123172129.xlsx`（在 Downloads，vivo 后台导出）。
+
+## 已申请的订阅渠道（vivo 推送运营平台「订阅渠道管理」，上限 10 个）
+
+| 渠道名称 | 渠道 id | 覆盖模板 |
+|---------|---------|---------|
+| 资讯订阅 | `vpush_channel_fh` | T1 ~ T6（活动上线 / 变更 / 加场 / 取消 / 聚合 / 日程提醒） |
+| 审核进度 | `vpush_channel_g9` | T7（投稿审核结果） |
+| 账号状态 | `vpush_channel_g8` | C1（换绑手机号等账号安全提醒） |
+
+## 模板清单（与小米 T1~T7 一一对应，变量数已按 vivo 上限收敛）
+
+> ⚠️ **vivo 每个订阅渠道最多关联 5 个模板** ⇒ 本次不申请 T6「演出日程提醒」
+> （该场景服务端定时任务尚未开发，本来也没内容可发；功能上线前需补一个模板，
+> 届时若「资讯订阅」渠道已满 5 个，需新建第 4 个渠道或合并同类模板）。
+
+| 模板 | 模板 id（已分配，审核中） | vivo 标题 | vivo 内容 | 渠道 | 变量数 |
+|------|----------|----------|----------|------|-------|
+| T1 订阅新活动通知 | `t1-357u9m-4un` | `您订阅的{{keywords1}}有新活动啦！` | `{{keywords2}}将在{{keywords3}}举办{{keywords4}}《{{keywords5}}》，点击查看详情` | 资讯订阅 | 5 |
+| T2 订阅信息变更通知 | `t1-357u9m-4uo` | `{{keywords1}}提醒｜{{keywords2}}` | `您订阅的《{{keywords2}}》{{keywords3}}，点击查看详情` | 资讯订阅 | 3 |
+| T3 新增场次通知（**暂未启用**） | `t1-357u9m-4up` | `新增场次｜{{keywords1}}` | `您订阅的《{{keywords1}}》新增{{keywords2}}站：{{keywords3}}在{{keywords4}}举办，点击查看详情` | 资讯订阅 | 4 |
+| T4 订阅状态变更通知 ⚠️后台旧文案待改 | `t1-357u9m-4uq` | `{{keywords1}}｜{{keywords2}}` | `您订阅的《{{keywords2}}》{{keywords3}}` | 资讯订阅 | 3 |
+| T5 订阅聚合通知 | `t1-357u9m-4ur` | `订阅变更提醒` | `您订阅的{{keywords1}}「{{keywords2}}」等有{{keywords3}}条更新，点击查看详情` | 资讯订阅 | 3 |
+| T7 投稿审核结果通知 | `t1-357u9m-4us` | `投稿审核结果通知` | `您投稿的「{{keywords1}}」{{keywords2}}` | 审核进度 | 2 |
+| C1 账号安全提醒 ⚠️后台旧文案待改 | `t1-357u9m-4ut` | `账号安全提醒` | `您的账号登录手机号已变更为{{keywords1}}，若非本人操作，请立即修改密码并联系客服` | 账号状态 | 1 |
+
+> ⚠️ T3 与 OPPO 一样**暂未启用**：session_change 的「新增/取消」Action 在
+> ChangeNotice → dispatchPayload 转换中丢失，目前统一走 T2（见
+> `notification_vivo.go` 的注释）。启用前需把 Action 透传到 dispatchPayload。
+
+> 渠道模板数：资讯订阅 5 / 审核进度 1 / 账号状态 1 —— 都在上限内。
+
+> ⚠️ **与小米/OPPO 版的差异（有意为之，别回改）**：
+>   三家文案已统一（2026-11-23），仅剩 vivo 平台强加的两处结构差异：
+> - T1 由 6 变量压到 5（`city·place` 合并为一个变量），规避厂商变量数上限；
+> - T2 标题加「提醒」二字（`{{keywords1}}提醒｜{{keywords2}}`）——
+>   vivo 的变量名都是 keywordsN，T2 与 T4 标题不做区分会一模一样、被判重复模板。
+> - 订阅口径字样（「您订阅的」）**各平台一致保留**，不是 vivo 独有：
+>   订阅类通道的审核（vivo/OPPO）都会查这个口径。
+> - **平台公告 / 账号掉线**属运营消息，不进模板文件。
+
+## 下发侧（vivo 通道的模板参数）
+
+vivo 模板消息在 uni-push / 个推侧走 `options.android.VV`，**用模板推送时不要再传 `/category`**：
+
+```js
+options: {
+  android: {
+    ups: {
+      notification: { /* title / body / click_type 等仍必填 */ },
+      options: {
+        VV: {
+          "/header/message-type": 4,                     // 4 = 模板推送
+          "/message/templateNotification/templateId": "<vivo 模板 id>",
+          "/message/templateNotification/templateParams": {
+            keywords1: "凤凰传奇",
+            keywords2: "2027年1月1日"
+          },
+          "/options/callBackId": "11871"                 // vivo 回执 id（见下）
+        }
+      }
+    }
+  }
+}
+```
+
+- `templateParams` 的 key = 模板占位符名（`keywords1`、`keywords2`…），**不能多传少传**；
+- 二级分类常量（仅在不用模板、走运营消息时才有意义）：
+  `SUBSCRIPTION` / `ACCOUNT` / `TODO` / `DEVICE_REMINDER` / `ORDER`（必须大写）；
+- vivo 侧硬性文案规范（**服务端已实现在 `filterVendorTextRejected` / `vivoTextIssue`**）：
+  标题正文不得是纯数字 / 纯符号 / 纯表情 / 单字符，也不得含「test」「测试」；
+- **回执 id `11871`**（`/options/callBackId`）：带上才能拿到 vivo 侧的到达/折损统计，
+  接入了个推 vivo 回执时**必填**（Getui 文档原话）。它由云函数环境变量
+  `UNIPUSH_VV_CALLBACK_ID=11871` 注入（uniCloud 控制台 → 云函数 → 环境变量，
+  **部署期配置，不进签名**）；前提是先在 vivo 控制台把回执地址配为
+  个推 vivo 回执接收地址（vivo 文档《消息回执》，dev.vivo.com.cn documentCenter doc/681）。
+- ✅ **链路已实现（2026-11-23）**：模板 id 走环境变量 `UNIPUSH_VV_TEMPLATE_*`
+  （内置默认值 = 上表 id），Go 端按通知类型选模板（`notification_vivo.go`）、
+  按厂商四向分组下发；`vv_template_id` / `vv_template_params` 经云函数
+  `unipush-send/index.js` 的 `buildVvSlot()` 落到 `options.android.VV`
+  （验签口径 8+6+2，**必须先部署云函数、再部署 Go 服务**）。
+
+
+---
+
+# OPPO 私信模板申请（2026-11-23，**已审核通过并已接入**）
+
+> ✅ **2026-11-23 状态：7 个模板全部审核通过**，链路已实现并接入：
+> Go 服务端按厂商三向分组（小米 / OPPO / 其它），OPPO 组走私信通道
+> （`push_oplus_category_service` + 模板 + notify_level 2）；
+> 云函数 `unipush-send` 支持 op_* 签名参数（验签口径 8+6，**必须先部署云函数**）；
+> App 端 `ensurePushChannel()` 已补建 service / mild 两个渠道。
+>
+> ⚠️ C1 过审文案与申请稿有一字之差：「您的**安全**手机号已变更为…」（申请稿是
+> 「账号登录手机号」）——以 OPUSH 后台的模板为准，模板 id 不变，参数只有 `phone`。
+
+> OPPO 与小米/vivo 同性质的规则：**通讯与服务（私信）通道必须用审核通过的私信模板下发**
+> （2025-08-01 起新接入应用强制，OPUSH 后台「私信模板管理」提交审核）。
+> 下发时携带 `/private_msg_template_id`，模板含变量时再带
+> `/private_title_parameters` / `/private_content_parameters`（标题与正文参数**分开传**）。
+> 变量语法 `${var}$`（**不是**小米的 `{$xxx$}`，也不是 vivo 的 `{{keywordsN}}`）。
+> 公信通道（内容与营销）**不需要模板**，标题正文自由填写，维持现状。
+
+## 已申请的 OPPO 通道（OPUSH 后台登记）
+
+| 通道 ID | 通道类别 | 类型 | 提醒等级 | 用途 |
+|---------|---------|------|---------|------|
+| `push_oplus_category_service` | 通讯与服务 | 私信（默认通道） | 2（通知栏+锁屏+铃声+振动） | T1~T6 订阅类（category `SUBSCRIPTION`）、C1 账号安全（category `ACCOUNT`） |
+| `push_oplus_category_mild` | 弱提醒通讯与服务 | 私信（**授权通道**，需用户授权才可送达） | 1（仅通知栏） | 预留：低优先级聚合类提醒（如 T5），上线前再定 |
+| `push_oplus_category_content` | 内容与营销 | 公信（默认通道，无需模板） | —（通知栏） | T7 投稿结果（`CONTENT`）、平台公告（`MARKETING`）、私信未生效前的兜底 |
+
+> ⚠️ service 通道可用分类：`IM / DEVICE_REMINDER / ORDER / TODO / SUBSCRIPTION / ACCOUNT / IMPORTANT_ALARM`；
+> mild 通道比它少 `IMPORTANT_ALARM`。`CONTENT / MARKETING / NEWS / SOCIAL` 只属于公信通道，
+> **私信通道下发时 category 传 CONTENT 会被拒收**（两套分类不通用）。
+>
+> ⚠️ OPPO 官方限制：**通讯与服务消息仅支持单推**（个推多厂商参数文档注意事项）。
+> 接入私信通道前需用云函数 `direct_test` 实测「list 任务模式 + 私信 channel_id」是否可达，
+> 不可达则 OPPO 私信批次改逐 cid 单推。
+>
+> ⚠️ 客户端必须创建同名渠道（`usePush.ts` 的 `ensurePushChannel`），
+> 否则服务端下发的 `/channel_id` 不生效 —— 当前 App 只创建了 content 渠道，
+> service / mild 两个渠道需补建并发版。
+
+## 模板清单（与小米 T1~T7 / C1 一一对应，变量语法换成 `${var}$`）
+
+> 模板 id 列 = OPUSH 后台**已审核通过**的 id（2026-11-23），与服务端内置默认值一致
+> （`notification_oppo.go` 的 `opTemplate*Default`，环境变量可覆盖）。
+
+| 模板 | 模板 id | OPPO 标题模板 | OPPO 内容模板 | category | 变量数（标题/内容） |
+|------|---------|--------------|--------------|----------|--------------------|
+| T1 订阅新活动通知 | `6b04014bf715280148d9d84b` | `您订阅的${subject}$有新活动啦！` | `${date}$将在${city}$·${place}$举办${type}$《${event}$》，点击查看详情` | `SUBSCRIPTION` | 1 / 5 |
+| T2 订阅信息变更通知 | `6b040175dd0b7c01490d8948` | `${label}$｜${event}$` | `您订阅的《${event}$》${detail}$，点击查看详情` | `SUBSCRIPTION` | 2 / 2 |
+| T3 新增场次通知 | `6b0401abdd0b7c01490d894d` | `新增场次｜${event}$` | `您订阅的《${event}$》新增${city}$站：${date}$在${place}$举办，点击查看详情` | `SUBSCRIPTION` | 1 / 4 |
+| T4 订阅状态变更通知 | `6b040247f715280148d9d856` | `${status}$｜${event}$` | `您订阅的《${event}$》${detail}$` | `SUBSCRIPTION` | 2 / 2 |
+| T5 订阅聚合通知 | `6b04027ef715280148d9d85d` | `订阅变更提醒` | `您订阅的${kind}$「${names}$」等有${num}$条更新，点击查看详情` | `SUBSCRIPTION` | 0 / 3 |
+| T6 演出日程提醒（功能待开发） | **未申请** | `明天开演｜${event}$` | `您订阅的《${event}$》将于明天${time}$在${city}$·${place}$举行，请合理安排行程` | `SUBSCRIPTION`（或 `TODO`，审核口径以 OPPO 答复为准） | 1 / 4 |
+| C1 账号安全提醒 | `6b0402ed61874b01493244af` | `账号安全提醒` | `您的安全手机号已变更为${phone}$，若非本人操作，请立即修改密码并联系客服` | `ACCOUNT` | 0 / 1 |
+| C2 账号状态（登录过期） | `6b018d9add0b7c01490d863f` | `账号状态` | `您的登录状态已过期，不再接受推送消息，打开app更新登录状态` | `ACCOUNT` | 0 / 0 |
+
+> ⚠️ **T3 暂未启用**：它需要区分 `session_change` 的「新增」与「取消」，
+> 而 Action 在 ChangeNotice → dispatchPayload 转换中丢失。当前 `session_change`
+> 统一走 T2（label=`场次变更`，detail=完整结论句，两种动作都准确）；
+> 在 dispatchPayload 补上 Action 后再启用 T3。
+>
+> ⚠️ **C2 已过审但无触发点**（账号掉线的检测逻辑待开发），先在服务端保留 id 备注，
+> 触发点上线后按 `ACCOUNT` + 该模板下发。
+>
+> ⚠️ **T6 未申请**：功能（开演前一天定时任务）未开发，申请占位也无内容可发；
+> 功能排期后再补申请（届时若 `SUBSCRIPTION` 审核口径不认，改 `TODO`）。
+
+> 场景说明文案直接复用上方小米章节各模板的「场景说明」行（OPPO 申请表同样需要填写）。
+>
+> ⚠️ **与小米/vivo 版的差异（有意为之，别回改）**：
+>   三家文案已统一（2026-11-23），OPPO 侧仅剩通道/category 归属差异，文案与变量名完全一致：
+> - T6 的 category：语义最接近 `SUBSCRIPTION`（个人订阅），`TODO`（个人日程/待办）也可辩，
+>   先按 `SUBSCRIPTION` 申请，审核驳回再改；
+> - T7 投稿审核结果**不进私信通道**：它不属于 OPPO 私信六分类的任何一个的严格语义
+>   （不是订阅对象的变化），冒用会被判违规，维持公信通道 `CONTENT` 直发（无需模板）；
+> - 平台公告属运营消息，走公信 `MARKETING`，不进模板。
+>
+> ⚠️ **变量个数不能多传少传**：`/private_title_parameters` 只放标题变量，
+> `/private_content_parameters` 只放正文变量（如 T2 标题 2 个 / 内容 2 个分开传，
+> `event` 在两边都要给）。变量名建议与小米模板同名（subject/date/city/…），
+> 服务端可以一套参数生成器喂三家，只换包装语法。
+
+## 下发侧（OPPO 私信通道的模板参数）
+
+OPPO 私信模板消息在 uni-push / 个推侧走 `options.android.OP`：
+
+```js
+options: {
+  android: {
+    ups: {
+      notification: { /* title / body / click_type 等仍必填 */ },
+      options: {
+        OP: {
+          "/channel_id": "push_oplus_category_service",
+          "/category": "SUBSCRIPTION",
+          "/notify_level": 2,
+          "/private_msg_template_id": "<OPPO 私信模板 id>",
+          "/private_title_parameters": { "label": "时间变更", "event": "李荣浩「无尽」巡回演唱会" },
+          "/private_content_parameters": { "event": "李荣浩「无尽」巡回演唱会", "detail": "北京站演出时间已调整为9月5日 20:00" }
+        }
+      }
+    }
+  }
+}
+```
+
+- `/channel_id` + `/category` + `/notify_level` 三个分类参数与模板参数**并存**（与 vivo 不同，
+  vivo 用模板时**不要**再传 `/category`）；
+- `/notify_level` 用私信通道才允许 2 / 16，公信通道恒为 1；
+- 公信通道兜底（模板未过审 / 私信限流）时下发形态维持现状：
+  `{ "/channel_id": "push_oplus_category_content", "/category": "CONTENT", "/notify_level": 1 }`。
+
+## 环境变量对照（已生效）
+
+模板 id 走环境变量（服务端 config，不进云函数签名 key 集合）；
+留空时回落到内置默认值（= 下表的过审 id）。
+
+| 环境变量 | 模板 | 过审 id（内置默认） |
+|---------|------|--------------------|
+| `UNIPUSH_OP_CHANNEL_SERVICE` | 私信通道 id | `push_oplus_category_service` |
+| `UNIPUSH_OP_TEMPLATE_NEW_EVENT` | T1 | `6b04014bf715280148d9d84b` |
+| `UNIPUSH_OP_TEMPLATE_CHANGE` | T2 | `6b040175dd0b7c01490d8948` |
+| `UNIPUSH_OP_TEMPLATE_NEW_SESSION` | T3（未启用） | `6b0401abdd0b7c01490d894d` |
+| `UNIPUSH_OP_TEMPLATE_STATUS` | T4 | `6b040247f715280148d9d856` |
+| `UNIPUSH_OP_TEMPLATE_SUMMARY` | T5 | `6b04027ef715280148d9d85d` |
+| `UNIPUSH_OP_TEMPLATE_ACCOUNT` | C1 | `6b0402ed61874b01493244af` |
+
+> ✅ 落地已完成（2026-11-23）：
+> - 服务端：`notification_oppo.go`（类型→模板映射+参数构建）、
+>   `notification.go` 三向分组下发（小米/OPPO/其它）、
+>   `push/unipush.go` 的 op_* 协议字段（恒定发送全部 14 个签名 key）；
+> - 云函数 `unipush-send/index.js`：op_* 验签（8+6 条件口径）与 OP 槽位
+>   （`buildOpSlot`：私信批次走请求字段，否则公信兜底），两个副本已同步；
+> - App 端 `usePush.ts` 的 `ensurePushChannel()` 已补建 service / mild 渠道。
+>
+> ⚠️ **部署顺序：先发布云函数，再发布 Go 服务**（旧 Go 对验签 8 key、
+> 新 Go 14 key，云函数两种口径都认；反向部署会在窗口期 code=-1）。

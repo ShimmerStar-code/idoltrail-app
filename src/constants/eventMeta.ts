@@ -1,5 +1,16 @@
 // 活动类型 / 状态 / 短缩写 的共享常量
-// 后端 event_type / event_status 枚举见 backend/CLAUDE.md
+//
+// ⚠️ 2026-11-30：运营态**下沉到场次**之后，活动级不再有「售票中 / 已结束 /
+//   已取消」这些状态 —— 它们是**服务端按场次聚合出来的有效态**
+//   （接口字段 effective_status）。
+//
+//   · events.status          = DRAFT（草稿）/ PUBLISHED（已发布）—— 只有可见性
+//   · event_sessions.status  = TBD/SCHEDULED/ON_SALE/SOLD_OUT/ENDED/CANCELLED
+//   · 活动有效态（effective_status）= 由场次聚合派生
+//
+// ⇒ 客户端**不要再用 events.status / end_date 自己推导**「售票中 / 已结束」，
+//   直接用服务端下发的 effective_status（否则两端口径必然漂移）。
+//   保留旧派生逻辑作为**兼容兜底**（服务端还没上线新字段时）。
 
 import type { Event } from "@/types/event"
 
@@ -62,62 +73,83 @@ export const EVENT_TYPE_LABEL: Record<string, string> = {
   ...Object.fromEntries(EVENT_TYPE_OPTIONS.map((o) => [o.code, o.label])),
 }
 
+/* ── 活动有效态（服务端聚合下发，2026-11-30）──────────────────────────── */
+
 /**
- * 取活动类型的中文标签。查不到时返回原值而不是空串，
- * 避免运营新增了 type_code 但客户端没发版时整块显示空白。
+ * 活动有效态的展示集合（= 接口字段 effective_status 的取值）。
+ *
+ * ⚠️ 不含 DRAFT：草稿是对外不可见的，客户端不会拿到。
+ * ⚠️ 不含 POSTPONED（延期）：延期 = 改日期，运营态里没有「延期」。
+ * ⚠️ SCHEDULED 的文案是「已排期」（**活动级**），场次级文案是「定档」
+ *    （见 SESSION_STATUS_LABEL）——两个词是有意的层级区分，不是漂移；
+ *    改其中一个必须同步 6 处（server×2 / admin-web×2 / app+wechat×2），
+ *    由 scripts/check-event-contract.mjs 锁住。
  */
-export function eventTypeLabel(type?: string | null): string {
-  if (!type) return ""
-  return EVENT_TYPE_LABEL[type] ?? EVENT_TYPE_LABEL[type.toUpperCase()] ?? type
-}
+export const EVENT_STATUS_CODE_OPTIONS: { code: string; label: string }[] = [
+  { code: "ON_SALE",    label: "售票中" },
+  { code: "SOLD_OUT",   label: "已售罄" },
+  { code: "SCHEDULED",  label: "已排期" },
+  { code: "TBD",        label: "待定" },
+  { code: "ENDED",      label: "已结束" },
+  { code: "CANCELLED",  label: "已取消" },
+]
 
-/** @deprecated 英文缩写已废弃，请改用 EVENT_TYPE_LABEL */
-export const EVENT_TYPE_SHORT: Record<string, string> = {
-  CONCERT: "Cnt",
-  FESTIVAL: "Fmt",
-  FAN_MEETING: "FM",
-  ANIME_EXPO: "Anm",
-  CONCERT_HALL: "CH",
-}
-
-/** 活动状态下拉项 */
-export const EVENT_STATUS_OPTIONS: { code: string; label: string }[] = [
-  { code: "PUBLISHED", label: "售票中" },
-  { code: "POSTPONED", label: "延期" },
-  { code: "ENDED", label: "已结束" },
-  { code: "CANCELLED", label: "已取消" },
+/**
+ * 状态筛选下拉项。
+ *
+ * ⚠️ **值是服务端的「桶名」，不是状态码**：
+ *   live / on_sale / sold_out / ended / cancelled / all
+ *   （服务端按**有效场次**过滤，见 repository.EventBucketWhere）
+ */
+export const EVENT_BUCKET_OPTIONS: { code: string; label: string }[] = [
+  { code: "live",       label: "进行中" },
+  { code: "on_sale",    label: "售票中" },
+  { code: "sold_out",   label: "已售罄" },
+  { code: "ended",      label: "已结束" },
+  { code: "cancelled",  label: "已取消" },
+  { code: "all",        label: "全部" },
 ]
 
 /**
  * 活动状态 → 徽章配色（卡片角标与详情页状态胶囊共用同一份）
  *
  * bg/fg 成对给出：
- * - 进行中/异常态（售票中、延期、已取消）用实心底 + 白字，保持醒目；
+ * - 进行中/异常态（售票中、已售罄、已结束、已取消）用实心底 + 白字，保持醒目；
  * - 终态（已结束）用「淡灰底 + 深灰字」弱化表达。它是既成事实、不需要再提醒，
- *   实心灰块压在艺人主题色卡片上很脏、也抢主体内容的注意力。
+ *   实心灰块压在偶像主题色卡片上很脏、也抢主体内容的注意力。
  */
 export const STATUS_BADGE_STYLE: Record<string, { bg: string; fg: string }> = {
-  DRAFT: { bg: "rgba(150,150,150,1)", fg: "#fff" },
-  PUBLISHED: { bg: "rgba(254,165,0,1)", fg: "#fff" },
-  POSTPONED: { bg: "rgba(245,200,80,1)", fg: "#fff" },
-  ENDED: { bg: "rgba(118,118,128,0.14)", fg: "rgba(60,60,67,0.9)" },
+  TBD:       { bg: "rgba(150,150,150,1)", fg: "#fff" },
+  SCHEDULED: { bg: "rgba(150,150,150,1)", fg: "#fff" },
+  ON_SALE:   { bg: "rgba(254,165,0,1)", fg: "#fff" },
+  SOLD_OUT:  { bg: "rgba(245,200,80,1)", fg: "#fff" },
+  ENDED:     { bg: "rgba(118,118,128,0.14)", fg: "rgba(60,60,67,0.9)" },
   CANCELLED: { bg: "rgba(220,80,80,1)", fg: "#fff" },
 }
 
-/** 活动状态 → 徽章底色（只取 bg，兼容只关心背景色的调用方） */
-export const STATUS_BADGE_COLOR: Record<string, string> = Object.keys(
-  STATUS_BADGE_STYLE,
-).reduce(
-  (acc, k) => {
-    acc[k] = STATUS_BADGE_STYLE[k].bg
-    return acc
-  },
-  {} as Record<string, string>,
-)
+/** 场次状态 → 中文（详情页场次行用） */
+export const SESSION_STATUS_LABEL: Record<string, string> = {
+  TBD:       "待定",
+  SCHEDULED: "定档",
+  ON_SALE:   "售票中",
+  SOLD_OUT:  "已售罄",
+  ENDED:     "已结束",
+  CANCELLED: "已取消",
+}
+
+/** 场次状态 → 徽章配色（场次行用；比活动徽章更轻，不抢主体） */
+export const SESSION_BADGE_STYLE: Record<string, { bg: string; fg: string }> = {
+  TBD:       { bg: "rgba(150,150,150,0.16)", fg: "rgba(60,60,67,0.75)" },
+  SCHEDULED: { bg: "rgba(150,150,150,0.16)", fg: "rgba(60,60,67,0.75)" },
+  ON_SALE:   { bg: "rgba(254,165,0,0.14)", fg: "rgba(190,110,0,1)" },
+  SOLD_OUT:  { bg: "rgba(245,200,80,0.2)", fg: "rgba(150,115,0,1)" },
+  ENDED:     { bg: "rgba(118,118,128,0.14)", fg: "rgba(60,60,67,0.9)" },
+  CANCELLED: { bg: "rgba(220,80,80,0.14)", fg: "rgba(200,60,60,1)" },
+}
 
 // ── 过期 / 已结束派生（每次渲染按“今天”判定，前端唯一口径；后端不改库） ──
 
-export type EventLike = { status?: string | null; end_date?: string | null }
+export type EventLike = { status?: string | null; end_date?: string | null; effective_status?: string | null }
 
 export function todayYMD(now: Date = new Date()): string {
   const y = now.getFullYear()
@@ -127,22 +159,32 @@ export function todayYMD(now: Date = new Date()): string {
 }
 
 /**
- * 派生后的展示状态：
- * - PUBLISHED(或空 status) 且 end_date 严格早于今天 → 'ENDED'（视为已结束）；
- * - end_date 为空 → 永不过期；POSTPONED/CANCELLED/DRAFT/已存 ENDED 一律原样返回。
- * end_date 为 YYYY-MM-DD，字符串比较即日期比较。
+ * 派生后的展示状态。
+ *
+ * ⚠️ 2026-11-30：优先用服务端下发的 **effective_status**（按场次 + 举办地时区聚合）；
+ *    没有该字段时（服务端未升级 / 老缓存）回落到旧口径
+ *    （PUBLISHED 且 end_date 已过 ⇒ ENDED）。
+ *
+ * end_date 为空 → 永不过期；ENDED/CANCELLED 一律原样返回。
  */
 export function effectiveEventStatus(e: EventLike, now: Date = new Date()): string {
+  const raw = e.effective_status
+  if (raw) return String(raw)
   const s = e.status || ""
-  if (!s || s === "PUBLISHED") {
-    const end = e.end_date ? String(e.end_date).slice(0, 10) : ""
-    if (end && end < todayYMD(now)) return "ENDED"
-  }
-  return s
+  // 老口径兜底：PUBLISHED 且 end_date 已过 ⇒ 已结束（服务端未下发时的降级）
+  const end = e.end_date ? String(e.end_date).slice(0, 10) : ""
+  if (s === "PUBLISHED" && end && end < todayYMD(now)) return "ENDED"
+  // 场次级状态码（老缓存/老接口可能直接给）原样放行
+  if (["TBD", "SCHEDULED", "ON_SALE", "SOLD_OUT", "ENDED", "CANCELLED"].includes(s)) return s
+  // ⚠️ 未知/可见性态（PUBLISHED / DRAFT / 空串）一律返回空串 ⇒ 不渲染徽章。
+  // 不要回落到原始 status：PUBLISHED 是可见性不是运营态，
+  // 渲染出来就是字面量 bug（见 docs/event-lifecycle-architecture.md A1）。
+  return ""
 }
 
-export function isEffectivelyEnded(e: EventLike, now?: Date): boolean {
-  return effectiveEventStatus(e, now) === "ENDED"
+/** 活动是否还「可订阅」（终态不可订阅） */
+export function isSubscribableStatus(status: string): boolean {
+  return status !== "ENDED" && status !== "CANCELLED"
 }
 
 // ── 观演须知兜底 ──

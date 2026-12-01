@@ -122,6 +122,7 @@ function normalizePushVendor(raw: string): PushVendor {
   if (v.includes('huawei')) return 'huawei'
   if (v.includes('oppo') || v.includes('realme') || v.includes('oneplus')) return 'oppo'
   if (v.includes('vivo') || v.includes('iqoo')) return 'vivo'
+  if (v.includes('apple') || v.includes('iphone')) return 'apple'
   return 'other'
 }
 

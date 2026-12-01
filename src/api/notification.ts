@@ -103,11 +103,12 @@ export const notificationTypeColor: Record<NotificationType, string> = {
 /**
  * 通知点击的跳转目标（站内消息与推送共用一套口径）。
  *
- * ⚠️ 为什么要按 relatedType 分派：
- *   站内消息的 relatedType 目前恒为 "event"（服务端落库口径），
- *   但推送 payload 的 relatedType 会是真实的关联实体
- *   （艺人订阅消息 → artist，场馆订阅消息 → place）。
- *   两处若各写一份判断，很容易出现「点推送跳错页」而两边口径不一致。
+ * 口径（2026-11-27 产品决策）：**活动变更类通知一律跳活动详情页**。
+ *   服务端落库的 related_type 统一为 "event" + 活动 ID，推送 payload.url
+ *   也一律是 pages/event/detail?id=xxx ⇒ 站内与推送两条通路落点一致。
+ *
+ * 下面几个分支留给**订阅回执**（related_type=artist/place/city，
+ *   只落站内不外发）—— 按订阅实体跳对应页面。
  *
  * 统一带 source=notification：活动详情页据此区分入口，
  * 站内与推送两条通路的归因口径相同。
@@ -117,8 +118,8 @@ export function notificationTargetUrl(msg: {
   relatedId?: string
 }): string {
   const id = msg.relatedId
-  // relatedType=home（活动下架/删除）时 relatedId 为空 ⇒ 返回空串不跳转：
-  // 活动详情已不可见，点过去就是 404；消息仍在消息中心可读。
+  // 理论上不会为空（落库统一带活动 ID）；真为空时返回空串不跳转：
+  // 没有可定位的目标就留在消息中心，消息正文仍可读。
   if (!id) return ''
   const type = msg.relatedType || 'event'
   switch (type) {

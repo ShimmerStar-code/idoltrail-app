@@ -73,9 +73,6 @@
           >
             <view class="msg-top">
               <text class="msg-content">{{ row.item.title }}</text>
-              <view class="msg-tag" :style="{ background: typeColor(row.item.type) }">
-                <text class="msg-tag-text">{{ typeLabel(row.item.type) }}</text>
-              </view>
             </view>
             <view class="msg-bottom">
               <text class="msg-detail">{{ row.item.content }}</text>
@@ -109,7 +106,7 @@ function goBack() { goBackOrTab('/pages/profile/index'); }
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notification'
-import { notificationTypeLabel, notificationTypeColor, notificationTargetUrl } from '@/api/notification'
+import { notificationTypeLabel, notificationTargetUrl } from '@/api/notification'
 import type { Notification, NotificationType } from '@/types/notification'
 import { getNavBarMetrics } from '@/utils/system'
 import { goBackOrTab } from '@/utils/pages'
@@ -283,7 +280,7 @@ async function handleItemClick(msg: Notification) {
   // 埋点：站内消息点击（与推送点击分开统计，看两条通路的回访贡献）
   //
   // ⚠️ type 记的是**消息类型**（venue_change / time_change / …），
-  //   不是 relatedType（恒为 event/artist/place，那是关联实体类型）。
+  //   不是 relatedType（活动变更类恒为 event，那是关联实体类型）。
   //   早前两者混用 ⇒ 后台看到的 type 永远是 "event"，分不出 7 种消息。
   track(ANALYTICS_EVENTS.NOTIFICATION_CLICK, {
     channel: 'inapp',
@@ -296,10 +293,6 @@ async function handleItemClick(msg: Notification) {
 
 function typeLabel(type: NotificationType) {
   return notificationTypeLabel[type] ?? '通知'
-}
-
-function typeColor(type: NotificationType) {
-  return notificationTypeColor[type] ?? 'rgba(151,217,216,1)'
 }
 
 function formatTime(iso: string) {
@@ -369,10 +362,13 @@ function formatTime(iso: string) {
 }
 .msg-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20rpx; margin-bottom: 16rpx; }
 .msg-content { flex: 1; font-size: 26rpx; font-weight: 600; color: rgba(51,51,51,1); line-height: 1.6; }
-.msg-tag { border-radius: 10rpx; padding: 6rpx 14rpx; flex-shrink: 0; }
-.msg-tag-text { font-size: 18rpx; font-weight: 600; color: #fff; }
 .msg-bottom { display: flex; justify-content: space-between; align-items: center; gap: 20rpx; }
-.msg-detail { flex: 1; font-size: 24rpx; color: rgba(100,100,100,1); line-height: 1.5; }
+/* 长正文两行截断：聚合消息的完整明细可能上百字，撑爆列表卡片（点开详情看全文） */
+.msg-detail {
+  flex: 1; font-size: 24rpx; color: rgba(100,100,100,1); line-height: 1.5;
+  overflow: hidden; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
 .msg-time { font-size: 22rpx; color: rgba(153,153,153,1); flex-shrink: 0; }
 .load-more { display: flex; justify-content: center; padding: 30rpx 0; }
 .load-more-text { font-size: 24rpx; color: rgba(100,100,100,1); }

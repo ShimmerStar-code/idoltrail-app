@@ -116,11 +116,11 @@
     <!-- 状态弹层 -->
     <view v-if="showStatusPicker" class="picker-mask" @click="showStatusPicker = false">
       <view class="picker-panel" @click.stop>
-        <view class="picker-row" @click="pickStatus('')">
+        <view class="picker-row" @click="pickStatus('all')">
           <text class="picker-text">全部状态</text>
         </view>
         <view
-          v-for="s in EVENT_STATUS_OPTIONS"
+          v-for="s in EVENT_BUCKET_OPTIONS"
           :key="s.code"
           class="picker-row"
           @click="pickStatus(s.code)"
@@ -134,7 +134,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue"
-import { EVENT_TYPE_OPTIONS, EVENT_STATUS_OPTIONS } from "@/constants/eventMeta"
+import { EVENT_TYPE_OPTIONS, EVENT_BUCKET_OPTIONS } from "@/constants/eventMeta"
 import { GENRES, getGenreByCode } from "@/constants/genres"
 
 const props = defineProps<{
@@ -184,7 +184,7 @@ const circleLabel = computed(() => {
 })
 
 const statusLabel = computed(() => {
-  const s = EVENT_STATUS_OPTIONS.find((o) => o.code === props.selectedStatus)
+  const s = EVENT_BUCKET_OPTIONS.find((o) => o.code === props.selectedStatus)
   return s ? s.label : "状态"
 })
 

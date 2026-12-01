@@ -192,15 +192,22 @@ async function checkUpdate() {
     const outcome = await checkAppUpdate({ manual: true, silent: true });
     switch (outcome.status) {
       case "up_to_date":
-      case "skipped":
         updateHint.value = "已是最新版本";
+        break;
+      case "skipped":
+        // 同一版本之前提示过、非强制 → 自动检查时静默跳过
+        updateHint.value = "已是最新版本";
+        break;
+      case "dismissed":
+        // 用户在升级提示里点了「稍后」
+        updateHint.value = "已取消本次更新";
         break;
       case "unsupported_platform":
         // iOS 走 App Store / TestFlight 分发，App 内没有可直装的整包
         updateHint.value = "请前往应用商店更新";
         break;
       case "prompted":
-        // 升级页已打开
+        // 升级页已打开（安卓/鸿蒙分别是弹窗与跳应用市场）
         break;
       case "failed":
         updateHint.value = "检查失败，请稍后再试";

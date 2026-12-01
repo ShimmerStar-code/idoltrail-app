@@ -26,9 +26,9 @@ export interface User {
   nationality?: string
   bio?: string
   /**
-   * 贡献值：众包情报被运营收录的记分，每条 10 分。
+   * 星币（用户口中的「贡献值」，同一个概念）：众包情报被运营收录的记分，每条 10 分。
    *
-   * 这是唯一的贡献值口径 —— 后端已于 0074 迁移停用旧的 contribution 列
+   * 这是唯一的星币口径 —— 后端已于 0074 迁移停用旧的 contribution 列
    * （捐赠累计金额，单位：分），两者量纲不同，并排展示会让用户无法理解。
    */
   star_coins?: number

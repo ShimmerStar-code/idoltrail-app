@@ -1,20 +1,19 @@
 <!--
   EventCard  活动卡片（对齐首页精选卡片设计）
   ─────────────────────────────────────────────
-  UI：外层色块（按艺人主题色）+ 白色圆角内层（标题 + tags）
+  UI：外层色块（按偶像主题色）+ 白色圆角内层（标题 + tags）
 
-  头部：多艺人叠加头像（最多3个）+ 艺人名 + 状态徽章 + 书签按钮
+  头部：多偶像叠加头像（最多3个）+ 偶像名 + 状态徽章 + 书签按钮
   内层：活动标题（单行 ellipsis）+ 城市/日期/类型 3 个胶囊（带图标）
 
   颜色规则：
-    按「艺人主题色」取色 —— 一位艺人一个色，活动卡片外层色块用该艺人
-    的浅色主题底，其艺人名/图标用配套深色 ink。艺人没配主题色时按
-    artist_id 哈希从预设浅色板取，稳定不飘；连艺人都没有则中性灰。
-    多艺人活动取 artists[0]（后端按 setlist_order 排序，即主艺人）。
+    按「偶像主题色」取色 —— 一位偶像一个色，活动卡片外层色块用该偶像
+    的浅色主题底，其偶像名/图标用配套深色 ink。偶像没配主题色时按
+    artist_id 哈希从预设浅色板取，稳定不飘；连偶像都没有则中性灰。
+    多偶像活动取 artists[0]（后端按 setlist_order 排序，即主偶像）。
 
   props:
     event          Event           后端返回的活动项
-    entryGenreCode string?         入口 genre code（保留兼容，当前不参与取色）
     variant        'list'|'swiper'|'flat' 默认 'list'；swiper 模式撑满 swiper-item；
                    flat 用于嵌在已有水平留白的容器里（如偶像详情页 .section-pad），
                    只保留垂直间距，避免与容器 margin 叠加成双重缩进
@@ -29,10 +28,10 @@
     :style="cardStyle"
     @click="$emit('select', event.id)"
   >
-    <!-- 头部：艺人头像(叠加) + 艺人名 + 徽章 + 书签 -->
+    <!-- 头部：偶像头像(叠加) + 偶像名 + 徽章 + 书签 -->
     <view class="event-card-head">
       <view class="artist-stack">
-        <!-- 如果没有艺人，显示默认头像 -->
+        <!-- 如果没有偶像，显示默认头像 -->
         <image
           v-if="!artists.length"
           class="artist-avatar artist-avatar--main"
@@ -40,7 +39,7 @@
           mode="aspectFill"
           lazy-load
         />
-        <!-- 有艺人时显示艺人头像 -->
+        <!-- 有偶像时显示偶像头像 -->
         <image
           v-if="artists[0]"
           class="artist-avatar artist-avatar--main"
@@ -63,7 +62,7 @@
           lazy-load
         />
       </view>
-      <!-- 艺人名 + 场次徽标绑成一组：艺人名是 flex:1（省略号截断），
+      <!-- 偶像名 + 场次徽标绑成一组：偶像名是 flex:1（省略号截断），
            徽标紧跟其后，避免被 flex 撑到最右边贴住书签按钮 -->
       <view class="head-info">
         <text
@@ -84,7 +83,7 @@
         </view>
       </view>
       <view class="head-actions">
-        <!-- 非 PUBLISHED 状态才显示状态徽章 -->
+        <!-- 「售票中」刻意不显示徽章（常态）；其余有效态按 STATUS_BADGE_STYLE 显示 -->
         <view
           v-if="badgeLabel"
           class="status-badge"
@@ -94,7 +93,7 @@
             badgeLabel
           }}</text>
         </view>
-        <!-- 订阅按钮：PUBLISHED / POSTPONED 可订阅；已订阅的过期活动也保留书签以便退订移除 -->
+        <!-- 订阅按钮：非终态（未结束/未取消）可订阅；已订阅的过期活动也保留书签以便退订移除 -->
         <view
           v-if="subscribable || isSubscribed"
           class="bookmark"
@@ -139,12 +138,8 @@
 import { computed } from "vue";
 import type { Event } from "@/types/event";
 import { formatCity } from "@/constants/cities";
-import {
-  EVENT_TYPE_LABEL,
-  EVENT_STATUS_OPTIONS,
-  STATUS_BADGE_STYLE,
-  effectiveEventStatus,
-} from "@/constants/eventMeta";
+import { EVENT_TYPE_LABEL } from "@/constants/eventMeta";
+import { useEventStatus } from "@/composables/useEventStatus";
 import { resolveArtistTheme, withAlpha } from "@/constants/artistTheme";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
@@ -152,16 +147,15 @@ import { getArtistAvatarSrc } from "@/utils/avatar";
 
 const props = defineProps<{
   event: Event;
-  entryGenreCode?: string;
   variant?: "list" | "swiper" | "flat";
   /**
-   * 艺人详情页专用：当前浏览的艺人。传入后卡片取色以该艺人为准，
-   * 而非活动主艺人（artists[0]）。
-   * 多艺人活动（如痛仰乐队 + 高虎）在高虎详情页应显示高虎的色，
+   * 偶像详情页专用：当前浏览的偶像。传入后卡片取色以该偶像为准，
+   * 而非活动主偶像（artists[0]）。
+   * 多偶像活动（如痛仰乐队 + 高虎）在高虎详情页应显示高虎的色，
    * 传空则回退到 artists[0]，行为与首页/列表页一致。
    */
   themeArtistId?: string;
-  /** 与 themeArtistId 配对：当前艺人的 theme_color，可为空表示走哈希兜底 */
+  /** 与 themeArtistId 配对：当前偶像的 theme_color，可为空表示走哈希兜底 */
   themeColor?: string;
 }>();
 
@@ -175,8 +169,8 @@ const userStore = useUserStore();
 // ── variant ──
 const variantCls = computed(() => props.variant || "list");
 
-// ── 艺人 ──
-// 活动没有挂任何艺人时的占位图。这里拿不到 type/gender，
+// ── 偶像 ──
+// 活动没有挂任何偶像时的占位图。这里拿不到 type/gender，
 // 只能落到统一入口的男性兜底（getArtistAvatarSrc() 无参 = avatarKind() 的 else 分支）。
 const defaultAvatar = getArtistAvatarSrc();
 
@@ -195,10 +189,10 @@ const artists = computed<ArtistItem[]>(
 );
 
 // ── 颜色系统 ──
-// 主题色跟着艺人走：后台配了就用配的，没配就按 artist_id 哈希取预设浅色板，
-// 保证同一个艺人出现在列表 / 首页 swiper / 艺人详情 / 活动详情里都是同一个色。
-// 艺人详情页传 themeArtistId，优先用「当前浏览的艺人」；其他场景取 artists[0]
-// （后端已按 setlist_order 排序，即主艺人）。
+// 主题色跟着偶像走：后台配了就用配的，没配就按 artist_id 哈希取预设浅色板，
+// 保证同一个偶像出现在列表 / 首页 swiper / 偶像详情 / 活动详情里都是同一个色。
+// 偶像详情页传 themeArtistId，优先用「当前浏览的偶像」；其他场景取 artists[0]
+// （后端已按 setlist_order 排序，即主偶像）。
 const theme = computed(() => {
   if (props.themeArtistId) {
     return resolveArtistTheme(props.themeColor, props.themeArtistId);
@@ -209,7 +203,7 @@ const theme = computed(() => {
   );
 });
 
-// 胶囊图标：与艺人名同色系（浅底上的深色前景）
+// 胶囊图标：与偶像名同色系（浅底上的深色前景）
 const chipIconColor = computed(() => theme.value.ink);
 
 // ── 渲染用样式/类名 ──
@@ -238,7 +232,7 @@ const artistLineText = computed(() => {  const list = artists.value;
  * 用后端下发的 session_count，不用 sessions.length：
  * 后端按列表的 city/country 过滤 sessions，首页「本地」视图就是按城市筛，
  * 15 场巡演过滤后只剩 1 条，用 sessions.length 会显示成「共 1 场」。
- * session_count 缺失时（老缓存 / 艺人详情页等未下发该字段的接口）退回 sessions.length。
+ * session_count 缺失时（老缓存 / 偶像详情页等未下发该字段的接口）退回 sessions.length。
  */
 const sessionCount = computed(() => {
   const n = props.event.session_count;
@@ -272,7 +266,7 @@ const sessionBadgeBg = computed(() => withAlpha(theme.value.ink, 0.12));
  *   1. sessions[0].city —— 后端按列表的 city 筛选过 sessions，所以在首页
  *      「本地」视图里它就是**用户定位所在的城市**（列表既然按我的城市筛了，
  *      这个活动必然在我这城有场次）。无筛选时它是时间上最早那一场的城市。
- *   2. event.city —— 艺人详情接口不返回 sessions，只能靠后端下发的全量首城。
+ *   2. event.city —— 偶像详情接口不返回 sessions，只能靠后端下发的全量首城。
  */
 const cityText = computed(() => {
   const cityCount = props.event.city_count ?? 0;
@@ -291,7 +285,7 @@ const cityText = computed(() => {
  *     而徽标却写「共 15 场 / 多城·15城」→ 自相矛盾；
  *   · 所以优先用后端下发的 first_event_date / last_event_date（真实场次日期，
  *     不受筛选影响）。
- * 老缓存 / 未下发该字段的接口（艺人详情、订阅页）退回 sessions 的日期跨度，
+ * 老缓存 / 未下发该字段的接口（偶像详情、订阅页）退回 sessions 的日期跨度，
  * 再退回 events.start_date / end_date（后者由后台 SyncEventDates 回写，存在陈旧值）。
  */
 const dateText = computed(() => {
@@ -333,32 +327,13 @@ const typeText = computed(
   () => EVENT_TYPE_LABEL[props.event.type] || props.event.type || "",
 );
 
-// ── 展示状态：按“今天”日期派生（PUBLISHED 且 end_date 已过 → ENDED），每次渲染即重判 ──
-const effectiveStatus = computed(() => effectiveEventStatus(props.event));
+// ── 状态徽章（规则收敛到 useEventStatus：售票中不显示 —— 它是常态）──
+const {
+  label: badgeLabel,
+  style: badgeStyle,
+  subscribable,
+} = useEventStatus(computed(() => props.event));
 
-// ── 状态徽章（非 PUBLISHED 才显示）──
-const badgeLabel = computed(() => {
-  if (!effectiveStatus.value || effectiveStatus.value === "PUBLISHED") return "";
-  const found = EVENT_STATUS_OPTIONS.find(
-    (o) => o.code === effectiveStatus.value
-  );
-  return found?.label || effectiveStatus.value;
-});
-
-const badgeStyle = computed(
-  () =>
-    STATUS_BADGE_STYLE[effectiveStatus.value] || {
-      bg: "rgba(150,150,150,1)",
-      fg: "#fff",
-    },
-);
-
-// ── 订阅 ──
-const subscribable = computed(
-  () =>
-    effectiveStatus.value === "PUBLISHED" ||
-    effectiveStatus.value === "POSTPONED",
-);
 const isSubscribed = computed(() =>
   subscribeStore.isEventSubscribed(props.event.id),
 );
@@ -417,7 +392,7 @@ async function onBookmarkTap() {
   margin-bottom: 16rpx;
 }
 
-/* 多艺人叠加头像 */
+/* 多偶像叠加头像 */
 .artist-stack {
   position: relative;
   display: flex;
@@ -461,7 +436,7 @@ async function onBookmarkTap() {
   white-space: nowrap;
 }
 
-/* 艺人名 + 场次徽标 */
+/* 偶像名 + 场次徽标 */
 .head-info {
   flex: 1;
   min-width: 0;

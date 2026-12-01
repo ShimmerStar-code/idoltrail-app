@@ -157,6 +157,7 @@ const TYPE_LIST: Array<{ value: NotificationType }> = [
   { value: 'event_unpublish' },
   { value: 'event_removed' },
   { value: 'submission_result' },
+  { value: 'subscription_result' },
   { value: 'announcement' },
   { value: 'security_alert' },
 ]
@@ -264,7 +265,7 @@ async function onXiaomiRowTap() {
   })
 }
 
-/** 是否有「精确订阅」（活动 / 艺人 / 场馆）—— 有的话各类型开关全部有意义 */
+/** 是否有「精确订阅」（活动 / 偶像 / 场馆）—— 有的话各类型开关全部有意义 */
 const hasPreciseSubscription = computed(() =>
   subscribeStore.subscribedEventIds.size > 0 ||
   subscribeStore.subscribedArtistIds.size > 0 ||
@@ -297,9 +298,9 @@ const hintText = computed(() => {
   const parts: string[] = []
   parts.push('类型开关只控制「系统通知（通知栏）」；消息中心里仍会保留这些消息，方便你随时回看。')
   if (hasCityOnly.value) {
-    parts.push('你目前只订阅了城市，城市订阅只推送强信号：新活动上线、场次新增/取消、活动取消/下架/移除，以及演出迁出该城市；订阅具体活动、艺人或场馆后，时间、场地、阵容等细分类变更才会提醒你。')
+    parts.push('你目前只订阅了城市，城市订阅只推送强信号：新活动上线、场次新增/取消、活动取消/下架/移除，以及演出迁出该城市；订阅具体活动、偶像或场馆后，时间、场地、阵容等细分类变更才会提醒你。')
   } else if (!hasPreciseSubscription.value) {
-    parts.push('你还没有任何订阅；订阅具体活动、艺人、场馆或城市后，相关变更会按上面的类型提醒你。')
+    parts.push('你还没有任何订阅；订阅具体活动、偶像、场馆或城市后，相关变更会按上面的类型提醒你。')
   }
   parts.push('iOS 需在「设置 - 通知」中允许 idoltrail 发送通知；Android 13 需在首次弹窗时允许通知权限；HarmonyOS 需在系统弹窗里选择「允许」，若已拒绝过可在「设置 - 应用和元服务 - idoltrail - 通知」里重新打开。')
   if (xiaomiVisible.value) {

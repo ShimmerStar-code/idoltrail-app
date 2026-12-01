@@ -1,7 +1,7 @@
 export interface ArtistSearchHit {
   id: string
   name?: string
-  /** 兼容旧版搜索接口的艺人名称字段 */
+  /** 兼容旧版搜索接口的偶像名称字段 */
   artist_name?: string
   sort_name?: string
   country?: string

@@ -1,5 +1,5 @@
 /**
- * 艺人类枚举（gender / type）的展示文案。
+ * 偶像类枚举（gender / type）的展示文案。
  *
  * 为什么收口到一处：这两张映射表此前在 pages/artist/detail.vue 和
  * components/SearchOverlay/index.vue 各写了一份，而且键的大小写并不一致 ——

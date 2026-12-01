@@ -18,7 +18,7 @@ import { getDeviceId, getPushPlatform, getPushVendor } from "@/utils/device";
 import { getAccessToken } from "@/utils/storage";
 import { isHarmonyRuntime } from "@/utils/privacy";
 import { useNotificationStore } from "@/stores/notification";
-import { track } from "@/utils/analytics";
+import { setAnalyticsSource, track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 import { syncXiaomiSubscribeState } from "@/utils/xiaomiSubscribe";
 
@@ -137,6 +137,26 @@ const PUSH_CHANNEL_ID = "idoltrail_push";
 const OPPO_CHANNEL_ID = "push_oplus_category_content";
 
 /**
+ * OPPO 私信渠道 id（通讯与服务，notify_level 2：通知栏+锁屏+铃声+振动）。
+ *
+ * ⚠️ 与 OPPO_CHANNEL_ID 同一个硬契约：服务端（云函数 unipush-send）对
+ *   OPPO 私信批次下发的 /channel_id 就是这个值，客户端必须创建同名渠道，
+ *   否则分类与提醒等级不生效。渠道 id 变更必须两侧同步改：
+ *   服务端走环境变量 UNIPUSH_OP_CHANNEL_SERVICE（默认值与本常量一致）。
+ */
+const OPPO_CHANNEL_SERVICE_ID = "push_oplus_category_service";
+
+/**
+ * OPPO 弱提醒渠道 id（授权通道，notify_level 1：仅通知栏）。
+ *
+ * ⚠️ **预留**：授权通道需用户在 OPPO 侧授权后才能送达，
+ *   当前没有任何通知类型路由到它（服务端未下发该 channel_id）。
+ *   提前建渠道是为将来启用做准备 —— 渠道一旦创建不可改配置，
+ *   早建比晚建好。importance 刻意低于其它渠道（弱提醒语义）。
+ */
+const OPPO_CHANNEL_MILD_ID = "push_oplus_category_mild";
+
+/**
  * 创建 Android 通知渠道。
  *
  * 只在 Android 执行：iOS 无渠道概念，鸿蒙（HarmonyOS Next）用系统通知，
@@ -174,6 +194,18 @@ function ensurePushChannel() {
       channelId: OPPO_CHANNEL_ID,
       channelDesc: "内容推荐",
       importance: 4,
+    });
+    // OPPO 私信渠道（通讯与服务）：订阅类/账号类消息的落地渠道。
+    manager.setPushChannel({
+      channelId: OPPO_CHANNEL_SERVICE_ID,
+      channelDesc: "服务通知",
+      importance: 4,
+    });
+    // OPPO 弱提醒渠道（授权通道，预留）：低优先级聚合提醒的落地渠道。
+    manager.setPushChannel({
+      channelId: OPPO_CHANNEL_MILD_ID,
+      channelDesc: "弱提醒",
+      importance: 2,
     });
   } catch (e) {
     console.warn("[push] 创建通知渠道失败", e);
@@ -311,7 +343,14 @@ export function parsePushPayload(raw: RawPushMessage): PushPayload {
  */
 const NOTIFICATION_CENTER_PATH = "/pages/profile/messages";
 
-/** 依据 payload 计算跳转路径，与站内通知点击保持一致 */
+/**
+ * 依据 payload 计算跳转路径，与站内通知点击保持一致。
+ *
+ * ⚠️ 常态走**第一段**（payload.url）：服务端对活动变更类通知一律下发
+ *   pages/event/detail?id=xxx（2026-11-27 产品决策：一律跳活动详情页）。
+ *   下面的 relatedType 分派只是**兜底**——payload 丢了 url 时才用得上
+ *   （订阅回执 related_type=artist/place/city 等）。
+ */
 export function resolvePushUrl(payload: PushPayload): string {
   const raw = payload.url || '';
   // ⚠️ 服务端下发的 url 是**相对路径**（"pages/event/detail?id=1"，
@@ -445,10 +484,14 @@ function createLocalNotification(raw: RawPushMessage) {
 function handleClick(raw: RawPushMessage) {
   const payload = parsePushPayload(raw);
   console.log("[push] 通知点击", payload);
+  // 来源渠道标记：本次会话是「从推送进来的」。
+  // 必须在 track 之前设置 —— source 是**事件发生时**读的，
+  // 顺序反了这条 notification_click 事件就带上旧渠道。
+  setAnalyticsSource("push");
   // 埋点：推送点击（判断推送是否真的带来回访）
   //
   // ⚠️ type 必须取 payload 的**消息类型**（venue_change / time_change / …），
-  //   不是 relatedType（恒为 entity/event/artist/place）。
+  //   不是 relatedType（活动变更类恒为 event，那是关联实体类型）。
   //   早前这里记的是 relatedType ⇒ 两种通路的埋点都分不出 7 种消息类型，
   //   后台看到的「notification_click.type=event」没有任何分析价值。
   track(ANALYTICS_EVENTS.NOTIFICATION_CLICK, {

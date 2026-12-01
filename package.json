@@ -13,6 +13,7 @@
     "build:h5": "npm run check:env && npm run check:agreements && uni build --mode=prod",
     "check:env": "node scripts/check-env-files.mjs",
     "check:agreements": "node scripts/check-agreements.mjs",
+    "check:event-contract": "node scripts/check-event-contract.mjs",
     "check:xiaomi-subscribe": "node scripts/check-xiaomi-subscribe.mjs",
     "export:agreements": "node scripts/export-agreements.mjs",
     "check:splash": "node scripts/check-splash.mjs",

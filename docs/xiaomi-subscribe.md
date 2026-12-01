@@ -138,7 +138,7 @@ App 通过 Android `NotificationManager` 读取 `mipush|<包名>|164658` 的真�
 
 | 触发点 | 代码位置 | 说明 |
 |---|---|---|
-| **用户订阅任何内容**（艺人/城市/场馆/活动） | `stores/subscribe.ts` 的 `toggleArtist/toggleCity/toggleVenue/toggleEvent` | 新增订阅成功 ⇒ 立刻申请。这是**最明确的主动订阅意图**，转化最高 |
+| **用户订阅任何内容**（偶像/城市/场馆/活动） | `stores/subscribe.ts` 的 `toggleArtist/toggleCity/toggleVenue/toggleEvent` | 新增订阅成功 ⇒ 立刻申请。这是**最明确的主动订阅意图**，转化最高 |
 | **入口卡片「开启」按钮** | `components/XiaomiSubscribeEntry` | 常驻在活动详情页、**首页**、**个人中心**、**订阅管理页**，写明「本 App 的主要提醒方式」与「每月只能申请 2 次」 |
 | 取消订阅 | — | 不申请（此时再问「要不要授权推送」自相矛盾） |
 

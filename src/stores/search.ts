@@ -54,7 +54,7 @@ export const useSearchStore = defineStore('search', () => {
     loading.value = true
     try {
       // ⚠️ 必须用 allSettled 而不是 Promise.all：
-      //   Promise.all 只要**一路**失败就整体 reject ⇒ 已经成功返回的艺人结果被一起丢掉，
+      //   Promise.all 只要**一路**失败就整体 reject ⇒ 已经成功返回的偶像结果被一起丢掉，
       //   页面渲染成「暂无结果」（明明有匹配）。三路搜索是彼此独立的降级关系。
       const [a, e, p] = await Promise.allSettled([
         searchApi.artists({ q: keyword }),

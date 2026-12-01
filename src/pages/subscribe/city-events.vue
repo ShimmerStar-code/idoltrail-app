@@ -56,7 +56,6 @@
           <view v-for="row in visibleItems" :key="row.key" class="vl-item">
             <EventCard
               :event="voToEvent(row.item)"
-              :entryGenreCode="row.item.event.genre"
               @select="onTapEvent"
             />
           </view>
@@ -82,7 +81,7 @@ import { useUserStore } from "@/stores/user";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { subscriptionApi } from "@/api/subscription";
 import type { EventCardVO } from "@/types/subscription";
-import type { Event } from "@/types/event";
+import { voToEvent } from "@/utils/subscriptionVo";
 import { useVirtualList } from "@/composables/useVirtualList";
 import { goBackOrTab } from "@/utils/pages";
 const userStore = useUserStore();
@@ -198,44 +197,6 @@ function onLoadMore() {
 
 function onTapEvent(id: number) {
   uni.navigateTo({ url: `/pages/event/detail?id=${id}` });
-}
-
-/** EventBrief → Event 适配，供 EventCard 消费 */
-function voToEvent(vo: EventCardVO): Event {
-  return ({
-    id: vo.event.id,
-    title: vo.event.title,
-    // 与 subscribe/index.vue 保持一致：直接用后端 events.type。
-    // 早前这里按 vo.theme_color 反推 type，会把"蓝色 Concert"渲染成 Music_Festival，
-    // 同一批活动在订阅页和城市活动页颜色对不上。
-    // type 是 event_type_ref.type_code（CONCERT / FESTIVAL / …），不再从颜色反推。
-    type: vo.event.type || "",
-    status: vo.event.status || "", // 透传后端 status，让 EventCard 按日期派生“已结束/已取消”
-    poster_url: vo.event.poster_url,
-    start_date: vo.event.start_date,
-    end_date: vo.event.end_date,
-    // 场次统计由后端下发（sessions 是前端伪造的单场，不能用它算场次数）
-    session_count: vo.event.session_count,
-    city_count: vo.event.city_count,
-    first_event_date: vo.event.first_event_date,
-    last_event_date: vo.event.last_event_date,
-    sessions: vo.event.city
-      ? ([{ city: vo.event.city, event_date: vo.event.start_date }] as any)
-      : [],
-    artists: vo.event.artist
-      ? ([
-          {
-            // 与 subscribe/index.vue 的 voToEvent 保持一致：
-            // artist_id / theme_color 缺任一个，EventCard 都会退化成中性灰
-            artist_id: vo.event.artist.id,
-            artist_name: vo.event.artist.name,
-            avatar_url: vo.event.artist.avatar_url,
-            theme_color: vo.event.artist.theme_color,
-          },
-        ] as any)
-      : [],
-    genres: vo.event.genre ? ([{ genre_code: vo.event.genre }] as any) : [],
-  } as unknown) as Event;
 }
 
 function goBack() {

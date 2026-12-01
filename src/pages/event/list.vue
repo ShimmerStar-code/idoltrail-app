@@ -4,7 +4,7 @@
   入口:
     1. 首页"查看所有"      /pages/event/list
     2. 首页标签网格        /pages/event/list?genre=CPOP/JPOP/KPOP/...
-    3. 活动详情"更多"      /pages/event/list?status=PUBLISHED
+    3. 活动详情"更多"      /pages/event/list?status=live（旧值 PUBLISHED 服务端兼容映射，见 NormalizeBucket）
 
   布局(自上而下):
     1. 自定义导航(返回 + 标题 + 占位)
@@ -46,7 +46,7 @@
           @update:selectedCity="selectedCity = $event"
           @update:selectedType="selectedType = $event"
           @update:selectedGenre="selectedGenre = $event"
-          @update:selectedStatus="selectedStatus = $event"
+          @update:selectedStatus="onStatusChange"
           @update:selectedDate="selectedDate = $event"
           @update:calendarExpanded="onCalendarExpanded"
           @open-city="cityPickerVisible = true"
@@ -105,7 +105,6 @@
           <view v-for="row in visibleItems" :key="row.key" class="vl-item">
             <EventCard
               :event="row.item"
-              :entryGenreCode="selectedGenre"
               @select="toDetail"
             />
           </view>
@@ -175,14 +174,33 @@ import EventCalendar from "@/components/EventCalendar/index.vue"
 import CityPicker from "@/components/CityPicker/index.vue"
 import { useVirtualList } from "@/composables/useVirtualList"
 import { getGenreByCode } from "@/constants/genres"
-import { effectiveEventStatus, EVENT_TYPE_SLUG_TO_CODE } from "@/constants/eventMeta"
-import { eventApi, EVENT_SORT_OPTIONS, type EventSort } from "@/api/event"
+import { EVENT_TYPE_SLUG_TO_CODE } from "@/constants/eventMeta"
+import { eventApi, EVENT_SORT_OPTIONS, type EventSort, type EventBucket, type EventListParams } from "@/api/event"
 import { track } from "@/utils/analytics"
 import { ANALYTICS_EVENTS } from "@/constants/analytics"
 import { cityQueryValue, resolveCityCodes } from "@/utils/cityFilter"
 import { goBackOrTab } from "@/utils/pages"
 const store = useEventStore()
 const statusBarHeight = ref(20)
+
+/**
+ * 状态入参归一化：把老的「PUBLISHED」映射到新的状态桶「live」。
+ *
+ * 背景：2026-11-30 起运营态下沉到场次，状态筛选的值变成**桶名**
+ * （live/on_sale/sold_out/ended/cancelled/all），而详情页的「更多活动」
+ * 链接还在带 `?status=PUBLISHED`（= 可见性口径）。两套名字都认。
+ */
+function normalizeStatusBucket(raw: string): EventBucket {
+  if (!raw) return "live"
+  const s = raw.toUpperCase()
+  if (s === "PUBLISHED" || s === "LIVE") return "live"
+  const v = raw.toLowerCase()
+  if (["live", "on_sale", "sold_out", "ended", "cancelled", "all"].includes(v)) {
+    return v as EventBucket
+  }
+  // 未知值不落进请求参数：桶名是服务端筛选的契约，乱值会静默返回意外结果
+  return "live"
+}
 
 // ── 筛选条件（全部受控，watch 自动触发 fetchList）──
 // selectedCity 存中文（"北京"），用于展示；
@@ -198,7 +216,7 @@ const selectedGenre  = ref("")             // GENRES.code；空 = 全部
 const selectedCity   = ref("")             // 中文城市名；空 = 全国
 const selectedCityCodes = ref<string[]>([]) // 该城市在库内的全部英文写法
 const selectedType   = ref("")             // event_type code；空 = 全部
-const selectedStatus = ref("PUBLISHED")    // 默认只显示已发布
+const selectedStatus = ref<EventBucket>("live") // 状态桶（live/on_sale/sold_out/ended/cancelled/all）
 const selectedDate   = ref("")             // YYYY-MM-DD；空 = 不按日期过滤
 const showCalendar   = ref(false)
 /**
@@ -301,7 +319,7 @@ onLoad((options) => {
     const code = EVENT_TYPE_SLUG_TO_CODE[String(options.type)]
     if (code) selectedType.value = code
   }
-  if (options?.status) selectedStatus.value = String(options.status)
+  if (options?.status) selectedStatus.value = normalizeStatusBucket(String(options.status))
 
   // 日历月初始化为当前月
   const now = new Date()
@@ -352,33 +370,27 @@ const navTitle = computed(() => {
   return "活动"
 })
 
-// ── 过期隐藏：仅“默认售票中且不按具体日期翻页”时剔除已过期(仍 PUBLISHED)条目 ──
-// 筛选切到“已结束/已取消”，或用日历翻到某天(selectedDate)时不过滤——由 EventCard/详情按日期标“已结束”。
+// ── 过期隐藏：仅“默认进行中且不按具体日期翻页”时剔除已结束条目 ──
+// 筛选切到“已结束/已取消”，或用日历翻到某天(selectedDate)时不过滤——由 EventCard/详情按状态标“已结束”。
 const isLiveBucket = computed(
   () =>
     !selectedDate.value &&
-    (!selectedStatus.value || selectedStatus.value === "PUBLISHED")
+    (!selectedStatus.value || selectedStatus.value === "live"),
 );
 
 // 本页列表用 scroll-view + 窗口化渲染（composables/useVirtualList）。
-// 这里做两件事：
-//   1) computed 只在依赖变化时重算一次，不随滚动等无关响应式触发而重复过滤整个数组；
-//   2) effectiveEventStatus 内部会 new Date()，属于「随时间变化」的纯函数 ——
-//      若直接放在 computed 里，跨天不会重新求值，页面会一直显示昨天的过期判定。
-//      用 nowTick（仅在 onShow / 切日期时自增）作为依赖，保证跨天能重判。
-const nowTick = ref(0);
-const visibleEvents = computed(() => {
-  void nowTick.value;
-  const l = store.list?.list ?? [];
-  if (!isLiveBucket.value) return l;
-  return l.filter((ev) => effectiveEventStatus(ev) !== "ENDED");
-});
+//
+// ⚠️ 列表内容**直接信任服务端桶结果**（2026-12-01 修 A2）：
+//   服务端 live 桶已按「场次 + 举办地时区」聚合排除已结束的活动，
+//   客户端不得再做二次过滤 —— 旧的本地兜底用「设备本地时区 + 活动级
+//   end_date」，跨时区场次会被误过滤，与服务端口径不一致。
+const visibleEvents = computed(() => store.list?.list ?? []);
 
 /**
  * 窗口化渲染：只渲染视口附近的卡片，上下用占位块撑出总高度。
  *
  * 为什么必须虚拟化：活动列表是无限翻页的，早期版本全量 v-for 渲染，
- * 100 张卡 ≈ 2500 个 DOM 节点，外加 300 张艺人头像全部解码进内存 ——
+ * 100 张卡 ≈ 2500 个 DOM 节点，外加 300 张偶像头像全部解码进内存 ——
  * 低端机上这是最现实的 OOM 路径。
  */
 const {
@@ -393,7 +405,7 @@ const {
   source: visibleEvents,
   getKey: (ev) => ev.id,
   itemSelector: ".vl-item",
-  // EventCard 的高度完全确定：头像固定 60rpx、艺人名与标题都是 nowrap+ellipsis、
+  // EventCard 的高度完全确定：头像固定 60rpx、偶像名与标题都是 nowrap+ellipsis、
   // 没有任何按图片原始尺寸撑高的容器。所以「估算值」可以取得很准 ——
   // 估算偏差越大，首屏占位块修正轮次越多（每轮都是一次 selectorQuery 往返）。
   // 285rpx ≈ 142px（750rpx 设计稿按屏宽 375 折半）+ .vl-item 的 padding-bottom。
@@ -449,9 +461,8 @@ onMounted(() => {
   void nextTick(() => measureListHeight());
 });
 
-// 从详情页返回、或在页面上跨过零点后回到前台：重判一次过期，剔除新过期的条目
+// 从详情页返回时刷新列表曝光埋点
 onShow(() => {
-  nowTick.value++;
   // 埋点：列表页曝光（带上当前筛选口径，便于看哪种筛选有产出）
   track(ANALYTICS_EVENTS.LIST_VIEW, {
     genre: selectedGenre.value || "",
@@ -479,7 +490,7 @@ async function fetchCalendarCounts() {
   const seq = ++calSeq
   lastCalSig = sig
   try {
-    const params: Record<string, any> = { month: calendarMonth.value }
+    const params: { month: string; status?: EventBucket; genre?: string; type?: string; city?: string } = { month: calendarMonth.value }
     if (selectedStatus.value) params.status = selectedStatus.value
     if (selectedGenre.value)  params.genre  = selectedGenre.value
     if (selectedType.value)   params.type   = selectedType.value
@@ -497,7 +508,7 @@ async function fetchCalendarCounts() {
 }
 
 async function fetchList() {
-  const params: Record<string, any> = {}
+  const params: EventListParams = {}
   if (selectedStatus.value) params.status = selectedStatus.value
   if (selectedGenre.value)  params.genre  = selectedGenre.value
   if (selectedType.value)   params.type   = selectedType.value
@@ -534,8 +545,8 @@ function scrollToTop() {
 }
 
 /** 构造当前筛选参数（供 loadMore 复用，避免重复组参数） */
-function buildFilterParams(): Record<string, any> {
-  const params: Record<string, any> = {}
+function buildFilterParams(): EventListParams {
+  const params: EventListParams = {}
   if (selectedStatus.value) params.status = selectedStatus.value
   if (selectedGenre.value)  params.genre  = selectedGenre.value
   if (selectedType.value)   params.type   = selectedType.value
@@ -546,6 +557,11 @@ function buildFilterParams(): Record<string, any> {
   if (selectedDate.value) params.date = selectedDate.value
   params.order = selectedSort.value
   return params
+}
+
+/** 筛选子组件上报的字符串先过桶名归一化再落状态（防任意值进请求） */
+function onStatusChange(v: string) {
+  selectedStatus.value = normalizeStatusBucket(v)
 }
 
 /**
@@ -582,7 +598,7 @@ watch(
 /** 拉取当前 type/genre/status 下的可用城市列表，供 CityPicker 动态展示 */
 async function fetchAvailableCities() {
   try {
-    const params: Record<string, any> = {}
+    const params: { status?: EventBucket; genre?: string; type?: string } = {}
     if (selectedStatus.value) params.status = selectedStatus.value
     if (selectedGenre.value)  params.genre  = selectedGenre.value
     if (selectedType.value)   params.type   = selectedType.value

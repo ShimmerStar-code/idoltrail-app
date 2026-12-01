@@ -394,7 +394,7 @@ export function requestXiaomiSubscribe(
     }
 
     // 一次弹窗申请**两个**通知类别：
-    //   164658 订阅提醒（资讯订阅）—— 活动/城市/艺人/场馆的变更提醒
+    //   164658 订阅提醒（资讯订阅）—— 活动/城市/偶像/场馆的变更提醒
     //   167030 情报进度提醒（审核进度）—— 投稿审核结果
     //
     // ⚠️ 为什么必须一起申请：投稿审核结果走的是**审核进度**消息分类，
@@ -447,6 +447,19 @@ export function requestXiaomiSubscribe(
 export function requestXiaomiSubscribeWithConfirm(
   onDone: (outcome: SubscribeOutcome) => void,
 ): void {
+  // ⚠️ 非小米设备在最外层直接短路（2026-11-24 修复）：
+  //   设备门控原本只在 requestXiaomiSubscribe 内部（用户点「去授权」之后才生效），
+  //   OPPO/vivo/华为 用户会先看到一个小米专属的预告 modal ——
+  //   无关引导必须拦在弹窗之前（真机日志：ColorOS 上弹出了「开启订阅提醒」）。
+  if (!isXiaomiSubscribeConfigured() || !isXiaomiSubscribeSupported()) {
+    onDone({
+      ok: false,
+      alreadySubscribed: false,
+      message: "当前平台不支持小米订阅",
+      code: -20001,
+    });
+    return;
+  }
   const quota = getXiaomiSubscribeQuota();
   uni.showModal({
     title: "开启订阅提醒",

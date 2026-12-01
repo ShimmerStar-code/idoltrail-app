@@ -33,7 +33,7 @@ onMounted(() => { statusBarHeight.value = uni.getSystemInfoSync().statusBarHeigh
 // 用户按说明去找会找不到入口；首页/活动列表也只有 5 类。
 const TYPE_DESC: Record<string, string> = {
   CONCERT: '以歌手或乐队为核心的现场音乐表演活动，通常在大型体育场馆或演唱会场地举办，观众以听歌为主要目的。',
-  FESTIVAL: '多个艺术家或乐队在同一场地分时段演出的大型户外或室内活动，通常持续数天，氛围轻松自由。',
+  FESTIVAL: '多个偶像或乐队在同一场地分时段演出的大型户外或室内活动，通常持续数天，氛围轻松自由。',
   FAN_MEETING: '偶像与粉丝近距离互动的活动，通常包括签名、合影、问答等环节，规模较小，互动性强。',
   ANIME_EXPO: '以动漫、游戏、二次元文化为主题的展览活动，通常包括coser展示、声优嘉宾、周边售卖等内容。',
   CONCERT_HALL: '以古典音乐或交响乐为主的正式演出，通常在音乐厅举办，观众需保持安静欣赏。',

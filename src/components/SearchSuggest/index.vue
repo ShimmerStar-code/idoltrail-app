@@ -1,21 +1,21 @@
 <!--
-  SearchSuggest  搜索建议面板（历史 + 热门词 + 热门艺人）
+  SearchSuggest  搜索建议面板（历史 + 热门词 + 热门偶像）
   ─────────────────────────────────────────────
   为什么需要它：
   旧版首页的搜索面板只在「有历史记录」时才出现，
   新用户点搜索框 → 面板整个不出现，只剩一个空输入框，
   看起来像搜索坏了（实测新用户根本没有历史记录）。
 
-  现在无历史时展示「热门搜索」与「热门艺人」，
+  现在无历史时展示「热门搜索」与「热门偶像」，
   给新用户一条可直接点下去的路径，也给老用户一个快捷入口。
 
   props:
     history      SearchHistoryItem[]  搜索历史
     hotWords     string[]             热门搜索词
-    hotArtists   string[]             热门艺人名
+    hotArtists   string[]             热门偶像名
   emits:
     (e:'pick-history', q:string)  点历史
-    (e:'pick-hot', q:string)     点热门词/热门艺人
+    (e:'pick-hot', q:string)     点热门词/热门偶像
     (e:'clear-history')          清空历史
 -->
 <template>
@@ -57,7 +57,7 @@
       </view>
     </template>
 
-    <!-- 热门艺人 -->
+    <!-- 热门偶像 -->
     <template v-if="hotArtists.length">
       <view class="row">
         <text class="row-title">热门偶像</text>

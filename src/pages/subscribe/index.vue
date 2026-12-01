@@ -104,7 +104,6 @@
                 v-for="vo in store.artistRelatedEvents"
                 :key="vo.event.id"
                 :event="voToEvent(vo)"
-                :entryGenreCode="vo.event.genre"
                 @select="onTapEvent"
               />
             </view>
@@ -143,7 +142,6 @@
               <view v-for="row in visibleItems" :key="row.key" class="vl-item">
                 <EventCard
                   :event="voToEvent(row.item)"
-                  :entryGenreCode="row.item.event.genre"
                   @select="onTapEvent"
                 />
               </view>
@@ -289,7 +287,7 @@ import { GENRES } from "@/constants/genres";
 import { todayYMD } from "@/constants/eventMeta";
 import { formatCity } from "@/constants/cities";
 import type { ArtistCardVO, CityCardVO, EventCardVO, VenuePlace } from "@/types/subscription";
-import type { Event } from "@/types/event";
+import { voToEvent } from "@/utils/subscriptionVo";
 import type { DictOption } from "@/types/dictionary";
 import { onShow } from "@dcloudio/uni-app";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
@@ -823,42 +821,6 @@ function gotoAllRelated() {
 
 function onTapEvent(id: number) {
   uni.navigateTo({ url: `/pages/event/detail?id=${id}` });
-}
-
-/** EventBrief → Event 适配，供 EventCard 消费 */
-function voToEvent(vo: EventCardVO): Event {
-  return ({
-    id: vo.event.id,
-    title: vo.event.title,
-    type: vo.event.type || "",   // 直接用后端传来的 events.type，不再用 theme_color 反推
-    status: vo.event.status || "", // 透传后端 status，让 EventCard 按日期派生“已结束/已取消”
-    poster_url: vo.event.poster_url,
-    start_date: vo.event.start_date,
-    end_date: vo.event.end_date,
-    // 场次统计：巡演活动在这里要显示「共 N 场」，
-    // sessions 是前端用 brief.city 伪造的单场（后端只下发首场城市），
-    // 所以统计必须走后端下发的 session_count，不能用 sessions.length。
-    session_count: vo.event.session_count,
-    city_count: vo.event.city_count,
-    first_event_date: vo.event.first_event_date,
-    last_event_date: vo.event.last_event_date,
-    sessions: vo.event.city
-      ? ([{ city: vo.event.city, event_date: vo.event.start_date }] as any)
-      : [],
-    artists: vo.event.artist
-      ? ([
-          {
-            // artist_id 与 theme_color 都要传：EventCard 的取色靠这两者，
-            // 缺失任一个都会退化成中性灰（运营未配 theme_color 时靠 id 哈希兜底）
-            artist_id: vo.event.artist.id,
-            artist_name: vo.event.artist.name,
-            avatar_url: vo.event.artist.avatar_url,
-            theme_color: vo.event.artist.theme_color,
-          },
-        ] as any)
-      : [],
-    genres: vo.event.genre ? ([{ genre_code: vo.event.genre }] as any) : [],
-  } as unknown) as Event;
 }
 </script>
 

@@ -18,13 +18,21 @@ export const appVersionApi = {
    *
    * silent: true —— 拉取失败（离线 / 后端不可达）不能弹 toast 打扰用户，
    * 检查更新是用户主动点的动作，失败由调用方就地提示。
+   *
+   * appVersion 是**本机当前版本号**（可空）：
+   * 服务端要靠它算「最低强制版本」的判定结果（effective_is_mandatory）。
+   * 不传的话服务端只按 mandatory 开关判断 —— 少了最低强制版本这道闸。
    */
-  fetchLatest: (platform: AppPlatform = 'android') =>
-    request<AppVersionInfo>(`/public/app-versions/latest?platform=${platform}`, {
+  fetchLatest: (platform: AppPlatform = 'android', appVersion?: string) => {
+    const query = appVersion
+      ? `platform=${platform}&app_version=${encodeURIComponent(appVersion)}`
+      : `platform=${platform}`
+    return request<AppVersionInfo>(`/public/app-versions/latest?${query}`, {
       method: 'GET',
       skipAuth: true,
       silent: true,
-    }),
+    })
+  },
 }
 
 /**
