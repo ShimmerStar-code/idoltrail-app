@@ -99,17 +99,26 @@
             </view>
           </picker>
 
-          <!-- 国籍 -->
-          <view class="field-card">
-            <text class="field-label">国籍：</text>
-            <input
-              class="field-input"
-              v-model="form.nationality"
-              placeholder="请输入国籍"
-              placeholder-class="ph"
-              maxlength="64"
-            />
-          </view>
+          <!-- 国籍：选择器（存 ISO 3166-1 alpha-2 两位码）
+               不能是自由输入：user_profiles.nationality 有 CHECK 约束
+               （migrations/0055），只收 ISO 两位码；用户手输「中国」会被
+               数据库拒绝，保存直接报错（2026-12-02 鸿蒙 QA 实测）。 -->
+          <picker
+            :range="nationalityOptions"
+            range-key="name"
+            :value="nationalityIndex"
+            @change="onNationalityChange"
+          >
+            <view class="field-card">
+              <text class="field-label">国籍：</text>
+              <view class="field-right">
+                <text class="field-value" :class="{ ph: !form.nationality }">{{
+                  nationalityLabel
+                }}</text>
+                <uni-icons type="right" size="8" color="#999" />
+              </view>
+            </view>
+          </picker>
 
           <!-- 兴趣标签：多选，最多 10 个 -->
           <view class="field-card field-card--block">
@@ -182,6 +191,7 @@ import { getUserAvatarSrc } from "@/utils/avatar";
 import { goBackOrTab } from "@/utils/pages";
 import PageLayout from "@/components/PageLayout/index.vue";
 import { INTEREST_TAGS, INTERESTS_MAX_COUNT } from "@/constants/interests";
+import { COUNTRY_NAMES } from "@/constants/countries";
 import { useDelayedRedirect } from '@/composables/useDelayedRedirect'
 
 /** 延迟跳转：组件卸载时自动取消，避免用户自己返回后又被弹回 */
@@ -264,6 +274,29 @@ function onGenderChange(e: { detail: { value: string | number } }) {
 
 function onBirthdayChange(e: { detail: { value: string } }) {
   form.value.birthday = e.detail.value;
+}
+
+// ── 国籍（ISO 两位码 + 中文名选择器）──────────────────────────
+// form.nationality 存 code（与 DB 的 CHECK 约束一致）；展示用中文名。
+// COUNTRY_NAMES 里 HK/MO/TW 都映射成「中国」（那是「城市·国家」场景的
+// 折叠口径），国籍选择器里会出现四个同名「中国」⇒ 按中文名去重，
+// 保留第一个 code（CN 排在最前，刚好留下 CN）。
+const nationalityOptions = Object.entries(COUNTRY_NAMES)
+  .filter(([, name], i, arr) => arr.findIndex(([, n]) => n === name) === i)
+  .map(([code, name]) => ({ code, name }));
+const nationalityIndex = computed(() => {
+  const i = nationalityOptions.findIndex((o) => o.code === form.value.nationality);
+  return i >= 0 ? i : 0;
+});
+/** 展示名：已知 code → 中文；存量脏数据（如「中国」原文）原样显示 */
+const nationalityLabel = computed(() => {
+  const v = form.value.nationality;
+  if (!v) return "请选择";
+  return COUNTRY_NAMES[v] || v;
+});
+function onNationalityChange(e: { detail: { value: string | number } }) {
+  const opt = nationalityOptions[+e.detail.value];
+  if (opt) form.value.nationality = opt.code;
 }
 
 function nav(url: string) {

@@ -235,6 +235,15 @@ function isSystemLocationEnabled(): boolean {
   try {
     // iOS 没有"定位服务总开关"：系统级定位关闭时 getLocation 会直接 fail 授权错误。
     if (plus.os.name !== 'Android') return true
+    // ⚠️ plus.android 的铁律：**必须先 importClass，再取实例**，
+    //    否则拿到的实例上没有该类的方法 —— 报
+    //    "TypeError: n.isProviderEnabled is not a function"。
+    //    同一个坑在 utils/calendar.ts 已经踩过并修过（"r.query is not a function"）：
+    //    Activity 上的方法（getSystemService）可以直接调，
+    //    但它**返回的服务对象**（LocationManager）必须 importClass 后才有方法。
+    //    不修的后果：探测恒失败 ⇒ catch 里「按可用处理」⇒
+    //    定位服务关着时只能白等满 COORD_TIMEOUT（8s）才降级。
+    plus.android.importClass('android.location.LocationManager')
     // plus 的类型定义里 runtimeMainActivity() 返回的是 Activity 壳子，
     // 没有暴露 getSystemService，这里按最小结构断言，不引 any。
     const ctx = plus.android.runtimeMainActivity() as unknown as {

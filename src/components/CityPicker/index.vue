@@ -23,7 +23,7 @@
 -->
 <template>
   <view v-if="visible" class="city-mask" @click="close" @touchmove.stop.prevent>
-    <view class="city-popup" :style="popupStyle" @click.stop>
+    <view class="city-popup" @click.stop>
       <view class="city-popup-header">
         <text class="city-popup-title">选择城市</text>
         <text class="city-popup-close" @click="close">✕</text>
@@ -36,9 +36,7 @@
           placeholder="搜索城市"
           placeholder-class="city-search-placeholder"
           confirm-type="search"
-          :adjust-position="false"
           @input="onSearch"
-          @keyboardheightchange="onKeyboardHeightChange"
         />
         <text v-if="keyword" class="city-search-clear" @click="keyword = ''">✕</text>
       </view>
@@ -154,7 +152,6 @@ const allCities      = ref<CityOption[]>([])
 const searchResults  = ref<CityOption[]>([])
 const isSearching    = ref(false)
 const displayList    = ref<CityOption[]>([])
-const keyboardHeight = ref(0)   // 软键盘高度（px），用于动态上移弹层
 const locating       = ref(false) // 定位状态
 const locateMsg      = ref('')    // 定位结果内联提示文案（不用 toast：会被 .city-mask 遮住）
 const locateError    = ref(false) // 上述文案是否为错误态（决定配色）
@@ -165,16 +162,6 @@ const hasMore        = computed(() => allCities.value.length < totalCount.value)
 
 // 运营配置的热门城市（后台可配，拉不到时回落到内置名单）
 const hotStore = useHotStore()
-
-// 弹层动态样式：键盘弹起时上移 + 压缩最大高度，收起时还原
-const popupStyle = computed(() => {
-  const kh = keyboardHeight.value
-  if (kh <= 0) return {}
-  return {
-    marginBottom: kh + "px",
-    maxHeight: `calc(80vh - ${kh}px)`,
-  }
-})
 
 // 热门城市：优先用运营在后台配置的名单，拉不到再回落到内置的 HOT_CITIES。
 //
@@ -201,10 +188,11 @@ const hotCities = computed<CityOption[]>(() => {
   return HOT_CITIES.map((zhName) => all.find((c) => c.displayName === zhName)).filter(Boolean) as CityOption[]
 })
 
-function onKeyboardHeightChange(e: any) {
-  // e.detail.height 在键盘收起时为 0，自动还原
-  keyboardHeight.value = e.detail?.height ?? 0
-}
+// 键盘避让说明：之前用 @keyboardheightchange + adjust-position=false 手动上移
+// 弹层（2026-12-02 移除）。实测键盘弹起瞬间改 marginBottom 会让正在获取焦点的
+// input 丢失焦点 → 键盘秒收，表现为「搜索框闪退/无法输入」（Android/鸿蒙同现）。
+// 现在用默认 adjust-position（true）：键盘弹起时 webview 视口收缩，
+// fixed 底部的弹层自动停在键盘上方，不需要手动算高度。
 
 // ── 将英文城市名数组转为 CityOption ──
 function enListToOptions(enList: string[]): CityOption[] {
@@ -241,7 +229,6 @@ watch(() => props.visible, async (v) => {
   if (!v) {
     keyword.value = "";
     isSearching.value = false;
-    keyboardHeight.value = 0;
     currentPage.value = 1;
     locateMsg.value = "";
     locateError.value = false;
