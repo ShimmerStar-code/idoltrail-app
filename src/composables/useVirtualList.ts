@@ -51,6 +51,27 @@ function lowerBound(arr: number[], target: number, n: number): number {
   return lo;
 }
 
+/** 测量崩溃的诊断日志只打一次（每次启动第一次崩溃时），避免刷屏 */
+let measureCrashLogged = false;
+function logMeasureCrash(e: unknown) {
+  if (measureCrashLogged) return;
+  measureCrashLogged = true;
+  try {
+    const pages = (getCurrentPages?.() ?? []) as Array<{ route?: string }>;
+    const top = pages.length ? pages[pages.length - 1] : null;
+    console.error(
+      "[useVirtualList] 节点测量被框架拒绝（已兜底），诊断:",
+      String(e),
+      "| pages=",
+      pages.length,
+      "| topRoute=",
+      top?.route ?? null,
+    );
+  } catch {
+    console.error("[useVirtualList] 节点测量被框架拒绝（已兜底）", String(e));
+  }
+}
+
 export function useVirtualList<T>(options: VirtualListOptions<T>) {
   const {
     source,
@@ -252,34 +273,56 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
     measuring = true;
     passes++;
 
-    uni
-      .createSelectorQuery()
-      .in(instance.proxy)
-      .selectAll(itemSelector)
-      .boundingClientRect((rects: unknown) => {
-        const list = rects as Array<{ height?: number }> | null;
-        // 数量对不上说明本次查询跨越了一次数据变更，丢弃这批结果
-        if (Array.isArray(list) && list.length === items.length) {
-          let changed = false;
-          for (let i = 0; i < list.length; i++) {
-            const h = list[i]?.height;
-            if (!h || h <= 0) continue;
-            if (heights.get(items[i].key) !== h) {
-              setHeight(items[i].key, h);
-              changed = true;
-            }
+    const applyRects = (rects: unknown) => {
+      const list = rects as Array<{ height?: number }> | null;
+      // 数量对不上说明本次查询跨越了一次数据变更，丢弃这批结果
+      if (Array.isArray(list) && list.length === items.length) {
+        let changed = false;
+        for (let i = 0; i < list.length; i++) {
+          const h = list[i]?.height;
+          if (!h || h <= 0) continue;
+          if (heights.get(items[i].key) !== h) {
+            setHeight(items[i].key, h);
+            changed = true;
           }
-          if (changed) version.value++;
         }
+        if (changed) version.value++;
+      }
+      measuring = false;
+      if (pendingMeasure) {
+        pendingMeasure = false;
+        scheduleMeasure();
+      } else {
+        passes = 0;
+      }
+    };
+
+    // ⚠️ App 端真机实测（2026-12-02，Redmi K40 / HBuilder 调试基座）：
+    // 首屏数据到达后的第一次测量会撞框架崩溃 —— exec 同步抛
+    // TypeError: Cannot read property 'meta' of undefined
+    // （框架 Nn 里读 ft(page).meta，页面 proxy 的 $page 尚未挂上）。
+    // 崩溃沿原生定时器回调击穿到 __WEEX_CALL_JAVASCRIPT__（reportJSException），
+    // 且 measuring 永久卡 true → 后续测量全灭、每次启动必崩一次。
+    // ⇒ 包 try：带 .in() 的查询崩了就退化为「按当前页查」（首页场景等价），
+    //   仍崩则记一次诊断日志放弃本轮，列表退回估算高度，不影响渲染。
+    //   诊断日志用于确认 $page 挂接窗口的真实状态，确认后可移除兜底。
+    const run = (scoped: boolean) => {
+      let query = uni.createSelectorQuery();
+      if (scoped) query = query.in(instance.proxy);
+      query.selectAll(itemSelector).boundingClientRect(applyRects).exec();
+    };
+    try {
+      run(true);
+    } catch (e) {
+      try {
+        run(false);
+      } catch (e2) {
         measuring = false;
-        if (pendingMeasure) {
-          pendingMeasure = false;
-          scheduleMeasure();
-        } else {
-          passes = 0;
-        }
-      })
-      .exec();
+        logMeasureCrash(e2);
+        return;
+      }
+      logMeasureCrash(e);
+    }
   }
 
   // 数据变化后补测：新挂载的项还没高度，先用估算值撑开

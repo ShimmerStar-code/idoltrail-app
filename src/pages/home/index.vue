@@ -593,20 +593,26 @@ const scrollHeight = computed(() => {
 });
 
 function measureScrollHeight() {
-  uni
-    .createSelectorQuery()
-    .select(".page")
-    .boundingClientRect((rect: any) => {
-      pageHeight.value = rect?.height || 0;
-    })
-    .exec();
-  uni
-    .createSelectorQuery()
-    .select(".home-head")
-    .boundingClientRect((rect: any) => {
-      headHeight.value = rect?.height || 0;
-    })
-    .exec();
+  // App 端偶发：回调到达时页面尚未完成框架注册，createSelectorQuery 会在
+  // exec 里同步抛 meta of undefined（见 useVirtualList 的同款兜底说明）。
+  try {
+    uni
+      .createSelectorQuery()
+      .select(".page")
+      .boundingClientRect((rect: any) => {
+        pageHeight.value = rect?.height || 0;
+      })
+      .exec();
+    uni
+      .createSelectorQuery()
+      .select(".home-head")
+      .boundingClientRect((rect: any) => {
+        headHeight.value = rect?.height || 0;
+      })
+      .exec();
+  } catch (e) {
+    console.warn("[home] measureScrollHeight 被框架拒绝（已跳过）", e);
+  }
 }
 
 // 高度变化时同步给虚拟列表：否则它按「整窗高度」算渲染窗口，
@@ -736,13 +742,17 @@ let locateSafeTimer: ReturnType<typeof setTimeout> | null = null;
 let homeHidden = false;
 
 function measureSearchBar() {
-  uni
-    .createSelectorQuery()
-    .select(".search-bar")
-    .boundingClientRect((res: any) => {
-      if (res?.bottom) headerBottom.value = res.bottom;
-    })
-    .exec();
+  try {
+    uni
+      .createSelectorQuery()
+      .select(".search-bar")
+      .boundingClientRect((res: any) => {
+        if (res?.bottom) headerBottom.value = res.bottom;
+      })
+      .exec();
+  } catch (e) {
+    console.warn("[home] measureSearchBar 被框架拒绝（已跳过）", e);
+  }
 }
 
 function scheduleHeaderMeasure(delay: number) {
