@@ -8,6 +8,7 @@
     "dev:app-ios": "uni -p app-ios --mode=dev",
     "dev:h5": "uni --mode=dev",
     "build:app": "npm run check:env && npm run check:agreements && uni build -p app --mode=prod",
+    "build:app:debug": "npm run check:env && npm run check:agreements && uni build -p app --mode=dev",
     "build:app-android": "npm run check:env && npm run check:agreements && uni build -p app-android --mode=prod",
     "build:app-ios": "npm run check:env && npm run check:agreements && uni build -p app-ios --mode=prod",
     "build:h5": "npm run check:env && npm run check:agreements && uni build --mode=prod",

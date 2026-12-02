@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, type ConfigEnv, type Plugin } from "vite";
 import uni from "@dcloudio/vite-plugin-uni";
+import { initPreContext } from "@dcloudio/uni-cli-shared";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -107,6 +108,105 @@ function urlPolyfillPlugin(): Plugin {
  */
 function isProduction(mode: string): boolean {
   return process.env.NODE_ENV === "production" || resolveEnvMode(mode) === "prod";
+}
+
+/**
+ * 是否「发布构建」（= mode=prod）。
+ *
+ * 与 isProduction 的区别（**别混用**）：
+ *   · isProduction 看 NODE_ENV —— Vite 在 build 命令里把它硬编码为 production，
+ *     与 --mode 无关 ⇒ `uni build --mode=dev` 也是 true。它只适合回答
+ *     「这次构建要不要按生产标准校验 API 地址」。
+ *   · isReleaseMode 看 mode 本身 —— 只有 `--mode=prod`（以及 HBuilderX GUI 的
+ *     「发行」）才为 true。「发布包里不能有什么」这类口径必须用它。
+ */
+function isReleaseMode(mode: string): boolean {
+  return resolveEnvMode(mode) === "prod";
+}
+
+/**
+ * 调试页（隐调试面板）是否进包。
+ *
+ * 口径来自 .env.dev / .env.prod 的 VITE_DEBUG_ENABLED：
+ *   .env.dev  = true  → 开发/测试构建带调试页
+ *   .env.prod = false → 发布构建不带调试页
+ */
+function resolveDebugBuild(env: ConfigEnv): boolean {
+  return (env.VITE_DEBUG_ENABLED || "").trim().toLowerCase() === "true";
+}
+
+/**
+ * 发布构建守卫：发布包里不允许出现调试页。
+ *
+ * 调试页能改后端地址 —— 把它带进发布包，等于把「一键切到测试环境」的能力
+ * 发给所有用户。所以这里在构建期直接 fail，而不是靠人记得改 .env.prod。
+ *
+ * 逃生口：`ALLOW_DEBUG_IN_RELEASE=1`（**构建机环境变量**，不入库、不是 VITE_ 变量）
+ * 可以显式放行，用于「就是要出一个带调试页的 prod 模式内部测试包」这种场景。
+ * 发布流水线永远不会设它 ⇒ 上架包不可能带上调试页。
+ */
+function checkDebugGate(mode: string, debugEnabled: boolean) {
+  if (!debugEnabled) return;
+  if (!isReleaseMode(mode)) return;
+  if (process.env.ALLOW_DEBUG_IN_RELEASE === "1") {
+    console.warn(
+      "[build] 已通过 ALLOW_DEBUG_IN_RELEASE=1 放行：本次发布构建**包含调试页**，" +
+        "仅可用于内部测试包，切勿上传应用商店。"
+    );
+    return;
+  }
+  throw new Error(
+    `[build] 发布构建（--mode=prod）不允许包含调试页：VITE_DEBUG_ENABLED=true。\n` +
+      "  调试页能切换后端地址，带进发布包等于把测试环境入口发给所有用户。\n" +
+      "  测试包请用 `npm run build:app:debug`（--mode=dev，读 .env.dev）；\n" +
+      "  确实需要 prod 模式的内部测试包时，显式设置 ALLOW_DEBUG_IN_RELEASE=1 再构建。"
+  );
+}
+
+/**
+ * 注入自定义条件编译宏 `DEBUG`。
+ *
+ * ## 为什么需要自定义宏
+ *
+ * 官方条件编译宏只有**平台**维度（APP-PLUS / APP / H5 / MP-WEIXIN …），
+ * 没有「开发构建 / 发布构建」这一维。本项目要「调试页只在测试版本存在」，
+ * 需要一个与平台无关、与构建模式相关的开关。
+ *
+ * ## 原理
+ *
+ * uni 的条件编译上下文由 `initPreContext(platform, userPreContext, …)` 构造，
+ * 其中 userPreContext 取自环境变量 `UNI_CUSTOM_CONTEXT`（JSON），
+ * 里面的 key 会作为**额外宏**注入（uni-cli-shared/dist/preprocess/context.js）。
+ * 而 pages.json 走 `parseJson → preJson`，**同样会被条件编译预处理**，
+ * 所以 `// #ifdef DEBUG` 能把调试页的路由整段从 pages.json 里剔掉 ——
+ * 这才是「发布版本不生成该页面」的字面意思（路由不存在 ⇒ 页面组件不编译 ⇒ 不进包）。
+ *
+ * ## 为什么必须自己再调一次 initPreContext
+ *
+ * `initEnv()`（uni CLI 入口）会先调一次 initPreContext，**早于** vite.config 加载，
+ * 那时 UNI_CUSTOM_CONTEXT 还没设 ⇒ 上下文里没有 DEBUG。
+ * 所以这里用完全相同的参数再初始化一次，把 DEBUG 补进去。
+ * 参数必须与 initEnv 一致（platform / UNI_UTS_PLATFORM / UNI_APP_X），
+ * 否则会把平台宏覆盖掉 —— 那样 `#ifdef APP-PLUS` 之类的既有代码会整段失效。
+ */
+function applyDebugPreContext(debugEnabled: boolean) {
+  const platform = process.env.UNI_PLATFORM;
+  if (!platform) {
+    // 拿不到平台就不注入：宁可这次构建没有调试页，
+    // 也不能用错的平台宏污染整个工程（会把 APP 段的代码整段剔掉）。
+    console.warn(
+      "[build] 未取到 UNI_PLATFORM，跳过 DEBUG 条件编译注入（本次构建不含调试页）"
+    );
+    return;
+  }
+  const custom = JSON.stringify({ DEBUG: debugEnabled });
+  process.env.UNI_CUSTOM_CONTEXT = custom;
+  initPreContext(
+    platform as any,
+    custom,
+    process.env.UNI_UTS_PLATFORM,
+    process.env.UNI_APP_X === "true"
+  );
 }
 
 /**
@@ -276,6 +376,12 @@ export default defineConfig(({ mode }) => {
     Object.assign(process.env, env);
   }
   checkApiBaseUrl(mode, env);
+
+  // 调试页（隐调试面板）：只在测试/开发构建里存在。
+  // 顺序很重要 —— 必须在 uni() 之前把条件编译宏准备好。
+  const debugEnabled = resolveDebugBuild(env);
+  checkDebugGate(mode, debugEnabled);
+  applyDebugPreContext(debugEnabled);
 
   return {
     plugins: [

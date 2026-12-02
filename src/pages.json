@@ -132,6 +132,21 @@
            "navigationStyle": "custom"
          }
       },
+      // #ifdef DEBUG
+      // 调试面板（隐调试页）：入口是「关于我们」页连点 5 次版本号。
+      //
+      // ⚠️ DEBUG 是本工程自定义的条件编译宏，由 vite.config.ts 按
+      //    VITE_DEBUG_ENABLED 注入（.env.dev=true / .env.prod=false）。
+      //    发布构建（--mode=prod）里整段被剔除 ⇒ 路由不存在 ⇒
+      //    页面组件不编译 ⇒ 调试页与它的代码都不进包。
+      {
+         "path": "pages/debug/index",
+         "style": {
+            "navigationBarTitleText": "调试面板",
+            "navigationStyle": "custom"
+         }
+      },
+      // #endif
       {
          "path": "uni_modules/uni-upgrade-center-app/pages/upgrade-popup",
          "style": {

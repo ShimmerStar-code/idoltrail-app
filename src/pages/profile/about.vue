@@ -35,7 +35,7 @@
             >idoltrail聚焦于跟踪偶像全球活动信息，帮您掌握偶像全球动态，欢迎您的加入！
           </text>
           <view class="version-row">
-            <text class="section-extra">当前版本：v{{ currentVersion || APP_VERSION_NAME }}</text>
+            <text class="section-extra" @tap="onVersionTap">当前版本：v{{ currentVersion || APP_VERSION_NAME }}</text>
             <text class="version-tag">{{ APP_VERSION_LABEL }}</text>
           </view>
           <view class="check-update-row">
@@ -107,6 +107,7 @@ import { checkAppUpdate } from "@/utils/appUpdate";
 import { ossResize } from "@/utils/image";
 import { getAppVersion } from "@/utils/device";
 import { goBackOrTab } from "@/utils/pages";
+import { DEBUG_BUILD } from "@/utils/env";
 
 // 协议版本取**当前生效版本**（服务端版本比包内新时以服务端为准），
 // 不用包内常量 —— 否则 App 已经拉到新政策，这里还显示旧版本号。
@@ -216,6 +217,39 @@ async function checkUpdate() {
   } finally {
     checking.value = false;
   }
+}
+
+/**
+ * 隐藏入口：连点 5 次版本号 → 打开调试面板。
+ *
+ * 调试面板只在**测试/开发构建**里存在（DEBUG_BUILD 由 .env.dev/.env.prod 的
+ * VITE_DEBUG_ENABLED 决定）。发布构建里这个函数是空操作 —— 页面、路由、代码
+ * 都不在包里（路由见 src/pages.json 的 `#ifdef DEBUG`）。
+ *
+ * 为什么要藏起来：调试面板能切换后端地址，属于内部能力，
+ * 不该出现在面向真实用户的界面里。
+ */
+const DEBUG_ENTRY_TAP_TIMES = 5;
+/** 两次点击间隔超过这个时间就重新计数 */
+const DEBUG_ENTRY_WINDOW_MS = 2000;
+let debugTapCount = 0;
+let debugTapTimer: ReturnType<typeof setTimeout> | null = null;
+
+function onVersionTap() {
+  if (!DEBUG_BUILD) return;
+  debugTapCount += 1;
+  if (debugTapTimer) clearTimeout(debugTapTimer);
+  debugTapTimer = setTimeout(() => {
+    debugTapCount = 0;
+    debugTapTimer = null;
+  }, DEBUG_ENTRY_WINDOW_MS);
+  if (debugTapCount < DEBUG_ENTRY_TAP_TIMES) return;
+  debugTapCount = 0;
+  if (debugTapTimer) {
+    clearTimeout(debugTapTimer);
+    debugTapTimer = null;
+  }
+  uni.navigateTo({ url: "/pages/debug/index" });
 }
 
 /**

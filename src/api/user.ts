@@ -1,6 +1,6 @@
 import { request } from '@/utils/request'
 import { uploadFileWithAuth } from '@/utils/upload'
-import { API_BASE_URL } from '@/utils/env'
+import { getApiBaseUrl } from '@/utils/apiBase'
 import type { AgreementRecord, User } from '@/types/auth'
 
 export const userApi = {
@@ -35,7 +35,7 @@ export const userApi = {
   // 与投稿共用带 token 续期、401 重试的 multipart 通道。
   uploadAvatar(filePath: string): Promise<{ avatar_url: string }> {
     return uploadFileWithAuth<{ avatar_url: string }>({
-      url: API_BASE_URL + '/user/avatar/upload',
+      url: getApiBaseUrl() + '/user/avatar/upload',
       filePath,
       name: 'file',
     })

@@ -38,6 +38,8 @@
   里的关键 API 名字符串（`getPushClientId` / `onPushMessage` / `createPushMessage`）。
   ⚠️ **不能用 `console.log` 的文案做判据**：生产构建开了 `drop_console`，
   console 的参数字面量会被 tree-shake 掉（曾因此误判「代码没编进去」）。
+- 本工程还有**一个自定义宏** `DEBUG`（与平台无关，表示「这是测试/开发构建」），
+  用于「隐调试页只在测试版本存在」—— 见「隐调试页」章节。
 
 ### 逻辑层禁止动态 import（鸿蒙没有 `document`、没有全局 `URL`）
 
@@ -737,6 +739,7 @@ VITE_API_BASE_URL=https://api.idoltrail.com/api/v1   # .env.dev：当前**也指
 | `VITE_DONATE_IOS_ENABLED` | `false` | `false` | iOS 需 StoreKit IAP，默认关 |
 | `VITE_DONATE_NATIVE_READY` | `false` | `false` | Android 微信 App 支付；`wx_app` 配置、`Payment` 模块和真机验收完成前必须关 |
 | `VITE_APPLE_LOGIN_ENABLED` | `false` | `false` | Apple 登录入口，默认关（见「一键登录」章节的启用条件） |
+| `VITE_DEBUG_ENABLED` | `true` | `false` | 隐调试页（调试面板）是否进包；发布构建必须 false，否则 `checkDebugGate()` 直接 fail build（见「隐调试页」章节） |
 
 > ⚠️ 捐赠入口当前**完全关闭**（`VITE_DONATE_ENABLED=false`，dev/prod 都是）。
 > 开关机制保留在 `src/utils/env.ts` 的 `DONATE_ENABLED`，个人中心的赞助 banner
@@ -761,6 +764,81 @@ Vite 也会加载该文件，但只取 `VITE_` 前缀，而这些变量没有该
 **所有 `import.meta.env.*` 的读取必须收口到 `src/utils/env.ts`**，不要在业务代码里裸写。配置校验分两层：`env.ts` 运行期 `console.error` 告警，`vite.config.ts` 的 `checkApiBaseUrl()` 在构建期直接拦截。
 
 包管理器**统一用 npm**（只保留 `package-lock.json`），不要再引入 `pnpm-workspace.yaml`。
+
+## 隐调试页（调试面板）
+
+真机联调时需要把 App 指向**测试服务器**（`103.24.218.69`），
+但发布包不能带这个能力 ⇒ 做成一个**隐藏的调试页**，只在测试/开发构建里存在。
+
+| 层 | 位置 | 作用 |
+|----|------|------|
+| 构建开关 | `.env.dev` / `.env.prod` 的 `VITE_DEBUG_ENABLED` | dev=`true`（带）／prod=`false`（不带） |
+| 条件编译宏 | `vite.config.ts` 的 `applyDebugPreContext()` | 把自定义宏 `DEBUG` 注入 uni 的条件编译上下文 |
+| 路由 | `src/pages.json` 的 `// #ifdef DEBUG` 块 | **发布构建里整段路由不存在** ⇒ 页面组件不编译 ⇒ 不进包 |
+| 页面 | `src/pages/debug/index.vue` | 地址切换 / 连通性测试 / 构建信息 / 清登录态 |
+| 隐藏入口 | `src/pages/profile/about.vue` 的 `onVersionTap()` | 「关于我们」页**连点 5 次版本号**（2 秒内），发布构建里是空操作 |
+| 运行期地址 | `src/utils/apiBase.ts` | `getApiBaseUrl()` 每次请求读一次；调试覆盖存在 `fans:debug:api_base_url` |
+| 探测接口 | `src/api/debug.ts` | `probeApi()` 向**任意**地址发一个 `GET /events/cities`（公开只读） |
+
+### 为什么要「路由也不存在」，而不是只藏入口
+
+只藏入口不够：路由还在 ⇒ 页面组件会被编译进包（体积 + 被人找到）。
+所以发布构建里 `pages.json` 根本没有这条路由，页面代码与调试文案**一个字节都不进包**。
+验证方式（别只看代码，要看产物）：
+
+```bash
+npm run build:app          # 发布构建
+# 期望：以下全部 0 命中
+grep -c "pages/debug/index"      dist/build/app/app-service.js
+grep -c "fans:debug:api_base_url" dist/build/app/app-service.js
+grep -c "调试面板"                dist/build/app/app-service.js
+# 并且 dist/build/app/pages/ 下没有 debug 目录
+
+npm run build:app:debug    # 测试构建（--mode=dev）
+# 期望：以上都能命中，dist/build/app/pages/debug 存在
+```
+
+### 自定义条件编译宏 `DEBUG` 是怎么来的
+
+官方宏只有平台维度（`APP-PLUS` / `APP` / `H5` …），没有「开发 vs 发布」这一维。
+uni 的条件编译上下文由 `initPreContext(platform, userPreContext, …)` 构造，
+`userPreContext` 取自环境变量 `UNI_CUSTOM_CONTEXT`（JSON），里面的 key 就是额外宏。
+而 `pages.json` 走 `parseJson → preJson`，**同样会被条件编译预处理** ⇒
+`// #ifdef DEBUG` 能把路由整段剔掉。
+
+⚠️ `initEnv()`（uni CLI 入口）会**先于** vite.config 调一次 `initPreContext`，
+那时 `UNI_CUSTOM_CONTEXT` 还没设 ⇒ 必须在 `vite.config.ts` 里**再初始化一次**，
+且参数要与 `initEnv` 完全一致（platform / `UNI_UTS_PLATFORM` / `UNI_APP_X`），
+否则会把平台宏覆盖掉 —— 那样 `#ifdef APP-PLUS` 之类的既有代码会整段失效。
+
+### 发布构建守卫
+
+`vite.config.ts` 的 `checkDebugGate()`：`--mode=prod` 且 `VITE_DEBUG_ENABLED=true`
+⇒ **直接 fail build**（调试页能切后端地址，带进发布包等于把测试环境入口发给所有用户）。
+
+需要「prod 模式的内部测试包」时，显式放行（构建机环境变量，不入库）：
+
+```bash
+ALLOW_DEBUG_IN_RELEASE=1 npm run build:app   # 构建资源
+ALLOW_DEBUG_IN_RELEASE=1 cli pack --project . --platform android ...  # 云打包
+```
+
+⚠️ **HBuilderX GUI 与 `cli pack` 都会自己重新编译**（production 模式 ⇒ 读 `.env.prod`），
+所以「本地 `npm run build:app:debug` 的产物」不会被云打包直接使用 ——
+带调试页的云打包包必须靠上面的环境变量让**云打包那一次编译**也带上。
+发布流水线（`release.yml`）不会设这个变量 ⇒ 上架包不可能带调试页。
+
+### 运行期切换地址的坑
+
+- `request.ts` 早期是 `const BASE_URL = API_BASE_URL`（模块加载时捕获一次）⇒ 运行期改不动。
+  现在改成每次请求调 `getApiBaseUrl()`（`src/utils/apiBase.ts`）。
+  `api/user.ts`（头像上传）、`api/submission.ts`（投稿上传）同理。
+- ⚠️ **覆盖值只对调试构建生效**：调试包与发布包是同一个 appid ⇒ storage 不会在升级时清空。
+  发布构建里 `DEBUG_BUILD=false` ⇒ 完全无视覆盖（否则「装过调试包的用户」升级后
+  会被静默指到测试服务器，表现为「数据都是测试数据」且极难联想到本地残留）。
+- 换服务器后旧 token 不被认可 ⇒ 调试页提供「清除登录态」。
+- 切到 `http://103.24.218.69:8081/api/v1` 是**明文 HTTP**，依赖 DCloud 打包模板
+  默认放开明文（与现有 `.env.dev` 打 69 的联调方式一致）。
 
 ## 后端
 

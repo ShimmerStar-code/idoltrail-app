@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly BASE_URL: string
   /** 后端 API 根地址，见 .env.dev / .env.prod */
   readonly VITE_API_BASE_URL: string
+  /** 调试页（隐调试面板）是否进包，'true' 时构建包含调试页 */
+  readonly VITE_DEBUG_ENABLED: string
   /** uni-push 2.0 总开关，'false' 时所有推送相关逻辑走 no-op */
   readonly VITE_PUSH_ENABLED: string
   /** 捐赠入口总开关 */

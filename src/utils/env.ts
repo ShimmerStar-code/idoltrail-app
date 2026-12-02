@@ -35,6 +35,23 @@ if (!rawBaseUrl) {
 export const API_BASE_URL: string = (rawBaseUrl || FALLBACK_BASE_URL).replace(/\/+$/, '')
 
 /**
+ * 调试构建标记（**编译期常量**）。
+ *
+ * true  ⇔ 测试/开发构建（.env.dev 的 VITE_DEBUG_ENABLED=true）
+ * false ⇔ 发布构建（.env.prod 的 VITE_DEBUG_ENABLED=false）
+ *
+ * 用途有三处：
+ *   1. 调试页的路由注册（src/pages.json 用条件编译宏 DEBUG 剔除，
+ *      那个宏由 vite.config.ts 注入，与本常量同源）；
+ *   2. 运行期「切换后端地址」的覆盖只在调试构建生效（见 utils/apiBase.ts）；
+ *   3. 「关于我们」页连点版本号进调试页的隐藏入口（发布包里是空操作）。
+ *
+ * ⚠️ Vite 会把 `import.meta.env.VITE_DEBUG_ENABLED` 内联成字面量，
+ *    所以发布包里它恒为 false，相关分支会被 terser 整段剔除。
+ */
+export const DEBUG_BUILD: boolean = import.meta.env.VITE_DEBUG_ENABLED === 'true'
+
+/**
  * uni-push 2.0 开关。
  *
  * 关闭时 usePush 完全不注册任何监听，也不会去取 cid，

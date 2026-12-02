@@ -7,7 +7,7 @@
 // 全部需要登录。
 import { request } from '@/utils/request'
 import { uploadFileWithAuth } from '@/utils/upload'
-import { API_BASE_URL } from '@/utils/env'
+import { getApiBaseUrl } from '@/utils/apiBase'
 import type {
   CreateSubmissionPayload,
   SubmissionListResult,
@@ -17,7 +17,7 @@ export const submissionApi = {
   /** 投稿图片与头像共用带续期、401 重试的 multipart 通道。 */
   async uploadImage(filePath: string): Promise<string> {
     const data = await uploadFileWithAuth<{ url?: string }>({
-      url: API_BASE_URL + '/submissions/upload',
+      url: getApiBaseUrl() + '/submissions/upload',
       filePath,
       name: 'file',
     })
