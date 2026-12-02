@@ -3,7 +3,7 @@
   ─────────────────────────────────────────────
   UI：外层色块（按偶像主题色）+ 白色圆角内层（标题 + tags）
 
-  头部：多偶像叠加头像（最多3个）+ 偶像名 + 状态徽章 + 书签按钮
+  头部：多偶像叠加头像（最多3个）+ 偶像名 + 书签按钮
   内层：活动标题（单行 ellipsis）+ 城市/日期/类型 3 个胶囊（带图标）
 
   颜色规则：
@@ -83,16 +83,6 @@
         </view>
       </view>
       <view class="head-actions">
-        <!-- 「售票中」刻意不显示徽章（常态）；其余有效态按 STATUS_BADGE_STYLE 显示 -->
-        <view
-          v-if="badgeLabel"
-          class="status-badge"
-          :style="{ background: badgeStyle.bg }"
-        >
-          <text class="status-badge-text" :style="{ color: badgeStyle.fg }">{{
-            badgeLabel
-          }}</text>
-        </view>
         <!-- 订阅按钮：非终态（未结束/未取消）可订阅；已订阅的过期活动也保留书签以便退订移除 -->
         <view
           v-if="subscribable || isSubscribed"
@@ -327,12 +317,10 @@ const typeText = computed(
   () => EVENT_TYPE_LABEL[props.event.type] || props.event.type || "",
 );
 
-// ── 状态徽章（规则收敛到 useEventStatus：售票中不显示 —— 它是常态）──
-const {
-  label: badgeLabel,
-  style: badgeStyle,
-  subscribable,
-} = useEventStatus(computed(() => props.event));
+// ── 可订阅判定（规则收敛到 useEventStatus）──
+// 主卡片不显示状态徽章：已排期/定档/取消/售票中是**场次**运营态，
+// 活动卡片的右上角只留给「共 N 场」徽标和订阅书签，状态徽章只在详情页展示。
+const { subscribable } = useEventStatus(computed(() => props.event));
 
 const isSubscribed = computed(() =>
   subscribeStore.isEventSubscribed(props.event.id),
@@ -462,18 +450,6 @@ async function onBookmarkTap() {
   font-size: 20rpx;
   font-weight: 500;
   line-height: 1.3;
-}
-
-/* 状态徽章 */
-.status-badge {
-  border-radius: 20rpx;
-  padding: 4rpx 16rpx;
-}
-.status-badge-text {
-  font-size: 20rpx;
-  color: #fff;
-  font-weight: 500;
-  letter-spacing: 1rpx;
 }
 
 /* 书签按钮 */
