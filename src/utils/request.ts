@@ -1,5 +1,5 @@
 import type { ApiResponse } from '@/types'
-import { API_BASE_URL } from '@/utils/env'
+import { getApiBaseUrl, ensureApiBaseReady } from '@/utils/apiBase'
 import {
   getAccessToken,
   getRefreshToken,
@@ -9,13 +9,16 @@ import {
   setTokens,
   clearTokens,
   clearCachedUser,
+  ensureAuthStorageReady,
 } from '@/utils/storage'
 
 // 注：useUserStore 不在文件顶部 import，避免与 stores/user.ts 形成循环依赖
 // （userStore 调 request，request 又会 import userStore）。
 // 改为 App.vue 启动时调用 setAuthExpiredHandler 注入；handler 未注入时兜底只清 token。
-
-const BASE_URL = API_BASE_URL
+//
+// 接口根地址**每次请求时**取一次（而不是模块加载时捕获一次）：
+// 调试页可以在运行期把地址切到测试服务器，若写成 `const BASE_URL = API_BASE_URL`
+// 就改不动了。发布构建里 getApiBaseUrl() 恒返回构建期地址，代价可忽略。
 
 /** 业务请求超时（ms）。不设的话 uni.request 默认 60s，弱网下页面 loading 会长时间卡死 */
 const REQUEST_TIMEOUT = 15000
@@ -140,7 +143,7 @@ async function doRefresh(): Promise<RefreshOutcome> {
   try {
     const res = await new Promise<{ status: number; data: any }>((resolve, reject) => {
       uni.request({
-        url: BASE_URL + '/auth/refresh',
+        url: getApiBaseUrl() + '/auth/refresh',
         method: 'POST',
         data: { refresh_token: rt },
         timeout: REFRESH_TIMEOUT,
@@ -221,6 +224,9 @@ function shouldRefreshNow(): boolean {
  * @returns true=本次确实换了新 token
  */
 export async function refreshSessionIfStale(): Promise<boolean> {
+  // 可能被 request 之外的链路直接调用（upload.ts）：镜像未灌好时
+  // getRefreshToken 等读到的是空镜像，会误判「未登录」。先等灌好。
+  await ensureAuthStorageReady()
   if (!shouldRefreshNow()) return false
   const outcome = await ensureFreshToken()
   return outcome.ok
@@ -228,6 +234,7 @@ export async function refreshSessionIfStale(): Promise<boolean> {
 
 /** 上传等独立通道收到 401 时强制刷新，并重放时使用新 token。 */
 export async function refreshSessionNow(): Promise<string> {
+  await ensureAuthStorageReady()
   const outcome = await ensureFreshToken()
   if (!outcome.ok) {
     // transient：服务端暂时不可用，不是登录过期 ⇒ 不挂 40102，避免上层误判登出
@@ -319,8 +326,9 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
       //   · /auth/refresh    —— 续期是内部机制，不是用户感知到的业务请求。
       const trackLatency = path !== '/analytics/events' && !path.startsWith('/auth/refresh')
       const startedAt = Date.now()
+      console.log('[TRACE] →', path)
       uni.request({
-        url: BASE_URL + path,
+        url: getApiBaseUrl() + path,
         method: method as UniApp.RequestOptions['method'],
         data,
         header: h,
@@ -415,6 +423,15 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
    * 还失败才弹强制登录）。
    */
   const start = async (): Promise<T> => {
+    // 等调试覆盖的接口地址读完（只等一次；已读完时立即返回）。
+    // ⚠️ 首个请求必须用对地址：覆盖值存在 storage 里，异步读，
+    //    不等的话第一个请求会打到构建期默认地址（切了测试服还会先用生产地址打一发）。
+    await ensureApiBaseReady()
+    // 等 token 内存镜像灌好（首个请求前一次性异步读 storage）。
+    // 之后整个请求链路的 token 读写都是纯内存操作 —— App 端请求/回调链路里
+    // 禁止同步原生调用（getStorageSync 会撞原生回调派发，报
+    // "Cannot read property 'meta' of undefined"，详见 utils/storage.ts 文件头）。
+    await ensureAuthStorageReady()
     if (!skipAuth) {
       await refreshSessionIfStale()
     }

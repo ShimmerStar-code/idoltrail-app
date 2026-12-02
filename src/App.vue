@@ -3,6 +3,7 @@ import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
 import { watch } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { setAuthExpiredHandler, setTokenRefreshedHandler, refreshSessionIfStale } from '@/utils/request'
+import { ensureAuthStorageReady } from '@/utils/storage'
 import { syncDefaultAvatars } from '@/utils/defaultAvatar'
 import { hasPrivacyConsent, getPrivacyVersion, isNativePrivacyAgreed, savePrivacyConsent } from '@/utils/privacy'
 import { syncAgreementsFromServer, getEffectivePrivacyVersion } from '@/utils/agreementContent'
@@ -55,6 +56,13 @@ async function afterPrivacyConsent() {
   if (consentBootstrapped) return
   consentBootstrapped = true
 
+  // token 内存镜像：异步灌好 + 同步进 store。
+  // 镜像读是异步的（uni.getStorage），不会触发请求链路禁用的同步原生调用；
+  // 必须在 initPush 之前完成 —— 推送初始化链路上的 getAccessToken() 现在只读
+  // 内存镜像，没灌好会误判成未登录（见 utils/storage.ts 文件头红线）。
+  await ensureAuthStorageReady()
+  userStore.hydrateFromStorage()
+
   // 推送（uni-push 2.0）。未安装插件 / 开关关闭时为 no-op。
   // 通知触达的唯一通道：前台由 pushMessageReceived 回调刷新，
   // 后台由系统通知栏承接，客户端收到后回查 /notifications。
@@ -106,7 +114,16 @@ watch(
 )
 
 onLaunch(async () => {
-  // 0) 埋点会话初始化：生成 session_id、标记首次安装。
+  // 0) 调试覆盖的接口地址（仅调试构建有效）：
+  //    必须在**任何网络请求之前**把覆盖值读进内存，
+  //    否则首个请求会先用构建期地址打一发。
+  //
+  //    ⚠️ 为什么必须在这里读、而不是让 request.ts 每次读：
+  //    uni.getStorageSync 在 App 端是**同步**原生调用（plus.storage.getItem），
+  //    会阻塞 JS 线程；App 运行时在 JS 线程被阻塞期间收到原生回调就会崩
+  //    （"Cannot read property 'meta' of undefined"，2026-12-02 真机复现）。
+  //    ⇒ 请求路径里只读内存缓存，storage 只在启动时读这一次。
+  // 1) 埋点会话初始化：生成 session_id、标记首次安装。
   //    注意：此时**还没有**隐私同意，所以 track() 只会把 app_launch 暂存在内存里，
   //    真正上报要等到用户同意之后（SDK 内部有门控）。
   initAnalytics()

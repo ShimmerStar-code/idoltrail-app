@@ -27,6 +27,7 @@ import {
   getCachedUser,
   setCachedUser,
   clearCachedUser,
+  ensureAuthStorageReady,
   setReturnTo,
   getReturnTo,
   clearReturnTo,
@@ -195,6 +196,19 @@ export const useUserStore = defineStore('user', () => {
   function syncTokensFromStorage() {
     accessToken.value = getAccessToken()
     refreshToken.value = getRefreshToken()
+  }
+
+  /**
+   * 启动时把内存镜像里的登录态灌进 store（幂等）。
+   *
+   * 镜像改异步加载后（utils/storage.ts 顶部红线），store 创建时读到的是空值；
+   * 由 App.vue 隐私同意后 / bootstrapSession 入口各调一次（都已先 await
+   * ensureAuthStorageReady）。只填空位，不覆盖登录流程刚写入的新值。
+   */
+  function hydrateFromStorage() {
+    if (!accessToken.value) accessToken.value = getAccessToken()
+    if (!refreshToken.value) refreshToken.value = getRefreshToken()
+    if (!user.value) user.value = getCachedUser()
   }
 
   // ── 登录弹窗控制 ──
@@ -371,6 +385,11 @@ export const useUserStore = defineStore('user', () => {
   //    - 401 → request.ts 自动 refresh + 重放;refresh 也救不回来 → notifySessionExpired 弹强制 modal
   // 2) 没有 token → 保持未登录态,**不**做任何静默登录（App 端没有免密登录手段）
   async function bootstrapSession(): Promise<boolean> {
+    // token 现在走内存镜像（App 端禁止请求/回调链路里的同步原生读），
+    // 冷启动时镜像未必已灌好 —— 先等它读完，再把登录态同步进 store，
+    // 否则 storage 里有 token 也会被误判成未登录。
+    await ensureAuthStorageReady()
+    hydrateFromStorage()
     if (!accessToken.value) {
       // 没 token → 保持未登录态,等用户主动触发登录
       return false
@@ -554,6 +573,7 @@ export const useUserStore = defineStore('user', () => {
     setTokensOnly,
     setAgreementOK,
     syncTokensFromStorage,
+    hydrateFromStorage,
     requireLogin,
     notifyLoginSuccess,
     closeLoginModal,
