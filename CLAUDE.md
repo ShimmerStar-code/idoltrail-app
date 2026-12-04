@@ -195,11 +195,18 @@ uni 的平台编译插件是按包的 `uni-app.apply` 字段匹配的
   缺了它 ArkTS 的 `import '@uni_modules/hmr-for-uni-app'` 得到 `undefined`，
   `EntryAbility.onWindowStageCreate` 里的 `hmr.init()` 直接抛
   `TypeError: Cannot read property init of undefined` → 应用启动即闪退。
-- **鸿蒙的资源 base 必须是相对路径**：uni 在 app-harmony 平台编译出的是一份 **H5 产物**
-  （`index.html` + `assets/`），由 ArkWeb 容器从 `resfile/apps/<appid>/www/` 加载。
-  H5 默认 base `/` 会写出 `src="/assets/xxx.js"`，ArkWeb 下解析到容器根目录 → 404 →
-  **白屏卡死在启动界面**。`vite.config.ts` 的 `resolveHarmonyBasePlugin()` 把鸿蒙的 base
-  改成 `./`（H5 平台仍是 `/`）。
+- **鸿蒙的 base 已不再是问题**（2026-11 核对产物后修正旧结论）：
+  早期这里写「鸿蒙 base 必须改成 `./`」，是因为当时 uni 在 app-harmony 平台编译出的是
+  一份 **H5 产物**（`index.html` + `assets/`），ArkWeb 以 `resource://` 打开
+  `www/index.html` 时，`/assets/...` 会解析到容器根目录 → 404 → 白屏。
+  但装上 `@dcloudio/uni-app-harmony` 之后，鸿蒙产物已经是 **App 架构**
+  （`www/` 下是 `app-service.js` / `app-config-service.js` / `uni-app-view.umd.js` /
+  `__uniappview.html`，**没有 index.html、没有 assets/ 目录**，且
+  `__uniappview.html` 里引用的是写死的相对路径）⇒ base 对鸿蒙产物不再有任何影响。
+  `vite.config.ts` 的 `resolveHarmonyBasePlugin()` 现在是**空 noop 插件**
+  （保留它只为少一次 diff 噪音，代码注释里已写明原因）。
+  ⚠️ 鸿蒙白屏的正确排查顺序见上面「鸿蒙：必须装 `@dcloudio/uni-app-harmony`」一节，
+  **不要**再去改这个 base。
 - **不要自造补丁**：曾经试过用 vite `transform` 钩子改写 `@dcloudio/uni-app` 的 import，
   属自研适配，等官方修包后必然要撤；用 DCloud 官方 runtime 没有这层维护负担。
 
@@ -527,6 +534,10 @@ admin-web 用 Element Plus 等价实现（数据仍落 Go 后端 `app_versions`�
   ⚠️ **CI 的 `scripts/ci/set-release-version.mjs` 会一次性改前四处并回读断言**
   （2026-11 修：原脚本只认字符串 versionCode、且只改顶层 ⇒ 打 tag 直接失败，
   且 `android.versioncode` 永远是陈旧值）。后端 `DeriveVersionCode` 用同一公式。
+  ⚠️ 但那个脚本**只在打 tag 发版时跑** ⇒ 手工改 manifest.json 不会有任何东西拦下来。
+  所以另有常驻守卫 **`npm run check:version`**（`scripts/check-version.mjs`）：
+  构建前校验 manifest 四处 + appInfo.ts 全部一致、且 versionCode 等于推导公式的结果，
+  任何一处漂移就 fail build（已串进全部 `build:*` 脚本）。
   「关于我们」页显示的是**运行时**版本（`getAppVersion()`），不是包内常量 ——
   常量是发版快照，会与实际安装版本脱节。
 - **插件的 TS 源码不参与本项目的类型检查**（它是按 uni-app x + 条件编译写的，
@@ -565,6 +576,29 @@ UI 上**不要**宣称「已校验」。`toPackageInfo` 只在摘要格式合法
 - 弹窗打开期间的错误提示一律**内联展示**，不要用 `uni.showToast`：`LoginModal` / `PrivacyPopup` / `CityPicker` / `PushRemindEntry` 均已改为内联文案。
 - `src/App.vue` 里 `uni-toast` / `uni-modal` 被提升到 `z-index: 10000`，高于所有 popup 的 9999。新增全局弹层时注意层级顺序。
 - 弹窗关闭动画结束再弹 toast 时，加 `setTimeout`（约 350–400ms）。
+- ⛔ **uni-app App 端不支持 Vue 的事件修饰符**（`.stop` / `.prevent` / `.self` / `.capture`）——
+  这是本工程最隐蔽的一个坑，**编译期不报错、运行时静默失效**。
+  - 证据（编译产物 `dist/build/app/app-service.js`）：`withModifiers` 出现 **0** 次、
+    `preventDefault` 出现 **0** 次；模板里的 `@click.stop` 编译成 `onClick: () => {}`。
+  - 后果：弹层的通用结构「遮罩 `@click="close"` + 内容 `@click.stop`」**从来没生效过**
+    ⇒ 点内容里的 input 时 click 一路冒泡到遮罩 ⇒ 弹层被关、刚聚焦的 input 立刻失焦
+    ⇒ 用户看到「点搜索框就闪退」（真机：Redmi Note 12 Pro / Android 14，
+    **不是鸿蒙特有**，Android/iOS 一样）。
+  - ⇒ **不要用 `@click.stop`**：
+    - 「点子元素不要触发父元素」→ `src/utils/event.ts` 的 `stopProp(fn)`（在 script 里包好，
+      模板绑 `@click="onXxxTap"`；不要在模板里写内联箭头函数）；
+    - 「只有点遮罩空白处才关弹层」→ **把遮罩与弹层改成平级元素**，
+      遮罩只覆盖弹层以上的区域（`bottom: 76vh`），弹层内部的 click 自然到不了遮罩。
+  - ⛔ **也不能用 `e.target === e.currentTarget` 判断「点的是不是遮罩自己」**：
+    uni-view 的 onClick 收到的事件对象里 `currentTarget` 是 undefined、
+    `target` 是**绑定 handler 的元素本身**（不是真实点击目标）⇒ 那个判据恒为 false，
+    会导致「点遮罩空白也关不掉」。
+- ⚠️ **底部弹层的高度必须写死（`height`），不能用 `max-height`**：
+  弹层是底部对齐的，高度跟着内容变 ⇒ 搜索结果一变、弹层顶部就上下跳 ⇒
+  正在获取焦点的 `input` 被移动 ⇒ 失焦 ⇒ 键盘收起 ⇒ 视口变化 ⇒ 再跳，死循环。
+  修法：`height: 76vh` 写死，长内容在内部 `scroll-view` 里滚；
+  **不要**自己监听 `@keyboardheightchange` 去改 `marginBottom`
+  （键盘弹起瞬间改高度同样会让 input 丢焦点，见 `CityPicker` 里的注释）。
 
 ### 启动只弹一个窗：隐私同意
 
@@ -679,6 +713,9 @@ Android 启动图是**原生层**资源（Activity 的 `windowBackground`），�
     产物已入库，正常开发不需要跑。
 - **新页面必须用 `<PageLayout>` 包裹**。`LoginModal` / `PrivacyPopup` 由 `PageLayout` 挂载，不在 `App.vue` 的 template 里。
 - 分包：`pages/event`、`pages/place`、`pages/search`、`pages/agreement`。
+- 情报上报有两个页面（同在 `pages/event` 分包）：
+  `submit`（快速上报）与 `submit-detail`（结构化上报向导），详见
+  「用户情报上传（快速上报 + 结构化上报）」一节。
 
 ### 样式红线
 
@@ -740,6 +777,7 @@ VITE_API_BASE_URL=https://api.idoltrail.com/api/v1   # .env.dev：当前**也指
 | `VITE_DONATE_NATIVE_READY` | `false` | `false` | Android 微信 App 支付；`wx_app` 配置、`Payment` 模块和真机验收完成前必须关 |
 | `VITE_APPLE_LOGIN_ENABLED` | `false` | `false` | Apple 登录入口，默认关（见「一键登录」章节的启用条件） |
 | `VITE_DEBUG_ENABLED` | `true` | `false` | 隐调试页（调试面板）是否进包；发布构建必须 false，否则 `checkDebugGate()` 直接 fail build（见「隐调试页」章节） |
+| `VITE_KEEP_CONSOLE` | `true` | `false` | 构建期开关：是否保留 `console.*`（terser 的 `drop_console`）。生产默认 false（包体更小、不刷屏）；排查「线上包没反应」时临时改 true 发一版 —— 鸿蒙真机/云真机的 JS console 会进 hilog（tag `JSAPP`），能直接读到 `[push]` 系列诊断 |
 
 > ⚠️ 捐赠入口当前**完全关闭**（`VITE_DONATE_ENABLED=false`，dev/prod 都是）。
 > 开关机制保留在 `src/utils/env.ts` 的 `DONATE_ENABLED`，个人中心的赞助 banner
@@ -1082,6 +1120,138 @@ uni build -p app-harmony --mode=prod
   **后端没部署前该按钮会失败并回滚**（不会丢数据）。发布顺序见
   **[`docs/message-push.md`](docs/message-push.md)**。
 
+## 用户情报上传（快速上报 + 结构化上报）
+
+用户上报演出线索有**两条通道**，并存：
+
+| 通道 | 页面 | 载荷 | 审核落地 |
+|---|---|---|---|
+| **快速上报**（老通道，给赶时间的用户） | `/pages/event/submit` | ≤3 张海报图 + 标题(选填) + 说明(≤500 字) | 运营点「转为活动草稿」→ 建 `events` 草稿 → 运营补齐场次与偶像后发布 |
+| **结构化上报**（分步向导） | `/pages/event/submit-detail` | 偶像 / 场馆 / 场次等结构化字段 | 运营点「通过并入库」→ **按类型**落到对应业务表 |
+
+**四种情报对象类型**（`target_type`）：
+
+| 值 | 含义 | 审核通过后 |
+|---|---|---|
+| `''` | 快速上报（legacy） | 建活动草稿（`DRAFT`），运营再发布 |
+| `event` | 新建活动 | 建 `events`（**草稿**）+ 偶像 + 场次 + 时间点 |
+| `event_session` | 给**已有活动**加场次 | 挂到目标活动上，**立即生效** + 通知订阅者 |
+| `artist` | 新建偶像 | 建 `artists` + `artist_detail`，立即可见 |
+| `venue` | 新建场馆 | 建 `places`，立即可见 |
+
+- **可见性红线**：未审核前用户数据只进服务端 `event_submissions` 表，
+  **不进** `events` / `artists` / `places` ⇒ 其他用户看不到。审核通过才写正式表。
+- **入口**（2026-12 收敛）：
+  - **所有「上传情报」入口统一进 `/pages/event/submit-detail` 的「类型选择页」**
+    （个人中心「我的上报」、贡献榜、友人帐主页都改指这里）；
+    那页第一屏就是「新建活动 / 给已有活动加场次 / 新建偶像 / 新建场馆」四个入口，
+    底部一张「快速上报」卡才进 `submit.vue`（拍海报那条路）。
+  - ⚠️ **`submit.vue` 顶部不再有「想填得更详细？」的入口卡**：
+    两页互相指向、职责重叠，用户要绕一圈才知道该填哪种；现在改成单向
+    （类型选择页 → 快速上报）。
+  - 活动详情页底部的「发现遗漏？补充这场活动的其他场次」→
+    `/pages/event/submit-detail?type=event_session&eventId=<id>`（直达「选择活动」那步）；
+  - 向导页内也能搜已有活动（`EntityPicker`）。
+
+### 从库选择：能看详情，偶像重名不再靠猜（2026-12）
+
+`EntityPicker` 的结果行右侧有「详情」按钮，点开在行内展开：
+
+| kind | 详情来源 | 展示 |
+|---|---|---|
+| `artist` | `GET /artists/{id}`（`relations: 'none'`） | 头像、国别、类型、性别、活动地区、别名、简介 |
+| `venue` | **没有单查接口** ⇒ 按城市列一次（`venueApi.listByCity`）再从里面挑 | 城市、国别、类型、地址、相关演出数 |
+| `event` | `GET /events/{id}` | 城市、活动类型、演出日期范围 |
+
+- ⚠️ **偶像重名是常态**（不同国家 / 同名的不同组合 / 本名 vs 艺名）⇒
+  只看「名字 + 国别 · 类型」没法确认是哪一个 ⇒ 必须能展开看头像与别名。
+- 「详情」按钮的点击**不能触发行选中** ⇒ 用 `utils/event.ts` 的 `stopProp` 在脚本里
+  挡冒泡（App 端没有 `.stop` 修饰符）。
+- 详情拉不到**不影响选中**（面板显示「暂无更多资料」，照样能点行选中）。
+
+### 新建场馆：城市 → 名称 → 地址（2026-12）
+
+- **表单顺序改成「城市 → 名称 → 地址」**（`VenueFieldCard`）：场馆的唯一键是
+  「名称 + 城市」，城市又是活动筛选的那把钥匙 ⇒ 先定城市再填名称，
+  也避免先写完名称才发现城市选错。
+- **地址必填**（`addNewVenue` + `validateStep` 的 `venue` 分支）：同名场馆靠地址区分，
+  没有地址运营无法判断是不是同一个场馆。
+- ⚠️ 校验顺序必须与表单顺序一致，否则用户填完地址被拦在「城市没选」上。
+
+### 向导的步骤编排（2026-12 重构）
+
+用户视角的顺序：**选类型 → 偶像与场馆 → 活动与场次 → 预览 → 提交**。
+
+| `target_type` | 步骤（`STEPS`，见 `submit-detail.vue`） |
+|---|---|
+| `event` | `entities`（偶像+场馆）→ `event`（活动信息）→ `sessions`（场次）→ `preview` |
+| `event_session` | `target`（选活动）→ `entities`（场馆）→ `sessions` → `preview` |
+| `artist` | `artist` → `preview` |
+| `venue` | `venue` → `preview` |
+
+**为什么把「偶像与场馆」提到场次之前**：场次要挂场馆，而「本地新建的场馆」在库里还不存在。
+先建一份**场馆清单**，场次再按下标引用 ⇒ 同一批情报里同一个新场馆只建一次档，
+不会撞 `uk_places_name_city`（同城同名唯一键）。
+
+### 载荷形状：场馆在「素材层」，场次只引用下标
+
+| 字段 | 含义 |
+|---|---|
+| `payload.venues[]` | **已备场馆清单**：`place_id` 非空 = 库里已有的；空 = 用户本地新建的（审核通过才建档）。下标即 `venue_index` 的取值范围 |
+| `payload.sessions[].venue_index` | 场次引用 `venues` 的下标；`-1` = 未选场馆 |
+
+⚠️ **场次上不再有 `place_id` / `place_name` / `new_venue`**（2026-12 移除）：
+场馆名写在 `places` 表里，`event_sessions.place_name` 只是冗余列；
+把场馆名放在场次里会出现「两个场次填了同一个新场馆 → 建两次 → 撞唯一键」。
+
+- **服务端**：`internal/model/submission_payload.go`（载荷结构）、
+  `internal/repository/submission_apply.go`（单事务落地）、
+  `internal/service/submission_apply.go`（缓存/索引/通知副作用）、
+  migration `0106_add_submission_structured_payload`（`target_type` / `target_id` / `payload` 等 7 列）。
+  审核入口：`POST /api/v1/admin/submissions/:id/apply`（admin-web「投稿审核」页 `/crawler`）。
+- **App 端**：
+  - 向导页 `src/pages/event/submit-detail.vue`：**单页 + 步骤条**（不是多页路由），
+    切步不丢数据；步骤条 `src/components/SubmitSteps`；
+  - 选已有偶像/场馆/活动：`src/components/EntityPicker`（走公开的 `/search/*` 接口）；
+  - 场馆表单：`src/components/VenueFieldCard`（新建场馆 / 「新建场馆」情报共用）；
+  - 预览：**直接复用活动详情页**（`/pages/event/detail?preview=1`）——
+    详情页识别 `preview=1` ⇒ 从本地快照取草稿 ⇒ 映射成详情页的数据结构渲染，
+    **不请求服务端、不埋点**，服务端相关的区块（收藏/点赞/最近更新/购票/须知/
+    通知入口/免责声明）自动隐藏。
+    ⚠️ **不要另写一个「像详情页」的预览卡片** —— 那样预览跟真实效果不一致，
+    预览就失去意义（曾写过 `EventPreviewCard`，已删）。
+    ⚠️ **例外**：`artist` / `venue` 两类**没有活动详情页可预览** ⇒ 就地渲染资料卡
+    （硬套活动详情页会渲染出一个无场次、无艺人的空活动）。
+    映射逻辑：`src/utils/submissionPreview.ts`（草稿的场次是扁平的
+    `{date, start_time}`，详情页的场次是 `times: [...]`，在这里抹平）。
+  - 场次卡：`src/components/SessionFieldCard`（场馆用 `<picker>` 从已备清单里挑，
+    挑完自动带出城市与地址；清单为空时提示回上一步备场馆）；
+  - 草稿：`src/utils/kv.ts`（**异步** `uni.setStorage`，App 端禁同步 API），
+    key `fans:submission:draft:v2:<userId>`（**按用户分区**：草稿里有证据图与
+    用户填的内容，不分区则同设备换账号能看到上一个人的情报），
+    切步/退出时保存，下次进入自动恢复；
+    ⚠️ 删掉一个已备场馆后，场次的 `venue_index` 要整体前移（见 `removeVenue`）；
+  - 查重：同活动同日期已有场次 → 橙色提示（不硬拦），服务端 apply 时再兜底拦一次。
+- ⚠️ **城市一律走 `CityPicker`**：只有它产出的英文写法才是库内真实写法，
+  手打城市名会让 `?city=` 筛选一条都筛不出来。
+- ⚠️ **场次的城市必须与场馆所在城市一致**：`event_sessions.city` 决定这场演出
+  出现在哪个城市的筛选里，而场馆（`places.city_id`）是另一套字段、不会互相纠正
+  ⇒ **选了场馆之后，城市直接被锁定成场馆所在城市**（`SessionFieldCard` 的
+  `venueLocked`：只读展示、不给 CityPicker 入口）。
+  与其事后提醒「场馆在 A 城，这场填的是 B 城」，不如**不给改出冲突的机会**；
+  没选场馆时城市才可手选。
+  挑场馆时城市是从**搜索命中的 `city`** 带出来的（服务端保证命中带 `city`/`city_id`，
+  索引陈旧时会现查 MySQL 补）。
+  场次名默认取城市名（用户没自己起名时；选场馆 / 选城市两条路径都会填）。
+- ⚠️ **场次数上限 10**（与服务端 `model.SubmissionMaxStructuredSessions` 对齐），
+  前端先拦一道，别让用户填到第 11 个才被服务端拒。
+- ⚠️ **提交失败必须看得见**：错误横幅在滚动区顶部 ⇒ 预览步内容长时横幅在屏幕外
+  ⇒ 失败要同时给 toast + 把滚动区拉回顶部（`scrollToTop`）。
+- ⚠️ 新增枚举/状态文案要**四处同步**（server×2 / admin-web×2 / app+wechat×2），
+  由 `scripts/check-event-contract.mjs` 锁住。
+- ⚠️ **文案中英双语**：`src/locale/zh.ts` 与 `src/locale/en.ts` 的 `submit.*` 键集必须完全一致
+  （ja/ko 不补，vue-i18n 回落 zh-Hans）。
+
 ## 埋点（自研轻量 SDK，不引第三方分析 SDK）
 
 链路：`src/utils/analytics.ts` → `src/api/analytics.ts` → `POST /api/v1/analytics/events`
@@ -1207,6 +1377,11 @@ npm run lint         # eslint .
 npm run build:app    # App 资源构建，产物 dist/build/app
 ```
 
+> `npm run build:app` 会**自动串跑**三个构建期守卫（任一不过直接 fail build）：
+> `check:env`（.env.dev/.env.prod 字段集合一致）、`check:agreements`（协议版本锁 + 三处同源）、
+> `check:version`（manifest 四处 + appInfo.ts 的版本号一致）。
+> 需要单独跑时：`npm run check:env` / `npm run check:agreements` / `npm run check:version`。
+
 ### Serena MCP 直连客户端（内置 serena 卡死 / 想避开宿主实例时）
 
 内置 serena MCP 报 `MCP error -32001: Request timed out`，或不想用宿主托管的常驻实例时，
@@ -1272,6 +1447,20 @@ wsl.exe -e bash -lc "cd '/mnt/c/Users/trunk/Desktop/shimmer-star/idoltrail/idolt
 
 `GOTOOLCHAIN=auto` 会按 `go.mod`（go 1.26.1）自动下载 toolchain，WSL 自带的 1.22.2 不用管。
 完整说明与坑见服务端仓 `CLAUDE.md` 的「本地工具链：Go 编译验证走 WSL」一节。
+
+> **WSL 挂掉时的兜底**（2026-12 遇到过 `execvpe(bash) failed: I/O error`）：
+> 本机装了 Windows 版 Go（`C:\Users\trunk\go-sdk\go\bin\go.exe`），
+> 可以直接跑 `gofmt` / `go build` / `go vet` / `go test`（**没有 `-race`**）。
+> 临时用：
+
+> ```bash
+> $env:GOPROXY="https://goproxy.cn,direct"; $env:GOTOOLCHAIN="auto"
+> gofmt -l ./cmd ./config ./internal ./pkg
+> go build ./... && go vet ./... && go test ./...
+> ```
+
+> ⚠️ 竞态检测（`-race`）仍然只有 WSL 能跑 ⇒ WSL 恢复后要补跑一次
+> `CGO_ENABLED=1 go test -race ./...`。
 
 ### 真机测试走 Mobilerun CLI
 

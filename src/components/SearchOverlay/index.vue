@@ -1,17 +1,17 @@
 <template>
   <view v-if="keyword" class="results">
-    <view v-if="store.loading" class="center"><text class="tip">搜索中...</text></view>
+    <view v-if="store.loading" class="center"><text class="tip">{{ t('search.searching') }}</text></view>
     <view v-else-if="!hasResults" class="center">
-      <text class="tip">{{ artistOnly ? '暂无匹配偶像，试试其他名字' : '暂无结果' }}</text>
+      <text class="tip">{{ artistOnly ? t('search.noMatchArtist') : t('search.noResult') }}</text>
     </view>
     <template v-else>
       <view v-if="store.artists.length" class="group">
         <view class="group-header">
           <view class="dot" />
           <text class="group-title">
-            {{ artistOnly ? `匹配 ${store.artistTotal || store.artists.length} 位偶像` : '偶像' }}
+            {{ artistOnly ? t('search.matchedArtists', { n: store.artistTotal || store.artists.length }) : t('tab.artists') }}
           </text>
-          <text v-if="artistOnly" class="group-hint">点击卡片查看详情</text>
+          <text v-if="artistOnly" class="group-hint">{{ t("search.tapForDetail") }}</text>
         </view>
         <view
           v-for="item in store.artists"
@@ -40,10 +40,10 @@
             <view
               class="subscribe-btn"
               :class="{ 'subscribe-btn--active': subscribeStore.isArtistSubscribed(item.id) }"
-              @click.stop="emit('subscribe', item.id)"
+              @click="onSubscribeTap(item.id)"
             >
               <text class="subscribe-text">
-                {{ subscribeStore.isArtistSubscribed(item.id) ? '已订阅' : '+ 订阅' }}
+                {{ subscribeStore.isArtistSubscribed(item.id) ? t('artists.subscribed') : '+ ' + t('artists.subscribe') }}
               </text>
             </view>
           </template>
@@ -62,14 +62,14 @@
           v-if="artistOnly && store.artistTotal > store.artists.length"
           class="more-tip"
         >
-          已优先展示最相关的 {{ store.artists.length }} 位，输入更完整的名字可缩小范围
+          {{ t("search.topResults", { n: store.artists.length }) }}
         </view>
       </view>
 
       <view v-if="!artistOnly && store.events.length" class="group">
         <view class="group-header">
           <view class="dot" />
-          <text class="group-title">演出</text>
+          <text class="group-title">{{ t("tab.events") }}</text>
         </view>
         <view v-for="item in store.events" :key="item.id" class="row" @click="toEvent(item.id)">
           <view class="row-name">
@@ -86,7 +86,7 @@
       <view v-if="!artistOnly && store.places.length" class="group">
         <view class="group-header">
           <view class="dot" />
-          <text class="group-title">场馆</text>
+          <text class="group-title">{{ t("subs.tabVenues") }}</text>
         </view>
         <view v-for="item in store.places" :key="item.id" class="row" @click="toPlace(item.id)">
           <view class="row-name">
@@ -104,11 +104,15 @@
 
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { useSearchStore } from '@/stores/search'
 import { useSubscribeStore } from '@/stores/subscribe'
 import { formatCity } from '@/constants/cities'
 import { artistGenderLabel, artistTypeLabel } from '@/constants/artistLabels'
 import { artistRegionLabel } from '@/constants/artistCountries'
+import { stopProp } from '@/utils/event'
 import { getArtistAvatarSrc } from '@/utils/avatar'
 import { track } from '@/utils/analytics'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
@@ -118,6 +122,14 @@ import HighlightText from './HighlightText.vue'
 const props = withDefaults(defineProps<{ keyword: string; artistOnly?: boolean }>(), {
   artistOnly: false,
 })
+/**
+ * 订阅按钮：点它不能同时触发结果行的点击（跳详情）。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
+ */
+const onSubscribeTap = stopProp((id: any) => emit('subscribe', id));
+
 const emit = defineEmits<{
   (e: 'navigate'): void
   (e: 'subscribe', id: string): void

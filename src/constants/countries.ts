@@ -84,3 +84,37 @@ export function formatCityCountry(city: string, country: string): string {
   if (c && n) return `${c}·${n}`
   return c || n
 }
+
+/**
+ * 「全国」tab 的动态国家名：首页「全国」实际是「定位所在国」（country=<定位国>），
+ * tab 文案直接显示该国名（如「日本 / Japan」），未定位或 CN 时显示通用词「全国」。
+ *
+ * 与 COUNTRY_NAMES 的差别：HK/MO/TW 在这里**不折叠**成「中国」——
+ * 定位在香港的用户，「全国」口径就是 country=HK，标签写「中国」会把人搞糊涂。
+ */
+const COUNTRY_TAB_ZH: Record<string, string> = {
+  ...COUNTRY_NAMES,
+  HK: "香港",
+  MO: "澳门",
+  TW: "台湾",
+}
+
+const COUNTRY_TAB_EN: Record<string, string> = {
+  CN: "China", HK: "Hong Kong", MO: "Macao", TW: "Taiwan",
+  JP: "Japan", KR: "South Korea", KP: "North Korea", MN: "Mongolia",
+  SG: "Singapore", MY: "Malaysia", TH: "Thailand", VN: "Vietnam",
+  ID: "Indonesia", PH: "Philippines",
+  US: "United States", GB: "United Kingdom", IE: "Ireland", FR: "France",
+  DE: "Germany", AT: "Austria", NL: "Netherlands", BE: "Belgium",
+  CH: "Switzerland", IT: "Italy", ES: "Spain", PT: "Portugal",
+  SE: "Sweden", NO: "Norway", DK: "Denmark", FI: "Finland",
+  PL: "Poland", RU: "Russia", UA: "Ukraine",
+  CA: "Canada", AU: "Australia", NZ: "New Zealand", BR: "Brazil", IN: "India",
+}
+
+/** ISO 码 → tab 上的国家名（跟随当前界面语言）；未知码回退原文 */
+export function countryTabLabel(code: string, en: boolean): string {
+  const c = (code || "").toUpperCase()
+  if (!c) return ""
+  return (en ? COUNTRY_TAB_EN[c] : COUNTRY_TAB_ZH[c]) || c
+}

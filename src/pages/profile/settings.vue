@@ -3,14 +3,13 @@
     <view class="page">
       <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
         <uni-icons type="left" size="large" color="#333" @click="goBack" />
-        <text class="nav-title">通用设置</text>
+        <text class="nav-title">{{ t('settings.title') }}</text>
       </view>
 
       <!--
         顺序说明
         ────────
-        账号管理 → 推送设置 → 隐私政策 → 用户协议 → 类型使用说明 → 关于我们
-        （「语言切换」已隐藏：多语言未实现，纯占位入口，见下方注释）
+        账号管理 → 推送设置 → 隐私政策 → 用户协议 → 类型使用说明 → 关于我们 → 语言
 
         协议排在**前四位**：合规要求用户能随时找到并阅读现行协议。
         之前它们在个人中心一级菜单，现在下沉到本页 —— 如果再排到末尾，
@@ -19,7 +18,7 @@
       -->
       <view class="list">
         <view class="item" @click="goAccount">
-          <text class="item-label">账号管理</text>
+          <text class="item-label">{{ t('settings.account') }}</text>
           <view class="item-right">
             <uni-icons type="right" size="8" color="#999" />
           </view>
@@ -28,14 +27,14 @@
         <!-- 推送设置：通知授权与订阅提醒的开关。
              原先在个人中心一级菜单，现随其它设置项一起下沉到本页。 -->
         <view class="item" @click="goNotifications">
-          <text class="item-label">推送设置</text>
+          <text class="item-label">{{ t('settings.push') }}</text>
           <view class="item-right">
             <uni-icons type="right" size="8" color="#999" />
           </view>
         </view>
 
         <view class="item" @click="goAgreement('privacy_policy')">
-          <text class="item-label">隐私政策</text>
+          <text class="item-label">{{ t('settings.privacy') }}</text>
           <view class="item-right">
             <text class="item-value">{{ privacyVersion }}</text>
             <uni-icons type="right" size="8" color="#999" />
@@ -43,7 +42,7 @@
         </view>
 
         <view class="item" @click="goAgreement('user_agreement')">
-          <text class="item-label">用户协议</text>
+          <text class="item-label">{{ t('settings.agreement') }}</text>
           <view class="item-right">
             <text class="item-value">{{ agreementVersion }}</text>
             <uni-icons type="right" size="8" color="#999" />
@@ -51,24 +50,22 @@
         </view>
 
         <view class="item" @click="nav('/pages/profile/type-guide')">
-          <text class="item-label">类型使用说明</text>
+          <text class="item-label">{{ t('settings.typeGuide') }}</text>
           <uni-icons type="right" size="8" color="#999" />
         </view>
         <view class="item" @click="nav('/pages/profile/about')">
-          <text class="item-label">关于我们</text>
+          <text class="item-label">{{ t('settings.about') }}</text>
           <uni-icons type="right" size="8" color="#999" />
         </view>
-        <!-- 语言切换：多语言尚未实现（App 无任何 i18n 基建），
-             这行从首版起就是没有点击事件的静态占位 → QA 报「点击无响应」。
-             先隐藏；真做国际化时连 i18n 一起恢复（2026-12-02）。
-        <view class="item">
-          <text class="item-label">语言切换</text>
+        <!-- 语言切换：i18n 基建已落地（src/locale + utils/locale.ts）。
+             三档偏好只存本地（storage fans:language_pref），默认跟随系统。 -->
+        <view class="item" @click="chooseLanguage">
+          <text class="item-label">{{ t('settings.language') }}</text>
           <view class="item-right">
-            <text class="item-value">中文</text>
+            <text class="item-value">{{ languageLabel }}</text>
             <uni-icons type="right" size="8" color="#999" />
           </view>
         </view>
-        -->
       </view>
 
       <!-- 注销账号入口已统一迁移到 "账号管理"(pages/profile/account.vue),此处不再重复 -->
@@ -78,13 +75,46 @@
 
 <script setup lang="ts">
 import PageLayout from '@/components/PageLayout/index.vue'
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { getEffectiveVersion } from '@/utils/agreementContent'
 import { goBackOrTab } from '@/utils/pages'
+import { getLanguagePref, setLanguage, type LanguagePref } from '@/utils/locale'
 
 const userStore = useUserStore()
+const { t } = useI18n()
+
+// 语言切换：pref 变化时标签跟着变（languageZh/languageEn 是固定写法，不随语言翻）
+const languagePref = ref<LanguagePref>(getLanguagePref())
+const languageLabel = computed(() => {
+  if (languagePref.value === 'zh-Hans') return t('settings.languageZh')
+  if (languagePref.value === 'en') return t('settings.languageEn')
+  if (languagePref.value === 'ja') return t('settings.languageJa')
+  if (languagePref.value === 'ko') return t('settings.languageKo')
+  return t('settings.languageSystem')
+})
+
+function chooseLanguage() {
+  // ja/ko 语言包已存在，但布局未回归过（长文案与字宽），暂不开放选择。
+  // 恢复时把 'ja' / 'ko' 加回 prefs 与 items 即可（词条在 settings.languageJa/Ko）。
+  const prefs: LanguagePref[] = ['system', 'zh-Hans', 'en']
+  const items = [
+    t('settings.languageSystem'),
+    t('settings.languageZh'),
+    t('settings.languageEn'),
+  ]
+  uni.showActionSheet({
+    itemList: items,
+    success: (res) => {
+      const pref = prefs[res.tapIndex]
+      if (!pref || pref === languagePref.value) return
+      setLanguage(pref)
+      languagePref.value = pref
+    },
+  })
+}
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
 function goBack() { goBackOrTab('/pages/profile/index'); }

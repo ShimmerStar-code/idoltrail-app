@@ -25,7 +25,10 @@ export interface PlaceSearchHit {
   id: string
   name: string
   country?: string
+  /** 城市英文写法（库内真实写法，如 "Hong Kong"） */
   city?: string
+  /** 城市 region.id */
+  city_id?: string
 }
 
 export interface SearchHits<T> {

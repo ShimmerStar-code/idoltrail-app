@@ -14,13 +14,16 @@
 <template>
   <view class="login-prompt" @click="onTap">
     <uni-icons type="auth" size="28" color="#bbb" />
-    <text class="login-prompt-title">{{ title }}</text>
+    <text class="login-prompt-title">{{ title || t("login.defaultTitle") }}</text>
     <text v-if="sub" class="login-prompt-sub">{{ sub }}</text>
   </view>
 </template>
 
 <script setup lang="ts">
 import { useUserStore } from "@/stores/user";
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
 
 const props = withDefaults(
   defineProps<{
@@ -32,7 +35,7 @@ const props = withDefaults(
     reason?: string;
   }>(),
   {
-    title: "登录后查看",
+    title: "",
     sub: "",
     reason: "login_prompt",
   },

@@ -7,7 +7,7 @@
       -->
       <view class="navbar" :style="{ paddingTop: topInset + 'px' }">
         <view class="navbar-inner">
-          <text class="nav-title">偶像</text>
+          <text class="nav-title">{{ t("tab.artists") }}</text>
         </view>
       </view>
 
@@ -27,7 +27,7 @@
           <input
             class="search-input"
             v-model="searchKeyword"
-            placeholder="搜索偶像名字"
+            :placeholder="t('artists.searchPlaceholder')"
             placeholder-class="search-placeholder-cls"
             :focus="searchActive"
             confirm-type="search"
@@ -72,7 +72,7 @@
           >
             <view class="group-header">
               <text class="group-title">{{ group.country }}</text>
-              <text class="group-all" @click="viewAll(group.codes)">查看所有</text>
+              <text class="group-all" @click="viewAll(group.codes)">{{ t("artists.viewAll") }}</text>
             </view>
             <scroll-view scroll-x enhanced :show-scrollbar="false" class="artists-scroll">
               <view class="artists-row">
@@ -95,10 +95,10 @@
                   <view
                     class="subscribe-btn"
                     :class="{ 'subscribe-btn--active': subscribeStore.isArtistSubscribed(item.id) }"
-                    @click.stop="toggleSubscribe(item.id)"
+                    @click="onToggleSubscribeTap(item.id)"
                   >
                     <text class="subscribe-text">
-                      {{ subscribeStore.isArtistSubscribed(item.id) ? '退订' : '订阅' }}
+                      {{ subscribeStore.isArtistSubscribed(item.id) ? t('artists.unsubscribe') : t('artists.subscribe') }}
                     </text>
                   </view>
                 </view>
@@ -106,7 +106,7 @@
             </scroll-view>
           </view>
 
-          <view v-if="store.groupedList.length === 0" class="empty">暂无偶像</view>
+          <view v-if="store.groupedList.length === 0" class="empty">{{ t("artists.empty") }}</view>
         </template>
       </scroll-view>
 
@@ -115,7 +115,7 @@
         v-if="searchPanelOpen"
         class="search-backdrop"
         @click="closeSearch"
-        @touchmove.stop.prevent
+        @touchmove="onBackdropTouchmove"
       />
       <!--
         搜索结果容器。
@@ -135,9 +135,9 @@
         class="search-layer"
         :style="{ top: headerBottom + 'px' }"
       >
-        <scroll-view scroll-y class="search-mask" @touchmove.stop>
+        <scroll-view scroll-y class="search-mask" @touchmove="onSearchMaskTouchmove">
           <!-- 内容区阻断冒泡：点搜索结果是「选中」，不该被当成「点空白关闭」 -->
-          <view class="search-mask-content" @click.stop>
+          <view class="search-mask-content" @click="onSearchContentClick">
             <SearchOverlay
               v-if="hasSearchKeyword"
               :keyword="searchQuery"
@@ -166,6 +166,7 @@ import PageLayout from "@/components/PageLayout/index.vue";
 import SearchOverlay from "@/components/SearchOverlay/index.vue";
 import SearchSuggest from "@/components/SearchSuggest/index.vue";
 import { getArtistAvatarSrc } from "@/utils/avatar";
+import { stopProp, preventOutsidePopup, stopPropagation } from "@/utils/event";
 import { useArtistStore } from "@/stores/artist";
 import { artistGroupLabel, artistGroupOrder } from "@/constants/artistCountries";
 import type { Artist } from "@/types/artist";
@@ -185,6 +186,8 @@ import {
 } from "@/utils/searchHistory";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { onShow, onHide, onUnload } from "@dcloudio/uni-app";
+import { useI18n } from "vue-i18n";
+const { t } = useI18n();
 const store = useArtistStore();
 const userStore = useUserStore();
 const subscribeStore = useSubscribeStore();
@@ -290,6 +293,25 @@ function clearListTimers() {
   }
 }
 
+/**
+ * 搜索遮罩 / 面板的冒泡处理。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` / `.prevent` 修饰符（编译产物里
+ * `withModifiers` 出现 0 次）⇒ 原来模板上的 `@touchmove.stop.prevent`、
+ * `@click.stop` 全部失效。详见 utils/event.ts。
+ */
+function onBackdropTouchmove(e: unknown) {
+  preventOutsidePopup(e);
+}
+
+function onSearchMaskTouchmove(e: unknown) {
+  stopPropagation(e);
+}
+
+function onSearchContentClick(e: unknown) {
+  stopPropagation(e);
+}
+
 function closeSearch() {
   clearSearchTimer();
   searchActive.value = false;
@@ -393,7 +415,7 @@ function byEventCountDesc(a: Artist, b: Artist) {
 function buildGroups(artists: Artist[]) {
   const map = new Map<string, { code: string; codes: string[]; order: number; items: Artist[] }>();
   for (const a of artists) {
-    const label = artistGroupLabel(a.country) || "其他";
+    const label = artistGroupLabel(a.country) || t("artists.other");
     // 白名单外的国家码（理论上不会出现）统一排到最后
     const order = artistGroupOrder(a.country);
     let g = map.get(label);
@@ -429,11 +451,19 @@ const groupedArtists = computed(() => buildGroups(store.groupedList));
 async function ensurePushReady() {
   const granted = await useNotificationStore().requestSystemNotifyPermission()
   if (!granted) {
-    uni.showToast({ title: "已订阅，请到系统设置中允许通知", icon: "none", duration: 2500 });
+    uni.showToast({ title: t("artists.subscribedEnableNotify"), icon: "none", duration: 2500 });
     return;
   }
   await syncPushToken();
 }
+
+/**
+ * 订阅按钮：点它不能同时触发卡片点击（跳详情）。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
+ */
+const onToggleSubscribeTap = stopProp((id: string) => toggleSubscribe(id));
 
 function toggleSubscribe(id: string) {
   userStore.requireLogin({
@@ -445,9 +475,9 @@ function toggleSubscribe(id: string) {
         if (nowSubscribed) {
           await ensurePushReady();
         }
-        uni.showToast({ title: nowSubscribed ? "已订阅" : "已退订", icon: "success" });
+        uni.showToast({ title: nowSubscribed ? t("artists.subscribed") : t("artists.unsubscribed"), icon: "success" });
       } catch (e: any) {
-        uni.showToast({ title: e?.message || "订阅失败", icon: "none" });
+        uni.showToast({ title: e?.message || t("artists.subscribeFailed"), icon: "none" });
       }
     },
   });

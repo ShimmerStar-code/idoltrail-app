@@ -24,24 +24,24 @@
     <view class="cal-header" @click="collapsed && emit('update:collapsed', false)">
       <view class="cal-title">
         <text class="cal-month">{{ monthLabel }}</text>
-        <view v-if="selectedDate" class="cal-clear" @click.stop="onClearDate">
+        <view v-if="selectedDate" class="cal-clear" @click="onClearDate">
           <text class="cal-clear-text">{{ collapsed ? selectedDateLabel : "清除日期" }}</text>
           <uni-icons v-if="collapsed" type="close" size="10" color="#fff" />
         </view>
       </view>
       <view class="cal-nav">
-        <view v-if="collapsed" class="cal-expand" @click.stop="emit('update:collapsed', false)">
+        <view v-if="collapsed" class="cal-expand" @click="onExpand">
           <text class="cal-expand-text">展开</text>
           <uni-icons type="bottom" size="13" color="#fff" />
         </view>
         <template v-else>
-          <view class="cal-nav-btn" @click.stop="prevMonth">
+          <view class="cal-nav-btn" @click="prevMonth">
             <uni-icons type="left" size="16" color="#fff" />
           </view>
-          <view class="cal-nav-btn" @click.stop="nextMonth">
+          <view class="cal-nav-btn" @click="nextMonth">
             <uni-icons type="right" size="16" color="#fff" />
           </view>
-          <view class="cal-nav-btn" @click.stop="emit('update:collapsed', true)">
+          <view class="cal-nav-btn" @click="onCollapse">
             <uni-icons type="bottom" size="16" color="#fff" />
           </view>
         </template>
@@ -84,6 +84,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue"
+import { stopProp } from "@/utils/event"
 
 interface DayCell {
   day: number | null
@@ -188,26 +189,38 @@ function onCellClick(cell: DayCell) {
 }
 
 // 头部“清除日期”按钮：只清筛选，不收起日历、不改月份，方便立即重选
-function onClearDate() {
+//
+// ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+// 模板上的 `@click.stop="..."` 等于没写 stop ⇒ 点这些按钮会连带触发
+// 外层（展开/收起日历）。改用 stopProp 手动挡。详见 utils/event.ts。
+const onClearDate = stopProp(() => {
   emit("update:selectedDate", "")
-}
+})
 
-function prevMonth() {
+const onExpand = stopProp(() => {
+  emit("update:collapsed", false)
+})
+
+const onCollapse = stopProp(() => {
+  emit("update:collapsed", true)
+})
+
+const prevMonth = stopProp(() => {
   const [y, m] = props.yearMonth.split("-").map(Number)
   const d = new Date(y, m - 2, 1)
   emit(
     "update:yearMonth",
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
   )
-}
-function nextMonth() {
+})
+const nextMonth = stopProp(() => {
   const [y, m] = props.yearMonth.split("-").map(Number)
   const d = new Date(y, m, 1)
   emit(
     "update:yearMonth",
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
   )
-}
+})
 </script>
 
 <style scoped>

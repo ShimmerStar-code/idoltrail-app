@@ -4,8 +4,8 @@
       <!-- 未登录：进入本页即弹一次登录弹窗；用户关掉后这里保留可点的登录入口 -->
       <view v-if="!isLoggedIn" class="guard-empty">
         <LoginPrompt
-          title="登录后查看你的订阅"
-          sub="订阅偶像、活动和城市，有变动时第一时间通知你"
+          :title="t('subs.loginTitle')"
+          :sub="t('subs.loginSub')"
           reason="subscribe_page"
         />
       </view>
@@ -14,7 +14,7 @@
         <!-- 头部 -->
         <view class="header" :style="{ paddingTop: statusBarHeight + 'px' }">
           <view class="header-row">
-            <text class="title">我的订阅</text>
+            <text class="title">{{ t("subs.title") }}</text>
           </view>
           <!-- 三 tab -->
           <view class="tab-switch">
@@ -39,7 +39,7 @@
                  - 城市 → 直接弹 CityPicker（城市是有限枚举，本地选就行） -->
           <view v-if="activeTab === 0" class="add-btn" @click="onAddArtist">
             <uni-icons type="plus" size="17" color="#8A5600" />
-            <text class="add-btn-text">订阅偶像</text>
+            <text class="add-btn-text">{{ t("subs.addArtist") }}</text>
           </view>
         </view>
 
@@ -79,7 +79,7 @@
               v-if="store.myArtists.length === 0 && !store.loading.artists"
               class="empty"
             >
-              还没有订阅的偶像
+              {{ t("subs.emptyArtists") }}
             </view>
             <!-- 5 列网格 -->
             <view v-else class="artist-grid">
@@ -95,7 +95,7 @@
             <!-- 已关联的活动 -->
             <view v-if="store.artistRelatedEvents.length > 0" class="related-section">
               <view class="section-head">
-                <text class="section-title">已关联的活动</text>
+                <text class="section-title">{{ t("subs.linkedEvents") }}</text>
                 <!-- <text class="section-all" @click="gotoAllRelated"
                   >查看所有</text
                 > -->
@@ -119,21 +119,21 @@
                 :class="{ 'seg-btn--active': eventStatus === 'ongoing' }"
                 @click="onEventStatusChange('ongoing')"
               >
-                <text class="seg-text">进行中</text>
+                <text class="seg-text">{{ t("subs.ongoing") }}</text>
               </view>
               <view
                 class="seg-btn"
                 :class="{ 'seg-btn--active': eventStatus === 'expired' }"
                 @click="onEventStatusChange('expired')"
               >
-                <text class="seg-text">已失效</text>
+                <text class="seg-text">{{ t("subs.ended") }}</text>
               </view>
             </view>
             <view
               v-if="currentEventList.length === 0 && !isEventsLoading"
               class="empty"
             >
-              暂无{{ eventStatus === "ongoing" ? "进行中" : "已失效" }}的活动
+              {{ eventStatus === "ongoing" ? t("subs.emptyOngoing") : t("subs.emptyEnded") }}
             </view>
             <!-- 窗口化：只渲染视口附近的卡片（三个 tab 共用同一个 scroll-view，
                  非活动 tab 的 source 长度为 0，占位块自然是 0，不会互相干扰） -->
@@ -191,9 +191,7 @@
                 hover-class="city-legacy-head--hover"
                 @click="cityLegacyOpen = !cityLegacyOpen"
               >
-                <text class="city-legacy-title"
-                  >已订阅的城市（{{ store.myCities.length }}）</text
-                >
+                <text class="city-legacy-title">{{ t("subs.citiesTitle", { n: store.myCities.length }) }}</text>
                 <uni-icons
                   :type="cityLegacyOpen ? 'up' : 'down'"
                   size="14"
@@ -226,7 +224,7 @@
               @pick-day="onPickDay"
             />
             <view v-else class="empty">
-              还没有可放进日程的订阅
+              {{ t("subs.emptySchedule") }}
             </view>
 
             <!-- 选中日的活动 -->
@@ -245,7 +243,7 @@
                 </view>
                 <view class="schedule-item__btn" @click="onAddToCalendar(it)">
                   <uni-icons type="calendar" size="14" color="#8A5600" />
-                  <text class="schedule-item__btn-text">加入日历</text>
+                  <text class="schedule-item__btn-text">{{ t("subs.addToCalendar") }}</text>
                 </view>
               </view>
             </view>
@@ -291,6 +289,8 @@ import { voToEvent } from "@/utils/subscriptionVo";
 import type { DictOption } from "@/types/dictionary";
 import { onShow } from "@dcloudio/uni-app";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+const { t } = useI18n();
 import { getStatusBarHeight } from "@/utils/system";
 import { switchTabPage } from "@/utils/pages";
 import { addToSystemCalendar } from "@/utils/calendar";
@@ -324,7 +324,12 @@ const eventStatus = ref<"ongoing" | "expired">("ongoing");
 // 活动列表分页尺寸，与下方 loadAllTabs / onScrollLower 保持一致
 const EVENT_PAGE_SIZE = 20;
 
-const tabs = ["偶像", "活动", "场馆", "日程"];
+const tabs = computed(() => [
+  t("subs.tabArtists"),
+  t("subs.tabEvents"),
+  t("subs.tabVenues"),
+  t("subs.tabSchedule"),
+]);
 
 // 每个 tab 顶部的一句说明，回答「订阅这个到底会给我什么」。
 // 放在列表上方而不是 header 里：header 常驻不滚动，切 tab 会带动整块高度变化；
@@ -333,12 +338,12 @@ const tabs = ["偶像", "活动", "场馆", "日程"];
 // ⚠️ tab 提示与面板里的提示**不能重复**：原来「场馆订阅」面板里那句
 // 「不直接订阅城市（活动量太大），改订阅你常去的场馆，有新活动时通知你」
 // 与 tab 顶部一字不差，同屏出现两次，像出了 bug。
-const TAB_TIPS = [
-  "下列偶像关联的活动都将通知你（最多 50 位）",
-  "已订阅的活动有变动时将通知你",
-  "按城市浏览场馆，点进场馆可以查看详情与活动，再决定要不要订阅",
-  "订阅过的演出在这里排成日历，可一键加入系统日历",
-];
+const TAB_TIPS = computed(() => [
+  t("subs.tipArtists"),
+  t("subs.tipEvents"),
+  t("subs.tipVenues"),
+  t("subs.tipSchedule"),
+]);
 
 // 当前展示的活动列表（按 status 切）
 const currentEventList = computed<EventCardVO[]>(() =>
@@ -497,8 +502,8 @@ const scheduleItems = computed<ScheduleItem[]>(() => {
     const city =
       cityCount > 1
         ? cityName
-          ? `${cityName}·${cityCount}城`
-          : `${cityCount}城`
+          ? t("subs.cityWithName", { name: cityName, count: cityCount })
+          : t("subs.cityCountOnly", { count: cityCount })
         : cityName;
     out.push({
       id: vo.event.id,
@@ -543,7 +548,7 @@ async function onAddToCalendar(item: ScheduleItem) {
       startDate: item.startDate,
       endDate: item.endDate,
       location: item.city,
-      description: "来自 idoltrail App 的演出日程",
+      description: t("subs.calendarDesc"),
     });
     // ok=1 表示流程已发起、系统日历侧已接收（含 Android/iOS 拉起表单待确认）；
     // 用户主动取消记 0。
@@ -557,7 +562,7 @@ async function onAddToCalendar(item: ScheduleItem) {
   } catch (e: any) {
     track(ANALYTICS_EVENTS.AGENDA_ADD, { event_id: item.id, ok: 0 });
     uni.showToast({
-      title: e?.message || "加入日历失败",
+      title: e?.message || t("subs.calendarFailed"),
       icon: "none",
       duration: 2500,
     });
@@ -640,7 +645,7 @@ function onOpenVenue({ venue }: { venue: VenuePlace }) {
 async function onCityPickedForVenue(city: { name: string; id: string }) {
   cityPickerVisible.value = false;
   if (!city.id) {
-    uni.showToast({ title: "未找到该城市", icon: "none" });
+    uni.showToast({ title: t("subs.cityNotFound"), icon: "none" });
     return;
   }
   venueCity.value = { id: city.id, name: city.name };
@@ -674,7 +679,7 @@ async function loadVenuePage(p: number) {
   } catch (e) {
     if (p === 1) venueList.value = [];
     uni.showToast({
-      title: (e as Error)?.message || "场馆加载失败",
+      title: (e as Error)?.message || t("subs.venueLoadFailed"),
       icon: "none",
     });
   } finally {
@@ -699,10 +704,10 @@ function onSubscribeVenue({ venue }: { venue: VenuePlace }) {
     onSuccess: async () => {
       try {
         await store.toggleVenue(venue.id);
-        uni.showToast({ title: "已订阅", icon: "success" });
+        uni.showToast({ title: t("artists.subscribed"), icon: "success" });
         await store.fetchMyVenues();
       } catch (e: any) {
-        uni.showToast({ title: e?.message || "订阅失败", icon: "none" });
+        uni.showToast({ title: e?.message || t("artists.subscribeFailed"), icon: "none" });
       }
     },
   });
@@ -716,10 +721,10 @@ function onUnsubscribeVenue({ venue }: { venue: VenuePlace }) {
     onSuccess: async () => {
       try {
         await store.toggleVenue(venue.id);
-        uni.showToast({ title: "已退订", icon: "success" });
+        uni.showToast({ title: t("artists.unsubscribed"), icon: "success" });
         await store.fetchMyVenues();
       } catch (e: any) {
-        uni.showToast({ title: e?.message || "操作失败", icon: "none" });
+        uni.showToast({ title: e?.message || t("subs.opFailed"), icon: "none" });
       }
     },
   });
@@ -753,9 +758,9 @@ function onUnsubArtist(item: ArtistCardVO) {
     onSuccess: async () => {
       try {
         await store.toggleArtist(item.artist.id);
-        uni.showToast({ title: "已退订", icon: "success" });
+        uni.showToast({ title: t("artists.unsubscribed"), icon: "success" });
       } catch (e: any) {
-        uni.showToast({ title: e?.message || "操作失败", icon: "none" });
+        uni.showToast({ title: e?.message || t("subs.opFailed"), icon: "none" });
       }
     },
   });
@@ -772,9 +777,9 @@ function onUnsubCity(item: CityCardVO) {
     onSuccess: async () => {
       try {
         await store.toggleCity(item.city.id);
-        uni.showToast({ title: "已退订", icon: "success" });
+        uni.showToast({ title: t("artists.unsubscribed"), icon: "success" });
       } catch (e: any) {
-        uni.showToast({ title: e?.message || "操作失败", icon: "none" });
+        uni.showToast({ title: e?.message || t("subs.opFailed"), icon: "none" });
       }
     },
   });
@@ -794,7 +799,7 @@ function onUpdateCityExtra(payload: { id: string; type?: string; tag?: string })
         // 只改本地会让关闭弹窗后的卡片仍是旧标签，直到下次进页面才对上。
         await store.fetchMyCities();
       } catch (e: any) {
-        uni.showToast({ title: e?.message || "保存失败", icon: "none" });
+        uni.showToast({ title: e?.message || t("subs.saveFailed"), icon: "none" });
       }
     },
   });

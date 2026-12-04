@@ -26,9 +26,9 @@
         </view>
         <text class="agree-text">
           我已阅读并同意
-          <text class="link" @click.stop="openAgreement('user_agreement')">《用户协议》</text>
+          <text class="link" @click="onAgreementTap('user_agreement')">《用户协议》</text>
           和
-          <text class="link" @click.stop="openAgreement('privacy_policy')">《隐私政策》</text>
+          <text class="link" @click="onAgreementTap('privacy_policy')">《隐私政策》</text>
           <text v-if="showOneKeyLogin" class="agree-extra">
             ，并授权通过运营商认证获取本机号码用于登录
           </text>
@@ -124,6 +124,7 @@ import { getEffectiveAgreementVersion } from '@/utils/agreementContent'
 import { isAppleIAPPlatform } from '@/utils/nativePay'
 import { APPLE_LOGIN_ENABLED } from '@/utils/env'
 import { hasPrivacyConsent } from '@/utils/privacy'
+import { stopProp } from '@/utils/event'
 import {
   isOneKeyLoginSupported,
   isOneKeyDisabledForever,
@@ -537,6 +538,17 @@ function openAgreement(type: string) {
   userStore.suspendGlobalOverlay()
   uni.navigateTo({ url: `/pages/agreement/detail?type=${type}` })
 }
+
+/**
+ * 协议链接：点它**不能**同时触发外层（勾选框 / 关闭登录框）。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop="openAgreement(...)"` 等于没写 stop。
+ * 改用 stopProp 手动挡。详见 utils/event.ts。
+ */
+const onAgreementTap = stopProp((type: string) => {
+  openAgreement(type)
+})
 
 function onClose() {
   if (submitting.value || signingAgreements.value || appleSubmitting.value) return

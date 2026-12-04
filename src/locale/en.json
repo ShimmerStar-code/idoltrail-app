@@ -1,0 +1,14 @@
+{
+  "tabBar.events": "Shows",
+  "tabBar.artists": "Artists",
+  "tabBar.following": "Subscriptions",
+  "tabBar.me": "Me",
+  "page.artistDetail": "Artist",
+  "page.relatedEvents": "Linked Events",
+  "page.ranking": "Fan Board",
+  "page.myHomepage": "My Page",
+  "page.appUpdate": "Update",
+  "page.eventDetail": "Event Details",
+  "page.venueDetail": "Venue Details",
+  "page.agreement": "Agreement"
+}

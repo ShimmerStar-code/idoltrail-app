@@ -76,7 +76,7 @@
           class="venue-btn"
           :class="{ 'venue-btn--on': isSubscribed(v.id) }"
           hover-class="venue-btn--hover"
-          @click.stop="onToggle(v)"
+          @click="onToggleTap(v)"
         >
           <image
             class="venue-btn-icon"
@@ -108,6 +108,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { VenuePlace } from "@/types/subscription";
+import { stopProp } from "@/utils/event";
 
 const props = withDefaults(
   defineProps<{
@@ -149,6 +150,8 @@ function isSubscribed(id: string): boolean {
 function onOpen(venue: VenuePlace) {
   emit("open", { venue });
 }
+
+const onToggleTap = stopProp((v: any) => onToggle(v));
 
 function onToggle(venue: VenuePlace) {
   if (isSubscribed(venue.id)) {

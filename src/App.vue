@@ -19,6 +19,7 @@ import {
 import { useNotificationStore } from '@/stores/notification'
 import { scheduleStartupUpdateCheck } from '@/utils/appUpdate'
 import { syncXiaomiSubscribeState } from '@/utils/xiaomiSubscribe'
+import { initLocale } from '@/utils/locale'
 
 const userStore = useUserStore()
 const notifStore = useNotificationStore()
@@ -114,6 +115,10 @@ watch(
 )
 
 onLaunch(async () => {
+  // -1) 语言偏好：异步读 storage（禁同步原生调用，见下方 meta 崩溃说明），
+  //    不 await、不阻塞启动；应用 vue-i18n locale 并刷新原生 tabBar 文案。
+  void initLocale()
+
   // 0) 调试覆盖的接口地址（仅调试构建有效）：
   //    必须在**任何网络请求之前**把覆盖值读进内存，
   //    否则首个请求会先用构建期地址打一发。

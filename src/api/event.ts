@@ -18,11 +18,14 @@ import type { Event, EventChange, EventDetail } from '@/types/event'
  */
 export type EventSort = 'date_ASC' | 'created_DESC' | 'date_DESC' | 'hot' | 'global_hot'
 
-/** 排序选项（首页与活动列表页共用同一份，避免两处文案漂移） */
-export const EVENT_SORT_OPTIONS: { code: EventSort; label: string }[] = [
-  { code: 'date_ASC', label: '即将开始' },
-  { code: 'created_DESC', label: '最新上架' },
-  { code: 'hot', label: '最热门' },
+/**
+ * 排序选项（首页与活动列表页共用同一份，避免两处文案漂移）。
+ * label 是 i18n key（src/locale 的 sort.*），由页面在渲染时 t() 解析。
+ */
+export const EVENT_SORT_OPTIONS: { code: EventSort; labelKey: string }[] = [
+  { code: 'date_ASC', labelKey: 'sort.dateAsc' },
+  { code: 'created_DESC', labelKey: 'sort.createdDesc' },
+  { code: 'hot', labelKey: 'sort.hot' },
 ]
 
 /**

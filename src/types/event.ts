@@ -78,7 +78,16 @@ export interface EventSession {
   /** 场次首日 / 末日（YYYY-MM-DD，服务端按 event_times 归集，2026-11-30） */
   start_date?: string | null
   end_date?: string | null
-  times: { event_date: string; start_time: string; door_time: string }[]
+  /**
+   * 场次的时间点。
+   *
+   * ⚠️ end_time 是**后端有、前端类型漏了**的字段：
+   *   服务端 model.EventTime 有 EndTime，GetTimes 原样返回；
+   *   但这里的类型只声明了 event_date / start_time / door_time
+   *   ⇒ 读 end_time 会报 TS 2339。
+   *   信息修正页要读它（改散场时间），所以补上。
+   */
+  times: { event_date: string; start_time: string; end_time?: string; door_time: string }[]
 }
 
 export interface EventTicket {

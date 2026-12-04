@@ -123,7 +123,7 @@
                       item.id,
                     ),
                   }"
-                  @click.stop="toggleSubscribe(item.id)"
+                  @click="onToggleSubscribeTap(item.id)"
                 >
                   <text class="subscribe-text">
                     {{
@@ -158,6 +158,7 @@
 import type { ArtistOrder, ArtistSort } from "@/api/artist";
 import { artistApi } from "@/api/artist";
 import { getArtistAvatarSrc } from "@/utils/avatar";
+import { stopProp } from "@/utils/event";
 import { artistGroupLabel } from "@/constants/artistCountries";
 import { useNotificationStore } from "@/stores/notification";
 import { syncPushToken } from "@/composables/usePush";
@@ -527,6 +528,14 @@ async function ensurePushReady() {
  * 订阅按钮:未登录 → 弹登录框;已登录 → 调 store 切换
  * 成功后本地 subscriber_count +1/-1，两种排序模式下均有效，无需刷新整个列表
  */
+/**
+ * 订阅按钮：点它不能同时触发卡片点击（跳详情）。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
+ */
+const onToggleSubscribeTap = stopProp((id: string) => toggleSubscribe(id));
+
 function toggleSubscribe(id: string) {
   userStore.requireLogin({
     dismissible: true,

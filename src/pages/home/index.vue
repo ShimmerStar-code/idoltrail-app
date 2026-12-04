@@ -38,7 +38,7 @@
             <!-- 友人帐入口：让用户从首页一眼就能进排行榜 -->
             <view class="rank-btn" @click="goRanking">
               <image class="rank-btn__icon" src="/static/icons/rank_icon.svg" mode="aspectFit" />
-              <text class="rank-btn__text">友人帐</text>
+              <text class="rank-btn__text">{{ t("home.ranking") }}</text>
             </view>
             <view class="notice-btn" @click="toggleNotifPanel">
               <image class="notice-icon" src="/static/icons/notice.svg" mode="aspectFit" />
@@ -60,7 +60,7 @@
           <input
             class="search-input"
             v-model="searchKeyword"
-            placeholder="搜索偶像/演出/场馆"
+            :placeholder="t('home.searchPlaceholder')"
             placeholder-class="search-placeholder-cls"
             :focus="searchActive"
             @focus="onSearchFocus"
@@ -98,7 +98,7 @@
             </view>
             <view class="cat-btn" @click="catSheetVisible = true">
               <uni-icons type="list" size="14" color="#666" />
-              <text class="cat-btn__text">分类</text>
+              <text class="cat-btn__text">{{ t("home.category") }}</text>
             </view>
           </view>
         </view>
@@ -130,7 +130,7 @@
       >
         <view id="feed-top" class="feed-head">
           <text class="feed-title">{{ feedTitle }}</text>
-          <text class="feed-more" @click="goEventList">查看全部 ›</text>
+          <text class="feed-more" @click="goEventList">{{ t("home.viewAll") }}</text>
         </view>
 
         <!--
@@ -156,8 +156,8 @@
           </view>
           <view :style="{ height: bottomSpacer + 'px' }" />
           <view class="feed-footer">
-            <text v-if="homeStore.loadingMore" class="feed-footer-text">加载中...</text>
-            <text v-else-if="!homeStore.hasMore" class="feed-footer-text">没有更多了</text>
+            <text v-if="homeStore.loadingMore" class="feed-footer-text">{{ t("common.loading") }}</text>
+            <text v-else-if="!homeStore.hasMore" class="feed-footer-text">{{ t("common.noMore") }}</text>
           </view>
         </template>
 
@@ -169,7 +169,7 @@
           <text class="empty-text">{{ homeStore.error }}</text>
           <view class="empty-actions">
             <view class="empty-btn empty-btn--primary" @click="reloadFeed()">
-              <text class="empty-btn__text">重新加载</text>
+              <text class="empty-btn__text">{{ t("common.reload") }}</text>
             </view>
           </view>
         </view>
@@ -178,16 +178,16 @@
         <view v-else class="empty">
           <text class="empty-icon">🎪</text>
           <text class="empty-text">{{ emptyTitle }}</text>
-          <text class="empty-hint">试试下面这些</text>
+          <text class="empty-hint">{{ t("home.emptyHint") }}</text>
           <view class="empty-actions">
             <view class="empty-btn empty-btn--primary" @click="showAllCn">
-              <text class="empty-btn__text">看全国活动</text>
+              <text class="empty-btn__text">{{ t("home.emptyNational") }}</text>
             </view>
             <view class="empty-btn" @click="showCityPicker">
-              <text class="empty-btn__text">换个城市</text>
+              <text class="empty-btn__text">{{ t("home.emptyChangeCity") }}</text>
             </view>
             <view class="empty-btn" @click="goSubmit">
-              <text class="empty-btn__text">上传情报</text>
+              <text class="empty-btn__text">{{ t("home.emptySubmit") }}</text>
             </view>
           </view>
         </view>
@@ -209,7 +209,7 @@
         v-if="searchKeyword || showSearchPanel"
         class="search-backdrop"
         @click="closeSearch"
-        @touchmove.stop.prevent
+        @touchmove="onBackdropTouchmove"
       />
       <!--
         搜索面板容器。
@@ -229,9 +229,9 @@
         class="search-layer"
         :style="{ top: headerBottom + 'px' }"
       >
-        <scroll-view scroll-y class="search-mask" @touchmove.stop>
+        <scroll-view scroll-y class="search-mask" @touchmove="onSearchMaskTouchmove">
           <!-- 内容区阻断冒泡：点搜索结果 / 热门词是「选中」，不该被当成「点空白关闭」 -->
-          <view class="search-mask-content" @click.stop>
+          <view class="search-mask-content" @click="onSearchContentClick">
             <SearchOverlay
               v-if="searchKeyword"
               :keyword="searchKeyword"
@@ -290,11 +290,16 @@ import { EVENT_TYPE_OPTIONS } from "@/constants/eventMeta";
 import { HOT_ARTIST_FALLBACK } from "@/constants/hotArtists";
 import { getStatusBarHeight } from "@/utils/system";
 import { locateCity, type LocatedCity } from "@/utils/location";
-import { cityQueryValue, resolveCityCodes } from "@/utils/cityFilter";
+import { cityQueryValue, resolveCityInfo } from "@/utils/cityFilter";
+import { countryTabLabel } from "@/constants/countries";
 import { switchTabPage } from "@/utils/pages";
 import { useVirtualList } from "@/composables/useVirtualList";
 import { EVENT_SORT_OPTIONS, type EventSort } from "@/api/event";
+import { useI18n } from "vue-i18n";
+
+const { t, locale } = useI18n();
 import { track } from "@/utils/analytics";
+import { preventOutsidePopup, stopPropagation } from "@/utils/event";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 
 const homeStore = useHomeStore();
@@ -317,12 +322,13 @@ const refreshing = ref(false);
 // 默认「即将开始」：用户装 App 的第一诉求是「最近有什么演出」，
 // 而不是「最近录入了什么活动」（后端历史默认口径）。
 const sortCode = ref<EventSort>("date_ASC");
-const sortLabel = computed(
-  () => EVENT_SORT_OPTIONS.find((o) => o.code === sortCode.value)?.label ?? "即将开始",
-);
+const sortLabel = computed(() => {
+  const opt = EVENT_SORT_OPTIONS.find((o) => o.code === sortCode.value);
+  return opt ? t(opt.labelKey) : t("sort.dateAsc");
+});
 
 function pickSort() {
-  const labels = EVENT_SORT_OPTIONS.map((o) => o.label);
+  const labels = EVENT_SORT_OPTIONS.map((o) => t(o.labelKey));
   uni.showActionSheet({
     itemList: labels,
     success: (res) => {
@@ -347,9 +353,16 @@ function pickSort() {
 const activeRegion = ref(1);
 /** 用户手动切过区域后，定位回调不再覆盖他的选择 */
 const userPickedRegion = ref(false);
-const regions = ["本地", "全国", "全球"];
+const regions = computed(() => [
+  t("home.regionLocal"),
+  nationalLabel.value,
+  t("home.regionGlobal"),
+]);
 
-const LOCATING_PLACEHOLDER = "定位中...";
+// 内部哨兵值：currentCity 里不能放翻译后的文案，否则切语言后比较逻辑失效。
+// 显示时统一走 cityDisplayText() 映射成当前语言。
+const LOCATING_PLACEHOLDER = "__locating__";
+const SELECT_CITY_PLACEHOLDER = "__select_city__";
 const currentCity = ref(LOCATING_PLACEHOLDER);
 /**
  * 当前城市在库内的**全部等价写法**（英文，可直接作为 /events?city= 的值）。
@@ -360,16 +373,34 @@ const currentCity = ref(LOCATING_PLACEHOLDER);
  * 这份集合由后端 /city/normalize 给出（见 utils/cityFilter.ts）。
  */
 const locatedCodes = ref<string[]>([]);
+/**
+ * 定位/手动选择所得的国家码（ISO alpha-2，如 CN/JP）。
+ * 「全国」tab 的口径 = 这个国家（params.country），
+ * 空值时兜底 CN（未定位时保持原行为）。
+ */
+const locatedCountry = ref("");
+/** 「全国」tab 的动态标签：定位到非 CN 国家时直接显示国名（如「日本」） */
+const nationalLabel = computed(() =>
+  locatedCountry.value && locatedCountry.value !== "CN"
+    ? countryTabLabel(locatedCountry.value, locale.value === "en")
+    : t("home.regionNational"),
+);
 const cityPickerVisible = ref(false);
 const locating = ref(false);
 
 /** 顶部显示的城市：跟着当前区域走。
  *  旧版无论看哪个区域，顶部永远显示定位到的城市名 ——
  *  用户在「全球」下看到「北京」，会以为内容被城市筛过了。 */
+function cityDisplayText(city: string): string {
+  if (city === LOCATING_PLACEHOLDER) return t("home.locating");
+  if (city === SELECT_CITY_PLACEHOLDER) return t("home.selectCity");
+  return city;
+}
+
 const displayCity = computed(() => {
-  if (activeRegion.value === 1) return "全国";
-  if (activeRegion.value === 2) return "全球";
-  return currentCity.value;
+  if (activeRegion.value === 1) return t("home.regionNational");
+  if (activeRegion.value === 2) return t("home.regionGlobal");
+  return cityDisplayText(currentCity.value);
 });
 
 async function doLocate() {
@@ -394,6 +425,7 @@ async function doLocate() {
     }
     currentCity.value = located.name;
     locatedCodes.value = located.codes;
+    locatedCountry.value = (located.country || "").toUpperCase();
     locating.value = false;
     // 埋点：定位成功（只记城市名，不记坐标 —— 坐标属于敏感个人信息）
     track(ANALYTICS_EVENTS.CITY_LOCATE, { method: "ip", ok: 1, city: located.name });
@@ -415,8 +447,9 @@ async function doLocate() {
     }
     // 定位失败不落到「北京」这种假城市 —— 那会让用户以为定位到了北京。
     // 保持「全国」视图，城市选择器里可以手动改。
-    currentCity.value = "选择城市";
+    currentCity.value = SELECT_CITY_PLACEHOLDER;
     locatedCodes.value = [];
+    locatedCountry.value = "";
     locating.value = false;
     // 必须留一条日志：首页定位是**静默**发生的（不弹 toast、不打断浏览），
     // 没有日志就分不清「定位成功但没匹配到城市」和「定位请求根本没发出去」。
@@ -466,8 +499,10 @@ async function onCitySelect(city: { name: string; id: string; code: string }) {
   // 手动选的城市同样要问后端要「库内全部等价写法」：
   // 同一个城市在库里有多种写法（香港 = "Hong Kong" + "Xianggang"），
   // 只给一个就漏掉同城另一批场次。
-  const codes = await resolveCityCodes(city.code || city.name, city.name);
-  locatedCodes.value = codes;
+  const info = await resolveCityInfo(city.code || city.name, city.name);
+  locatedCodes.value = info.codes;
+  // 手动选的城市也决定「全国」tab 的口径（选了东京，「全国」就是日本）
+  locatedCountry.value = info.country;
   reloadFeed();
 }
 
@@ -478,7 +513,7 @@ function regionCode(i: number): "local" | "national" | "global" {
 
 function onRegionChange(i: number) {
   if (i === 0 && locating.value) {
-    uni.showToast({ title: "正在定位中…", icon: "none" });
+    uni.showToast({ title: t("home.locatingToast"), icon: "none" });
     return;
   }
   userPickedRegion.value = true;
@@ -509,10 +544,11 @@ function buildFeedParams(): Record<string, any> {
       params.city = cityQueryValue(codes);
     } else {
       // 城市不在映射表里，以全国兜底，tab 保持在「本地」不跳走
-      params.country = "CN";
+      params.country = locatedCountry.value || "CN";
     }
   } else if (activeRegion.value === 1) {
-    params.country = "CN";
+    // 「全国」= 用户所在国：定位到东京就是日本场，定位失败/未知才兜底 CN。
+    params.country = locatedCountry.value || "CN";
   } else {
     // 全球：scope=global 让后端只返回境外 + 港澳台的活动。
     //
@@ -675,22 +711,22 @@ async function onRefresh() {
 const feedTitle = computed(() => {
   const scope =
     activeRegion.value === 0
-      ? currentCity.value
+      ? cityDisplayText(currentCity.value)
       : activeRegion.value === 1
-        ? "全国"
-        : "全球";
+        ? nationalLabel.value
+        : t("home.regionGlobal");
   // 「全球」tab 的排序固定为「著名城市优先」（见 buildFeedParams），
   // 不能沿用 sortLabel —— 那个是用户在本地/全国 tab 选的那个。
   const sort =
-    activeRegion.value === 2 ? "著名城市优先" : sortLabel.value;
+    activeRegion.value === 2 ? t("sort.famousFirst") : sortLabel.value;
   return `${scope} · ${sort}`;
 });
 
 const emptyTitle = computed(() => {
-  if (activeRegion.value === 0 && currentCity.value === "选择城市") {
-    return "还没有定位到城市";
+  if (activeRegion.value === 0 && currentCity.value === SELECT_CITY_PLACEHOLDER) {
+    return t("home.emptyNoCity");
   }
-  return "这个范围暂时没有活动";
+  return t("home.emptyNoEvents");
 });
 
 // ── 个性化入口行 ────────────────────────────────────────────────
@@ -701,14 +737,14 @@ const subCount = computed(
     subscribeStore.subscribedEventIds.size,
 );
 const personalTitle = computed(() => {
-  if (!userStore.isLoggedIn) return "订阅您喜欢的演出";
-  if (subCount.value > 0) return `你已订阅 ${subCount.value} 项`;
-  return "订阅偶像与城市，有变动第一时间通知";
+  if (!userStore.isLoggedIn) return t("home.subTitleLogin");
+  if (subCount.value > 0) return t("home.subTitleCount", { n: subCount.value });
+  return t("home.subTitleDefault");
 });
 const personalSub = computed(() => {
-  if (!userStore.isLoggedIn) return "开演、改期、阵容变更，消息与推送都不漏";
-  if (subCount.value > 0) return "查看你的订阅与日程";
-  return "点一下开启订阅提醒";
+  if (!userStore.isLoggedIn) return t("home.subDescLogin");
+  if (subCount.value > 0) return t("home.subDescView");
+  return t("home.subDescEnable");
 });
 
 function goSubscribe() {
@@ -901,6 +937,28 @@ function onClearHistory() {
   loadSearchHistory();
 }
 
+/**
+ * 搜索遮罩 / 面板的冒泡处理。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` / `.prevent` 修饰符（编译产物里
+ * `withModifiers` 出现 0 次）⇒ 原来模板上的 `@touchmove.stop.prevent`、
+ * `@click.stop` 全部失效：
+ *   · 拖动遮罩时背景会跟着滚（滚动穿透）；
+ *   · 点搜索结果 / 热门词会冒泡出去被当成「点空白关闭」。
+ * 这里改成手动调用，详见 utils/event.ts。
+ */
+function onBackdropTouchmove(e: unknown) {
+  preventOutsidePopup(e);
+}
+
+function onSearchMaskTouchmove(e: unknown) {
+  stopPropagation(e);
+}
+
+function onSearchContentClick(e: unknown) {
+  stopPropagation(e);
+}
+
 function closeSearch() {
   // ⚠️ 必须清 searchKeyword：搜索遮罩（.search-backdrop / .search-layer）的
   // v-if 是「searchKeyword || showSearchPanel」，只把 searchActive 置 false 时
@@ -1082,7 +1140,15 @@ function showAllCn() {
 
 /** 空态出口：上传情报（众包补录） */
 function goSubmit() {
-  uni.navigateTo({ url: "/pages/event/submit" });
+  // ⚠️ 上传必须登录：未登录用户进表单后点上传才会报「请先登录」，
+  //    体验上像是「按钮坏了」。这里提前拦一道。
+  userStore.requireLogin({
+    dismissible: true,
+    reason: "home_empty_submit",
+    onSuccess: () => {
+      uni.navigateTo({ url: "/pages/event/submit-detail" });
+    },
+  });
 }
 </script>
 
@@ -1196,8 +1262,10 @@ function goSubmit() {
 }
 .region-left {
   display: flex;
-  gap: 40rpx;
+  gap: 28rpx;
   align-items: center;
+  flex-shrink: 1;
+  min-width: 0;
 }
 .region-item {
   display: flex;
@@ -1208,6 +1276,7 @@ function goSubmit() {
 .region-text {
   font-size: 32rpx;
   color: #111;
+  white-space: nowrap;
 }
 .region-item--active .region-text {
   font-size: 32rpx;
@@ -1240,10 +1309,16 @@ function goSubmit() {
   padding: 0 18rpx;
   border-radius: 28rpx;
   background: rgba(245, 245, 245, 1);
+  flex-shrink: 1;
+  min-width: 0;
 }
 .sort-btn__text {
   font-size: 24rpx;
   color: #333;
+  max-width: 150rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sort-btn__arrow {
   width: 20rpx;

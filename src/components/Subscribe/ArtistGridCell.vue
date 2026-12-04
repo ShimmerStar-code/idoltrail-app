@@ -18,7 +18,7 @@
       />
     </view>
     <text class="name" :title="item.artist.name" @click="$emit('tap', item)">{{ item.artist.name }}</text>
-    <view class="unsub" @click.stop="$emit('unsubscribe', item)">
+    <view class="unsub" @click="onUnsubscribeTap(item)">
       <text class="unsub-text">退订</text>
     </view>
   </view>
@@ -27,9 +27,18 @@
 <script setup lang="ts">
 import type { ArtistCardVO } from '@/types/subscription'
 import { getArtistAvatarSrc } from '@/utils/avatar'
+import { stopProp } from '@/utils/event'
 
 defineProps<{ item: ArtistCardVO }>()
-defineEmits<{
+/**
+ * 退订按钮：点它不能同时触发卡片点击（跳详情）。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
+ */
+const onUnsubscribeTap = stopProp((it: any) => emit('unsubscribe', it));
+
+const emit = defineEmits<{
   (e: 'unsubscribe', item: ArtistCardVO): void
   (e: 'tap', item: ArtistCardVO): void
 }>()

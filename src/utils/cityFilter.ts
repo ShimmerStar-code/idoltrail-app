@@ -32,7 +32,7 @@ import { cityEn } from '@/constants/cities'
  * key = 查询名（小写）。用户在一次会话里来回切城市很常见，
  * 每次都问后端一次没意义。
  */
-const codesCache = new Map<string, string[]>()
+const codesCache = new Map<string, { codes: string[]; country: string }>()
 
 /** 缓存上限：超过就整体清空（简单的容量保护，避免无限增长） */
 const CACHE_MAX = 200
@@ -45,12 +45,12 @@ const CACHE_MAX = 200
  * @param fallbackZh 归一化失败（网络问题）时的回落依据：走包内静态映射表。
  * @returns 库内写法的数组（可能为空数组 = 无法确定，静默不筛城市）。
  */
-export async function resolveCityCodes(
+export async function resolveCityInfo(
   query: string,
   fallbackZh?: string,
-): Promise<string[]> {
+): Promise<{ codes: string[]; country: string }> {
   const q = (query || '').trim()
-  if (!q) return []
+  if (!q) return { codes: [], country: '' }
 
   const cacheKey = q.toLowerCase()
   const cached = codesCache.get(cacheKey)
@@ -63,9 +63,10 @@ export async function resolveCityCodes(
       // 没有活动时后端会把 region 主名放在 code 里，一并作为兜底。
       const codes = r.codes.length ? r.codes.slice() : r.code ? [r.code] : []
       if (codes.length) {
+        const info = { codes, country: (r.country || '').toUpperCase() }
         if (codesCache.size >= CACHE_MAX) codesCache.clear()
-        codesCache.set(cacheKey, codes)
-        return codes
+        codesCache.set(cacheKey, info)
+        return info
       }
     }
   } catch (e) {
@@ -83,9 +84,26 @@ export async function resolveCityCodes(
   //  2. 静态映射表（中文名 → 规范码）；
   //  3. 都没有 → 返回空数组，调用方据此不加 city 参数（走全国兜底），
   //     绝不塞一个中文值去筛 —— 那必然 0 条，比不过滤更糟。
-  if (looksLikeEnglishCode(q)) return [q]
+  if (looksLikeEnglishCode(q)) return { codes: [q], country: '' }
   const fallback = cityEn(fallbackZh || q)
-  return fallback && looksLikeEnglishCode(fallback) ? [fallback] : []
+  return fallback && looksLikeEnglishCode(fallback)
+    ? { codes: [fallback], country: '' }
+    : { codes: [], country: '' }
+}
+
+/**
+ * 解析城市对应的**全部库内写法**，供 /events?city= 使用。
+ *
+ * @param query      查询用名。优先传**英文写法**（regions.name 或 /events/cities
+ *                   的原值）；实在没有才传中文名。
+ * @param fallbackZh 归一化失败（网络问题）时的回落依据：走包内静态映射表。
+ * @returns 库内写法的数组（可能为空数组 = 无法确定，静默不筛城市）。
+ */
+export async function resolveCityCodes(
+  query: string,
+  fallbackZh?: string,
+): Promise<string[]> {
+  return (await resolveCityInfo(query, fallbackZh)).codes
 }
 
 /** 把多个写法拼成 /events?city= 的取值（后端支持逗号分隔多值） */

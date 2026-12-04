@@ -1,0 +1,14 @@
+{
+  "tabBar.events": "公演",
+  "tabBar.artists": "アイドル",
+  "tabBar.following": "フォロー",
+  "tabBar.me": "マイページ",
+  "page.artistDetail": "アイドル詳細",
+  "page.relatedEvents": "関連する公演",
+  "page.ranking": "友人帳",
+  "page.myHomepage": "マイページ",
+  "page.appUpdate": "アップデート",
+  "page.eventDetail": "公演詳細",
+  "page.venueDetail": "会場詳細",
+  "page.agreement": "規約"
+}

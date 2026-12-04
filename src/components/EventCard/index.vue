@@ -88,7 +88,7 @@
           v-if="subscribable || isSubscribed"
           class="bookmark"
           :class="{ 'bookmark--on': isSubscribed }"
-          @click.stop="onBookmarkTap"
+          @click="onBookmarkTap"
           hover-class="bookmark--hover"
         >
           <image
@@ -126,6 +126,9 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
 import type { Event } from "@/types/event";
 import { formatCity } from "@/constants/cities";
 import { EVENT_TYPE_LABEL } from "@/constants/eventMeta";
@@ -134,6 +137,7 @@ import { resolveArtistTheme, withAlpha } from "@/constants/artistTheme";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
 import { getArtistAvatarSrc } from "@/utils/avatar";
+import { stopProp } from "@/utils/event";
 
 const props = defineProps<{
   event: Event;
@@ -240,7 +244,7 @@ const sessionCount = computed(() => {
 const sessionBadgeText = computed(() => {
   const n = sessionCount.value;
   if (n <= 1) return "";
-  return `共${n}场`;
+  return t("card.sessions", { n });
 });
 
 /** 徽标底色：主题色的极浅色调，与卡片外层底色区分开 */
@@ -262,7 +266,10 @@ const cityText = computed(() => {
   const cityCount = props.event.city_count ?? 0;
   const en = props.event.sessions?.[0]?.city || props.event.city || "";
   const city = en ? formatCity(en) : "";
-  if (cityCount > 1) return city ? `${city}·${cityCount}城` : `${cityCount}城`;
+  if (cityCount > 1)
+    return city
+      ? t("subs.cityWithName", { name: city, count: cityCount })
+      : t("subs.cityCountOnly", { count: cityCount });
   return city;
 });
 
@@ -326,20 +333,30 @@ const isSubscribed = computed(() =>
   subscribeStore.isEventSubscribed(props.event.id),
 );
 
-async function onBookmarkTap() {
+/**
+ * 收藏按钮：点它**不能**同时触发卡片跳转。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop="onBookmarkTap"` 等于没写 stop ⇒ 点收藏会连带
+ * 点到卡片 → 跳到活动详情。改用 stopProp 手动挡。详见 utils/event.ts。
+ */
+const onBookmarkTap = stopProp(async () => {
   userStore.requireLogin({
     dismissible: true,
     reason: "event_card_subscribe",
     onSuccess: async () => {
       try {
         const nowOn = await subscribeStore.toggleEvent(props.event.id);
-        uni.showToast({ title: nowOn ? "已订阅" : "已退订", icon: "success" });
+        uni.showToast({
+            title: nowOn ? t("artists.subscribed") : t("artists.unsubscribed"),
+            icon: "success",
+          });
       } catch (e: any) {
-        uni.showToast({ title: e?.message || "操作失败", icon: "none" });
+        uni.showToast({ title: e?.message || t("subs.opFailed"), icon: "none" });
       }
     },
   });
-}
+});
 </script>
 
 <style scoped>

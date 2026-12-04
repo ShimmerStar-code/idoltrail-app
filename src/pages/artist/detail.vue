@@ -51,6 +51,18 @@
                 <image class="avatar" :src="avatarSrc" mode="aspectFill" @error="onAvatarError" />
               </view>
               <text class="card-name" :style="{ color: theme.ink }">{{ titleWithAliases }}</text>
+              <!--
+                「信息有误」入口：贴在名称旁边 ——
+                用户看到的就是名字错了，让他去页面底部找入口是反直觉的。
+              -->
+              <view
+                v-if="canCorrect"
+                class="name-edit"
+                hover-class="name-edit--hover"
+                @click.stop="goCorrect('name')"
+              >
+                <uni-icons type="compose" size="14" color="#999" />
+              </view>
             </view>
             <text v-if="description" class="card-desc" :style="{ color: theme.ink }">{{ description }}</text>
 
@@ -219,6 +231,31 @@ onLoad((options) => {
   artistStore.fetchDetail(id);
   // 不再请求全量活动列表 — 关联活动由 artistApi.detail 返回的 events 字段提供
 });
+
+/**
+ * 「信息有误」入口是否展示。
+ *
+ * 只有拿到了偶像详情才展示（否则 id 都没有）。
+ */
+const canCorrect = computed(() => !!store.detail?.id);
+
+/**
+ * 去「信息修正」页。
+ *
+ * @param field 进入时聚焦的字段（可空 = 展开全部字段）
+ */
+function goCorrect(field = "") {
+  const id = store.detail?.id;
+  if (!id) return;
+  userStore.requireLogin({
+    dismissible: true,
+    reason: "artist_detail_correction",
+    onSuccess: () => {
+      const q = field ? `&field=${field}` : "";
+      uni.navigateTo({ url: `/pages/correction/index?type=artist&id=${id}${q}` });
+    },
+  });
+}
 
 /**
  * 返回时自愈：从成员详情 navigateBack 回来时，onLoad 不会重跑，
@@ -868,6 +905,20 @@ function toEventList() {
   flex: 1;
   word-wrap: break-word;
   word-break: break-all;
+}
+/* 名称右侧的「信息有误」小按钮 */
+.name-edit {
+  flex-shrink: 0;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.05);
+}
+.name-edit--hover {
+  background: rgba(0, 0, 0, 0.12);
 }
 .card-desc {
   display: block;

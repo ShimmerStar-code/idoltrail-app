@@ -23,8 +23,8 @@
     <!-- 搜索历史 -->
     <template v-if="history.length">
       <view class="row">
-        <text class="row-title">搜索历史</text>
-        <text class="row-clear" @click="$emit('clear-history')">清空</text>
+        <text class="row-title">{{ t("suggest.history") }}</text>
+        <text class="row-clear" @click="$emit('clear-history')">{{ t("suggest.clear") }}</text>
       </view>
       <view class="tags">
         <view
@@ -42,7 +42,7 @@
     <!-- 热门搜索 -->
     <template v-if="hotWords.length">
       <view class="row">
-        <text class="row-title">热门搜索</text>
+        <text class="row-title">{{ t("suggest.hotSearch") }}</text>
       </view>
       <view class="tags">
         <view
@@ -60,7 +60,7 @@
     <!-- 热门偶像 -->
     <template v-if="hotArtists.length">
       <view class="row">
-        <text class="row-title">热门偶像</text>
+        <text class="row-title">{{ t("suggest.hotArtists") }}</text>
       </view>
       <view class="tags">
         <view
@@ -79,6 +79,9 @@
 
 <script setup lang="ts">
 import type { SearchHistoryItem } from "@/utils/searchHistory";
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
 
 defineProps<{
   history: SearchHistoryItem[];

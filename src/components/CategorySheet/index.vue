@@ -17,8 +17,8 @@
     (e:'close')
 -->
 <template>
-  <view v-if="visible" class="mask" @click="close" @touchmove.stop.prevent>
-    <view class="sheet" @touchmove.stop>
+  <view v-if="visible" class="mask" @click="onMaskClick" @touchmove="onMaskTouchmove">
+    <view class="sheet" @click="onSheetClick" @touchmove="onSheetTouchmove">
       <view class="sheet-head">
         <text class="sheet-title">浏览分类</text>
         <view class="sheet-close" @click="close">
@@ -74,6 +74,7 @@
 import { GENRES } from "@/constants/genres";
 import { EVENT_TYPE_OPTIONS, EVENT_TYPE_SLUG } from "@/constants/eventMeta";
 import { track } from "@/utils/analytics";
+import { isInsidePopup, preventOutsidePopup, stopPropagation } from "@/utils/event";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 
 defineProps<{ visible: boolean }>();
@@ -98,6 +99,31 @@ const genres = GENRES;
 
 function close() {
   emit("close");
+}
+
+/**
+ * 遮罩点击：只有点在遮罩空白处才关。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 withModifiers 0 次），
+ * 原来靠 `@click.stop` 挡冒泡是无效的 ⇒ 点弹层内部会被误判成点遮罩。
+ * 详见 utils/event.ts。
+ */
+function onMaskClick(e: unknown) {
+  if (isInsidePopup(e, '.sheet')) return;
+  close();
+}
+
+function onMaskTouchmove(e: unknown) {
+  preventOutsidePopup(e, '.sheet');
+}
+
+/** 弹层内部：阻止冒泡到遮罩。 */
+function onSheetClick(e: unknown) {
+  stopPropagation(e);
+}
+
+function onSheetTouchmove(e: unknown) {
+  stopPropagation(e);
 }
 
 function goType(code: string) {

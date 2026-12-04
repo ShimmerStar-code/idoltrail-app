@@ -6,23 +6,26 @@
         <view class="navbar-inner" :style="{ paddingRight: navRightPadding + 'px' }">
           <view class="nav-back" @tap="goBack">
             <uni-icons type="left" size="large" color="#333" />
-            <text class="nav-back-label">活动详情</text>
+            <text class="nav-back-label">{{ isPreview ? "预览" : "活动详情" }}</text>
           </view>
           <view class="nav-actions">
             <!-- <text class="nav-icon">👁</text> -->
             <!-- <text class="nav-icon">🔖</text> -->
             <!-- 分享入口：App 端没有微信那种「右上角胶囊 → 转发」的系统入口，
-                 必须由业务代码主动调起分享面板（见 onShare）。 -->
+                 必须由业务代码主动调起分享面板（见 onShare）。
+                 预览模式不显示：还没提交，没有可分享的活动。 -->
             <view
+              v-if="!isPreview"
               class="nav-share-btn"
-              @click.stop="onShare"
+              @click="onShareTap"
               hover-class="nav-subscribe-btn--hover"
             >
               <uni-icons type="redo" size="20" color="#333" />
             </view>
             <view
+              v-if="!isPreview"
               class="nav-subscribe-btn"
-              @click.stop="onToggleSubscribe"
+              @click="onToggleSubscribeTap"
               hover-class="nav-subscribe-btn--hover"
             >
               <image
@@ -39,8 +42,8 @@
         </view>
       </view>
 
-      <!-- 骨架屏：数据清空后显示，避免空白闪烁 -->
-      <view v-if="store.loading && !d" class="skeleton">
+      <!-- 骨架屏：数据清空后显示，避免空白闪烁（预览模式读本地快照时也走这里） -->
+      <view v-if="(store.loading || previewLoading) && !d" class="skeleton">
         <view class="sk-card">
           <view class="sk-avatar" />
           <view class="sk-line sk-title" />
@@ -76,9 +79,10 @@
           </view>
           <view class="card-body">
             <view class="title-card">
-              <!-- 状态胶囊：已结束/已取消/已售罄等（取服务端有效态，每次进入页面即取） -->
+              <!-- 状态胶囊：已结束/已取消/已售罄等（取服务端有效态，每次进入页面即取）。
+                   预览模式不显示：还没提交，运营态由用户在向导里自己填。 -->
               <view
-                v-if="statusPillText"
+                v-if="statusPillText && !isPreview"
                 class="event-status-pill"
                 :style="{ background: statusPillStyle.bg }"
               >
@@ -87,7 +91,22 @@
                   :style="{ color: statusPillStyle.fg }"
                 >{{ statusPillText }}</text>
               </view>
-              <text class="event-title">{{ d.title }}</text>
+              <!--
+                标题右侧的「信息有误」入口。
+                ⚠️ 入口贴在**错的那一行**旁边，而不是塞到页面底部 ——
+                  用户看到的是标题错了，让他去底部找「信息有误」是反直觉的。
+              -->
+              <view class="title-row">
+                <text class="event-title">{{ d.title }}</text>
+                <view
+                  v-if="canCorrect"
+                  class="title-edit"
+                  hover-class="title-edit--hover"
+                  @tap="goCorrectEvent('title')"
+                >
+                  <uni-icons type="compose" size="14" color="#999" />
+                </view>
+              </view>
             </view>
 
             <!-- 偶像标签 chips -->
@@ -131,43 +150,46 @@
                   typeLabel || "待定"
                 }}</text>
               </view>
-              <view
-                class="card-stat card-stat--clickable"
-                :class="{ 'card-stat--subscribed': isSubscribed }"
-                hover-class="card-stat--hover"
-                @click="onToggleSubscribe"
-              >
-                <image
-                  class="card-stat-icon"
-                  :src="
-                    isSubscribed
-                      ? '/static/icons/subscribed.svg'
-                      : '/static/detail_icon/collect.svg'
-                  "
-                  mode="aspectFit"
-                />
-                <text
-                  class="card-stat-val"
-                  :class="{ 'card-stat-val--active': isSubscribed }"
-                  >{{ subscribeCount }}</text
+              <!-- 收藏数 / 点赞数是服务端数据，预览模式没有 ⇒ 不显示 -->
+              <template v-if="!isPreview">
+                <view
+                  class="card-stat card-stat--clickable"
+                  :class="{ 'card-stat--subscribed': isSubscribed }"
+                  hover-class="card-stat--hover"
+                  @click="onToggleSubscribe"
                 >
-              </view>
-              <view class="card-stat card-stat--clickable" @click="onToggleLike">
-                <image
-                  class="card-stat-icon"
-                  :src="
-                    isLiked
-                      ? '/static/detail_icon/like_active.svg'
-                      : '/static/detail_icon/like.svg'
-                  "
-                  mode="aspectFit"
-                />
-                <text
-                  class="card-stat-val"
-                  :class="{ 'card-stat-val--liked': isLiked }"
-                  >{{ likesCount }}</text
-                >
-              </view>
+                  <image
+                    class="card-stat-icon"
+                    :src="
+                      isSubscribed
+                        ? '/static/icons/subscribed.svg'
+                        : '/static/detail_icon/collect.svg'
+                    "
+                    mode="aspectFit"
+                  />
+                  <text
+                    class="card-stat-val"
+                    :class="{ 'card-stat-val--active': isSubscribed }"
+                    >{{ subscribeCount }}</text
+                  >
+                </view>
+                <view class="card-stat card-stat--clickable" @click="onToggleLike">
+                  <image
+                    class="card-stat-icon"
+                    :src="
+                      isLiked
+                        ? '/static/detail_icon/like_active.svg'
+                        : '/static/detail_icon/like.svg'
+                    "
+                    mode="aspectFit"
+                  />
+                  <text
+                    class="card-stat-val"
+                    :class="{ 'card-stat-val--liked': isLiked }"
+                    >{{ likesCount }}</text
+                  >
+                </view>
+              </template>
             </view>
 
             <!-- 贡献者：这条活动信息是谁提供的。粉丝上报并被采用才有，运营直接录入的没有 -->
@@ -185,8 +207,9 @@
 
         <!-- 系统推送提醒统一入口（通知权限 + App 内开关 + 小米订阅授权）。
              与上面的「收藏活动」是两件事：那是业务订阅，这是系统通道授权。
-             三项全满足时整块隐藏，只在个人中心保留常驻入口。 -->
-        <PushRemindEntry ref="pushRemindEntryRef" hide-when-satisfied />
+             三项全满足时整块隐藏，只在个人中心保留常驻入口。
+             预览模式不显示：还没提交，不该去要通知权限。 -->
+        <PushRemindEntry v-if="!isPreview" ref="pushRemindEntryRef" hide-when-satisfied />
 
         <!-- ── 场次信息 ──
              原本是 swiper 轮播，但 swiper 必须写死高度，场次时间一多内容就被
@@ -277,6 +300,15 @@
                 <text class="session-count-text" :style="{ color: theme.ink }">{{
                   activeSessionIdx + 1 }} / {{ d.sessions.length }}</text
                 >
+              </view>
+              <!-- 场次级「信息有误」入口：改日期 / 时间 / 场馆 / 城市 -->
+              <view
+                v-if="canCorrect && currentSession"
+                class="session-edit"
+                hover-class="session-edit--hover"
+                @tap="goCorrectSession(currentSession.id)"
+              >
+                <uni-icons type="compose" size="13" color="#999" />
               </view>
             </view>
 
@@ -424,7 +456,7 @@
              购票是转化入口，变更信息挡在购票前面就得让人主动展开才看得见，
              放在购票后面则「想看变更」的人要跳过购票区。
              允许折叠：默认展开，用户可收起（标题行点一下就切）。 -->
-        <view v-if="changeList.length > 0" class="section">
+        <view v-if="!isPreview && changeList.length > 0" class="section">
           <view
             class="change-head"
             :class="{ 'change-head--collapsed': changeCollapsed }"
@@ -456,7 +488,7 @@
         </view>
 
         <!-- ── 购票 ── -->
-        <view v-if="ticketList.length" class="section">
+        <view v-if="!isPreview && ticketList.length" class="section">
           <view class="notice-title-wrap">
             <view class="notice-title-bar"></view>
             <text class="section-title notice-section-title">购票</text>
@@ -499,7 +531,7 @@
         </view>
 
         <!-- ── 观演须知 ── -->
-        <view class="section">
+        <view v-if="!isPreview" class="section">
           <view class="notice-title-wrap">
             <view class="notice-title-bar"></view>
             <text class="section-title notice-section-title">观演须知</text>
@@ -519,11 +551,33 @@
         </view>
 
         <!--
+          补充场次入口：用户正在看一场活动，最可能发现的是「这场还有一场没被收录」。
+          放在免责声明上方，做成低调的次级按钮，不抢内容。
+          ⚠️ 只对已发布的活动显示（草稿用户看不到）。
+        -->
+        <view v-if="canReportSession" class="report-row" @tap="goReportSession">
+          <uni-icons type="compose" size="14" color="#3B82F6" />
+          <text class="report-text">发现遗漏？补充这场活动的其他场次</text>
+          <uni-icons type="right" size="10" color="#3B82F6" />
+        </view>
+
+        <!--
+          信息修正入口：这场活动的信息有错？
+          ⚠️ 与「补充场次」并列但独立 —— 一个是「缺了」，一个是「错了」。
+        -->
+        <view v-if="canCorrect" class="report-row" @tap="goCorrectEvent()">
+          <uni-icons type="info" size="14" color="#3B82F6" />
+          <text class="report-text">信息有误？提交修正</text>
+          <uni-icons type="right" size="10" color="#3B82F6" />
+        </view>
+
+        <!--
           数据免责声明：常驻在详情页底部，不再在启动时弹窗。
           放在这里是语境最贴合的位置 —— 用户正在看一条可能来自众包上传的情报，
           顺手就能看到「数据来自网络」与举报渠道。
+          预览模式不显示：内容还没提交，此时说「数据来自网络」是误导。
         -->
-        <view class="disclaimer-row" @tap="copyReportEmail">
+        <view v-if="!isPreview" class="disclaimer-row" @tap="copyReportEmail">
           <text class="disclaimer-text">{{ DISCLAIMER_SHORT }}</text>
           <text class="disclaimer-link">侵权举报</text>
         </view>
@@ -533,7 +587,7 @@
            只在**内容区**出现一次（旧的「活动信息不存在」空态曾与它同时渲染）。
            避免旧空态与新空态同时渲染出两段互相矛盾的文案。
            文案不下「已下架」的定论：接口失败（网络抖动）也会走到这里。 -->
-      <view v-else-if="!store.loading" class="unavailable">
+      <view v-else-if="!store.loading && !previewLoading" class="unavailable">
         <text class="unavailable-title">活动不存在或已下架</text>
         <text class="unavailable-desc">你可以在消息中心查看这条通知的完整内容</text>
         <view class="unavailable-btn" @click="goNotificationCenter">查看消息中心</view>
@@ -567,6 +621,7 @@ import { switchTabPage } from "@/utils/pages";
 import { getNavBarMetrics } from "@/utils/system";
 import { openExternalUrl } from "@/utils/openExternal";
 import { shareApp } from "@/utils/share";
+import { stopProp } from "@/utils/event";
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 import { posterThumb } from "@/utils/image";
@@ -574,7 +629,12 @@ import { formatCity } from "@/constants/cities";
 import { formatCityCountry } from "@/constants/countries";
 import { resolveArtistTheme, withAlpha } from "@/constants/artistTheme";
 import { DISCLAIMER_SHORT, REPORT_EMAIL } from "@/constants/disclaimer";
-import type { EventChange, EventSession } from "@/types/event";
+import type { EventChange, EventDetail, EventSession } from "@/types/event";
+import {
+  buildPreviewDetail,
+  clearPreviewSnapshot,
+  readPreviewSnapshot,
+} from "@/utils/submissionPreview";
 import { eventApi } from "@/api/event";
 import {
   EVENT_TYPE_LABEL,
@@ -589,7 +649,7 @@ import {
   sessionRank as sessionRankOn,
   isTimeRowExpired,
 } from "@/utils/sessionStatus";
-import { onLoad, onShow } from "@dcloudio/uni-app";
+import { onLoad, onShow, onUnload } from "@dcloudio/uni-app";
 import { computed, onMounted, ref, watch } from "vue";
 
 const store = useEventStore();
@@ -688,13 +748,108 @@ function goNotificationCenter() {
   uni.navigateTo({ url: "/pages/profile/messages" });
 }
 
+/**
+ * 是否展示「补充场次」入口。
+ *
+ * 只对已发布的活动展示：草稿对外不可见，用户根本看不到它，
+ * 上报的场次也就无从谈起（服务端也会拒）。
+ */
+const canReportSession = computed(() => {
+  const ev = d.value;
+  return !!ev && !!ev.id && ev.status === "PUBLISHED";
+});
+
+/** 去「补充场次」向导（带活动 id 直达「选择活动」那一步） */
+function goReportSession() {
+  const ev = d.value;
+  if (!ev?.id) return;
+  userStore.requireLogin({
+    dismissible: true,
+    reason: "event_detail_report_session",
+    onSuccess: () => {
+      uni.navigateTo({
+        url: `/pages/event/submit-detail?type=event_session&eventId=${ev.id}`,
+      });
+    },
+  });
+}
+
+/**
+ * 是否展示「信息有误」入口。
+ *
+ * 与「补充场次」同门槛：只对**已发布**的记录开放
+ * —— 草稿对外不可见，用户看不到它，也就无从发现它错了。
+ */
+const canCorrect = computed(() => {
+  const ev = d.value;
+  return !!ev && !!ev.id && ev.status === "PUBLISHED" && !isPreview.value;
+});
+
+/**
+ * 去「信息修正」页。
+ *
+ * @param field  进入时聚焦的字段（可空 = 展开全部字段）
+ */
+function goCorrectEvent(field = "") {
+  const ev = d.value;
+  if (!ev?.id) return;
+  userStore.requireLogin({
+    dismissible: true,
+    reason: "event_detail_correction",
+    onSuccess: () => {
+      const q = field ? `&field=${field}` : "";
+      uni.navigateTo({
+        url: `/pages/correction/index?type=event&id=${ev.id}${q}`,
+      });
+    },
+  });
+}
+
+/**
+ * 场次级修正（改日期 / 时间 / 场馆 / 城市）。
+ *
+ * ⚠️ 场次 id 存在 event_sessions.id（数字），
+ * 修正页需要活动 id 才能取到场次详情 ⇒ 两个都带上。
+ */
+function goCorrectSession(sessionId: number) {
+  const ev = d.value;
+  if (!ev?.id || !sessionId) return;
+  userStore.requireLogin({
+    dismissible: true,
+    reason: "event_detail_correction",
+    onSuccess: () => {
+      uni.navigateTo({
+        url: `/pages/correction/index?type=event_session&id=${sessionId}&eventId=${ev.id}`,
+      });
+    },
+  });
+}
+
 onMounted(() => {
   const metrics = getNavBarMetrics();
   statusBarHeight.value = metrics.statusBarHeight;
   navRightPadding.value = metrics.navRightPadding;
 });
 
-onLoad((options) => {
+onLoad(async (options) => {
+  // ── 预览模式：?preview=1 ──
+  // 上报向导的「预览」直接用本页渲染本地草稿（所见即所得），
+  // 不请求服务端、不埋点、不拉订阅状态。
+  // 数据结构映射见 utils/submissionPreview.ts。
+  if (String(options?.preview || "") === "1") {
+    previewLoading.value = true;
+    try {
+      const draft = await readPreviewSnapshot();
+      if (draft) {
+        previewDetail.value = buildPreviewDetail(draft);
+        return;
+      }
+      // 没有快照（直接打开预览路由）⇒ 按普通详情页处理，但 id 缺失会提示
+    } finally {
+      previewLoading.value = false;
+    }
+  }
+
   const id = options?.id;
   const numId = Number(id);
   if (!id || id === "undefined" || !Number.isFinite(numId) || numId <= 0) {
@@ -726,7 +881,17 @@ const ROLE_MAP: Record<string, string> = {
   HOST: "主持",
 };
 
-const d = computed(() => store.detail);
+const d = computed(() => previewDetail.value ?? store.detail);
+
+/**
+ * 预览模式：上报向导的「预览」用本页渲染本地草稿。
+ *
+ * ⚠️ 不能把草稿写进 store.detail（那是全局状态，会污染正常流程），
+ *   所以用本地 ref 覆盖，`d` 优先读它。
+ */
+const previewDetail = ref<EventDetail | null>(null);
+const previewLoading = ref(false);
+const isPreview = computed(() => !!previewDetail.value);
 
 /** 海报缩略图：原图解码后动辄数 MB，详情页也不该下原图 */
 const posterSrc = computed(() => posterThumb(d.value?.poster_url ?? ""));
@@ -767,6 +932,18 @@ const todayYmdStr = computed(() => {
 onShow(() => {
   todayTick.value += 1;
   pushRemindEntryRef.value?.refreshState();
+});
+
+/**
+ * 预览模式离开时清掉快照。
+ *
+ * 快照只是「把草稿递给详情页」的通道（路由参数带不了大对象），
+ * 用完即弃 ⇒ 不然下次误开预览会拿到上一次的旧草稿。
+ */
+onUnload(() => {
+  if (isPreview.value) {
+    clearPreviewSnapshot().catch(() => {});
+  }
 });
 
 function isSessionExpired(session: EventSession, now?: Date): boolean {
@@ -1098,8 +1275,7 @@ function buildShareText(): string {
 function onShare() {
   const ev = d.value;
   if (!ev) return;
-  const text = buildShareText();
-  uni.showActionSheet({
+  const text = buildShareText();  uni.showActionSheet({
     itemList: ["分享给好友", "复制活动信息"],
     success: (res) => {
       if (res.tapIndex === 0) {
@@ -1210,6 +1386,15 @@ async function onToggleSubscribe() {
     },
   });
 }
+
+/**
+ * 导航栏上的分享 / 订阅按钮：挡住冒泡。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop="..."` 等于没写 stop。详见 utils/event.ts。
+ */
+const onShareTap = stopProp(() => onShare());
+const onToggleSubscribeTap = stopProp(() => onToggleSubscribe());
 
 const typeLabel = computed(
   () => EVENT_TYPE_LABEL[d.value?.type ?? ""] ?? d.value?.type ?? ""
@@ -1380,6 +1565,46 @@ const noticeIsGeneric = computed(
   color: #1a1a1a;
   display: block;
   line-height: 1.4;
+}
+
+/* 标题行：标题 + 右侧「信息有误」小按钮 */
+.title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+}
+.title-row .event-title {
+  flex: 1;
+  min-width: 0;
+}
+.title-edit {
+  flex-shrink: 0;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.04);
+  margin-top: 2rpx;
+}
+.title-edit--hover {
+  background: rgba(0, 0, 0, 0.1);
+}
+/* 场次头部的「信息有误」小按钮 */
+.session-edit {
+  flex-shrink: 0;
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.05);
+  margin-left: 8rpx;
+}
+.session-edit--hover {
+  background: rgba(0, 0, 0, 0.12);
 }
 .event-status-pill {
   display: inline-flex;
@@ -1976,8 +2201,7 @@ const noticeIsGeneric = computed(
   padding: 18rpx 24rpx;
   border-radius: 16rpx;
   background: #f6f7f8;
-}
-.disclaimer-text {
+}.disclaimer-text {
   flex: 1;
   color: #8a8f99;
   font-size: 23rpx;
@@ -1986,6 +2210,22 @@ const noticeIsGeneric = computed(
 .disclaimer-link {
   flex-shrink: 0;
   color: rgba(254, 165, 0, 1);
+  font-size: 23rpx;
+}
+
+/* 补充场次入口：低调的次级按钮，不抢正文 */
+.report-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin: 12rpx 30rpx 0;
+  padding: 16rpx 24rpx;
+  border-radius: 16rpx;
+  background: rgba(59, 130, 246, 0.06);
+}
+.report-text {
+  flex: 1;
+  color: #3b82f6;
   font-size: 23rpx;
 }
 .notice-item {

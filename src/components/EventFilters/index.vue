@@ -32,7 +32,7 @@
         />
       </view>
       <!-- 清除按钮：选中城市后显示 × -->
-      <view v-if="selectedCity" class="filter-pill-clear" @click.stop="clearCity">
+      <view v-if="selectedCity" class="filter-pill-clear" @click="onClearCityTap">
         <text class="filter-pill-clear-icon">✕</text>
       </view>
     </view>
@@ -79,8 +79,8 @@
     </view>
 
     <!-- 类型弹层 -->
-    <view v-if="showTypePicker" class="picker-mask" @click="showTypePicker = false">
-      <view class="picker-panel" @click.stop>
+    <view v-if="showTypePicker" class="picker-mask" @click="onPickerMaskClick($event, 'showTypePicker')">
+      <view class="picker-panel" @click="onPickerPanelClick">
         <view class="picker-row" @click="pickType('')">
           <text class="picker-text">全部类型</text>
         </view>
@@ -96,8 +96,8 @@
     </view>
 
     <!-- 圈子弹层（与首页 10 个标签分类一致） -->
-    <view v-if="showCirclePicker" class="picker-mask" @click="showCirclePicker = false">
-      <view class="picker-panel" @click.stop>
+    <view v-if="showCirclePicker" class="picker-mask" @click="onPickerMaskClick($event, 'showCirclePicker')">
+      <view class="picker-panel" @click="onPickerPanelClick">
         <view class="picker-row" @click="pickCircle('')">
           <text class="picker-text">全部</text>
         </view>
@@ -114,8 +114,8 @@
     </view>
 
     <!-- 状态弹层 -->
-    <view v-if="showStatusPicker" class="picker-mask" @click="showStatusPicker = false">
-      <view class="picker-panel" @click.stop>
+    <view v-if="showStatusPicker" class="picker-mask" @click="onPickerMaskClick($event, 'showStatusPicker')">
+      <view class="picker-panel" @click="onPickerPanelClick">
         <view class="picker-row" @click="pickStatus('all')">
           <text class="picker-text">全部状态</text>
         </view>
@@ -136,6 +136,7 @@
 import { ref, computed, watch } from "vue"
 import { EVENT_TYPE_OPTIONS, EVENT_BUCKET_OPTIONS } from "@/constants/eventMeta"
 import { GENRES, getGenreByCode } from "@/constants/genres"
+import { isInsidePopup, stopProp, stopPropagation } from "@/utils/event"
 
 const props = defineProps<{
   selectedCity: string
@@ -208,6 +209,33 @@ function toggleCalendar() {
 }
 function clearCity() {
   emit("update:selectedCity", "")
+}
+
+/**
+ * 冒泡处理。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop="..."` 等于没写 stop ⇒ 点选择器面板内部会被当成
+ * 「点遮罩」而收起面板；点「清除城市」会连带触发城市胶囊。详见 utils/event.ts。
+ */
+const onClearCityTap = stopProp(() => clearCity());
+
+const pickerFlags = {
+  showTypePicker,
+  showCirclePicker,
+  showStatusPicker,
+};
+
+function onPickerMaskClick(
+  e: unknown,
+  key: keyof typeof pickerFlags,
+) {
+  if (isInsidePopup(e, '.picker-panel')) return;
+  pickerFlags[key].value = false;
+}
+
+function onPickerPanelClick(e: unknown) {
+  stopPropagation(e);
 }
 function pickType(code: string) {
   emit("update:selectedType", code)

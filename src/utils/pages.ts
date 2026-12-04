@@ -101,7 +101,7 @@ export function goBackOrTab(fallbackTab: string = '/pages/home/index'): void {
 
 export function restorePage(s: PageSnapshot) {
   const url = buildUrl(s)
-  const fallback = () => uni.switchTab({ url: '/pages/profile/index' })
+  const fallback = () => switchTabPage('/pages/profile/index')
   try {
     if (s.isTab) {
       // switchTab 会静默裁掉 query —— tab 页本来也不靠 url 传参

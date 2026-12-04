@@ -46,7 +46,7 @@
             class="nav-sub-btn"
             :class="{ 'nav-sub-btn--on': isSubscribed }"
             hover-class="nav-sub-btn--hover"
-            @tap.stop="onToggleSubscribe"
+            @tap="onToggleSubscribe"
           >
             <image
               class="nav-sub-icon"
@@ -70,6 +70,18 @@
           <view class="card-body">
             <view class="title-card">
               <text class="place-title">{{ place.name }}</text>
+              <!--
+                「信息有误」入口：贴在场馆名旁边 ——
+                用户看到的就是名字/地址错了，让他去页面底部找入口是反直觉的。
+              -->
+              <view
+                v-if="place.id"
+                class="name-edit"
+                hover-class="name-edit--hover"
+                @tap="goCorrect('name')"
+              >
+                <uni-icons type="compose" size="14" color="#999" />
+              </view>
             </view>
             <view class="chips">
               <view v-if="placeTypeText" class="chip chip--accent">{{
@@ -355,6 +367,24 @@ function loadMore() {
   loadEvents(place.value.id, true);
 }
 
+/**
+ * 去「信息修正」页。
+ *
+ * @param field 进入时聚焦的字段（可空 = 展开全部字段）
+ */
+function goCorrect(field = "") {
+  const id = place.value?.id;
+  if (!id) return;
+  userStore.requireLogin({
+    dismissible: true,
+    reason: "place_detail_correction",
+    onSuccess: () => {
+      const q = field ? `&field=${field}` : "";
+      uni.navigateTo({ url: `/pages/correction/index?type=place&id=${id}${q}` });
+    },
+  });
+}
+
 onLoad(async (options) => {
   const id = options?.id;
   if (!id || id === "undefined") {
@@ -495,6 +525,10 @@ onLoad(async (options) => {
   padding: 24rpx 28rpx;
   margin-bottom: 24rpx;
   box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.04);
+  /* 标题 + 右侧「信息有误」小按钮 */
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
 }
 .place-title {
   font-size: 34rpx;
@@ -502,6 +536,23 @@ onLoad(async (options) => {
   color: #1a1a1a;
   display: block;
   line-height: 1.4;
+  flex: 1;
+  min-width: 0;
+}
+/* 名称右侧的「信息有误」小按钮 */
+.name-edit {
+  flex-shrink: 0;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.05);
+  margin-top: 4rpx;
+}
+.name-edit--hover {
+  background: rgba(0, 0, 0, 0.12);
 }
 
 /* Chips */

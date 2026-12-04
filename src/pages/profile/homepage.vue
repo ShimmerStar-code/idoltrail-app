@@ -279,6 +279,7 @@ import { getNavBarMetrics } from '@/utils/system'
 import { getUserAvatarSrc } from '@/utils/avatar'
 import { openExternalUrl } from '@/utils/openExternal'
 import { sharePage } from '@/utils/share'
+import { switchTabPage } from '@/utils/pages'
 import {
   SOCIAL_LINK_MAX_COUNT,
   SOCIAL_PLATFORM_KEYS,
@@ -501,7 +502,7 @@ function goSubmit() {
     dismissible: true,
     reason: 'homepage_upload',
     onSuccess: () => {
-      uni.navigateTo({ url: '/pages/event/submit' })
+      uni.navigateTo({ url: '/pages/event/submit-detail' })
     },
   })
 }
@@ -522,7 +523,7 @@ function onShare() {
 
 function goBack() {
   if (getCurrentPages().length > 1) uni.navigateBack()
-  else uni.switchTab({ url: '/pages/profile/index' })
+  else switchTabPage('/pages/profile/index')
 }
 </script>
 

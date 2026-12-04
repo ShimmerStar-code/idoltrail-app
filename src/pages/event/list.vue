@@ -76,7 +76,7 @@
             :class="{ 'sort-item--active': selectedSort === o.code }"
             @click="onSortChange(o.code)"
           >
-            <text class="sort-text">{{ o.label }}</text>
+            <text class="sort-text">{{ t(o.labelKey) }}</text>
           </view>
         </view>
       </view>
@@ -166,6 +166,7 @@
 import { ref, computed, watch, nextTick, onMounted } from "vue"
 import { onLoad, onShow } from "@dcloudio/uni-app"
 import { useEventStore } from "@/stores/event"
+import { useUserStore } from "@/stores/user"
 import PageLayout from "@/components/PageLayout/index.vue"
 import EventCard from "@/components/EventCard/index.vue"
 import EventCardSkeleton from "@/components/EventCard/Skeleton.vue"
@@ -180,7 +181,10 @@ import { track } from "@/utils/analytics"
 import { ANALYTICS_EVENTS } from "@/constants/analytics"
 import { cityQueryValue, resolveCityCodes } from "@/utils/cityFilter"
 import { goBackOrTab } from "@/utils/pages"
+import { useI18n } from "vue-i18n"
+const { t } = useI18n()
 const store = useEventStore()
+const userStore = useUserStore()
 const statusBarHeight = ref(20)
 
 /**
@@ -263,7 +267,15 @@ function resetFilters() {
 
 /** 空态出口：众包补录 */
 function goSubmit() {
-  uni.navigateTo({ url: "/pages/event/submit" })
+  // ⚠️ 上传必须登录：未登录用户进表单后点上传才会报「请先登录」，
+  //    体验上像是「按钮坏了」。这里提前拦一道。
+  userStore.requireLogin({
+    dismissible: true,
+    reason: "event_list_empty_submit",
+    onSuccess: () => {
+      uni.navigateTo({ url: "/pages/event/submit-detail" })
+    },
+  })
 }
 
 /**

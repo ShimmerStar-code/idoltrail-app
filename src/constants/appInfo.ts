@@ -25,17 +25,22 @@ export const ICP_FILING_NO = '京ICP备2024102003号-2A'
 /**
  * App 版本名，与 manifest.json versionName 保持一致。
  *
- * ⚠️ 三处必须对齐（CLAUDE.md「版本号三处要对齐」）：
+ * ⚠️ 五处必须对齐（CLAUDE.md「版本号要对齐」）：
  *   · manifest.json 顶层 versionName / versionCode
  *   · manifest.json app-plus.distribute.android.versionname / versioncode
  *   · 本常量 APP_VERSION_NAME
  *   · 后台 admin 的 app_versions 表（运营录入）
+ *   · 后端 DeriveVersionCode 的推导公式（major*1e6 + minor*1e3 + patch）
  *
  * ⚠️ 这是**发版快照**，只作兜底：「关于我们」页优先显示**运行时**版本
  * （getAppVersion() 读 plus.runtime.version）——
  * 用户装的包可能比这个快照新或旧（灰度包、渠道包），快照会脱节。
+ *
+ * ⚠️ 手动改 manifest.json 时**必须同步改这里**：
+ * `npm run check:version` 会在构建期断言两侧一致（打 tag 发版时
+ * 由 `scripts/ci/set-release-version.mjs` 统一改写，不必手动）。
  */
-export const APP_VERSION_NAME = '0.1.4'
+export const APP_VERSION_NAME = '0.1.5'
 
 /**
  * 版本渠道说明。当前仍是内部测试版，未上架应用商店，

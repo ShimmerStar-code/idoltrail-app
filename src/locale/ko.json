@@ -1,0 +1,14 @@
+{
+  "tabBar.events": "공연",
+  "tabBar.artists": "아이돌",
+  "tabBar.following": "구독",
+  "tabBar.me": "마이",
+  "page.artistDetail": "아이돌 상세",
+  "page.relatedEvents": "연결된 공연",
+  "page.ranking": "팬 보드",
+  "page.myHomepage": "마이 페이지",
+  "page.appUpdate": "업데이트",
+  "page.eventDetail": "공연 상세",
+  "page.venueDetail": "공연장 상세",
+  "page.agreement": "약관"
+}

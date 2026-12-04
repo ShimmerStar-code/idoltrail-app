@@ -121,7 +121,7 @@
       </view>
 
       <!-- 成功反馈 modal -->
-      <view v-if="successVisible" class="success-modal" @click.self="onSuccessClose">
+      <view v-if="successVisible" class="success-modal" @click="onSuccessModalTap">
         <view class="success-card">
           <view class="success-circle">
             <text class="success-tick">✓</text>
@@ -140,6 +140,7 @@
 import { donateApi } from "@/api/donate";
 import { withLogin } from "@/utils/auth-guard";
 import { switchTabPage, goBackOrTab } from "@/utils/pages";
+import { isInsidePopup } from "@/utils/event";
 import { getStatusBarHeight } from "@/utils/system";
 import { onUnload } from "@dcloudio/uni-app";
 import { computed, onMounted, ref } from "vue";
@@ -523,6 +524,20 @@ function showSuccess(amountCents: number) {
 function onSuccessClose() {
   successVisible.value = false;
   goBackOrTab('/pages/profile/index');
+}
+
+/**
+ * 遮罩点击。
+ *
+ * ⚠️ 这里**不能**用 `@click.self`：
+ * uni-app App 端会**静默丢弃** `.stop` / `.self` / `.prevent` 等事件修饰符
+ * （编译产物里 `withModifiers` 出现 0 次），模板上写 `.self` 等于没写
+ * ⇒ 点在 `.success-card` 内部也会冒泡到遮罩、把弹窗误关掉。
+ * 正确做法是脚本里判断「点的是不是卡片自己」（详见 utils/event.ts）。
+ */
+function onSuccessModalTap(e: unknown) {
+  if (isInsidePopup(e, '.success-card')) return;
+  onSuccessClose();
 }
 </script>
 

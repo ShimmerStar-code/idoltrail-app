@@ -24,8 +24,8 @@
     pick        { date } 点了某个演出日
 -->
 <template>
-  <view v-if="visible" class="cal-mask" @click="close" @touchmove.stop.prevent>
-    <view class="cal-panel" @click.stop>
+  <view v-if="visible" class="cal-mask" @click="onMaskClick" @touchmove="onMaskTouchmove">
+    <view class="cal-panel" @click="onPanelClick">
       <view class="cal-header">
         <view class="cal-nav" hover-class="cal-nav--hover" @click="shiftMonth(-1)">
           <uni-icons type="left" size="18" color="#666" />
@@ -79,6 +79,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { isInsidePopup, preventOutsidePopup, stopPropagation } from "@/utils/event";
 
 const props = withDefaults(
   defineProps<{
@@ -224,6 +225,26 @@ function onCellTap(cell: Cell) {
 function close() {
   emit("update:visible", false);
   emit("close");
+}
+
+/**
+ * 遮罩点击：只有点在遮罩空白处才关。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 withModifiers 0 次），
+ * 原来靠 `@click.stop` 挡冒泡是无效的。详见 utils/event.ts。
+ */
+function onMaskClick(e: unknown) {
+  if (isInsidePopup(e, '.cal-panel')) return;
+  close();
+}
+
+function onMaskTouchmove(e: unknown) {
+  preventOutsidePopup(e, '.cal-panel');
+}
+
+/** 弹层内部：阻止冒泡到遮罩。 */
+function onPanelClick(e: unknown) {
+  stopPropagation(e);
 }
 </script>
 

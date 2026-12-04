@@ -25,12 +25,30 @@ export const submissionApi = {
     return data.url
   },
 
-  /** 提交上报。images 必须是 uploadImage 返回的完整 URL。 */
-  create(data: CreateSubmissionPayload): Promise<{ id: number; status: string }> {
-    return request<{ id: number; status: string }>('/submissions', {
+  /**
+   * 提交上报。
+   *
+   * images 必须是 uploadImage 返回的完整 URL。
+   *
+   * ⚠️ 两种入参：
+   *   · 快速上报：只给 title / content / images（老通道，行为不变）；
+   *   · 结构化上报：再给 target_type + payload（偶像/场馆/场次等）。
+   */
+  create(data: CreateSubmissionPayload): Promise<{ id: number; status: string; target_type?: string }> {
+    return request<{ id: number; status: string; target_type?: string }>('/submissions', {
       method: 'POST',
       data,
     })
+  },
+
+  /**
+   * 撤回一条待核实的情报。
+   *
+   * ⚠️ 只能撤「本人 + 待核实」的：已被采纳的（已进公开库）撤不回来。
+   *   服务端会自己校验，这里不做前置判断（避免前后端口径不一致）。
+   */
+  withdraw(id: number): Promise<{ id: number; status: string }> {
+    return request<{ id: number; status: string }>(`/submissions/${id}`, { method: 'DELETE' })
   },
 
   /** 我的上报列表，看自己那条线索有没有被采纳。 */

@@ -22,10 +22,10 @@
     select        { name, id, code }   选中的城市（中文名 / region.id / 英文写法）
 -->
 <template>
-  <view v-if="visible" class="city-mask" @click="close" @touchmove.stop.prevent>
-    <view class="city-popup" @click.stop>
+  <view v-if="visible" class="city-mask" @click="onMaskClick" @touchmove="onMaskTouchmove">
+    <view class="city-popup" @click="onPopupClick">
       <view class="city-popup-header">
-        <text class="city-popup-title">选择城市</text>
+        <text class="city-popup-title">{{ t('cityPicker.title') }}</text>
         <text class="city-popup-close" @click="close">✕</text>
       </view>
       <view class="city-search">
@@ -33,7 +33,7 @@
         <input
           v-model="keyword"
           class="city-search-input"
-          placeholder="搜索城市"
+          :placeholder="t('cityPicker.searchPlaceholder')"
           placeholder-class="city-search-placeholder"
           confirm-type="search"
           @input="onSearch"
@@ -42,10 +42,10 @@
       </view>
       <!-- 当前定位行：仅在未搜索时显示 -->
       <view v-if="!keyword" class="city-locate-row">
-        <text class="city-locate-label">当前定位</text>
+        <text class="city-locate-label">{{ t('cityPicker.currentLocation') }}</text>
         <view class="city-locate-btn" @click="reLocate">
           <uni-icons type="location" size="12" color="rgba(32,180,170,1)" />
-          <text class="city-locate-text">{{ locating ? "定位中..." : "重新定位" }}</text>
+          <text class="city-locate-text">{{ locating ? t('cityPicker.locating') : t('cityPicker.relocate') }}</text>
         </view>
       </view>
       <!-- 定位结果内联提示：不能用 uni.showToast —— .city-mask 的 z-index 是 9999，
@@ -54,16 +54,16 @@
       <scroll-view
         scroll-y
         class="city-list-scroll"
-        @touchmove.stop
+        @touchmove="onListTouchmove"
         @scrolltolower="onScrollToLower"
       >
         <view v-if="loading" class="city-loading">
-          <text class="city-loading-text">加载中...</text>
+          <text class="city-loading-text">{{ t('cityPicker.loading') }}</text>
         </view>
         <template v-else>
           <!-- 热门城市：仅在未搜索时显示 -->
           <view v-if="!keyword && hotCities.length" class="city-hot-section">
-            <text class="city-section-title">热门城市</text>
+            <text class="city-section-title">{{ t('cityPicker.hot') }}</text>
             <view class="city-hot-grid">
               <view
                 v-for="c in hotCities"
@@ -78,7 +78,7 @@
           </view>
           <!-- 全部城市列表 -->
           <view v-if="displayList.length" class="city-section">
-            <text v-if="!keyword" class="city-section-title">全部城市</text>
+            <text v-if="!keyword" class="city-section-title">{{ t('cityPicker.all') }}</text>
           </view>
           <view
             v-for="c in displayList"
@@ -97,14 +97,14 @@
             </view>
           </view>
           <view v-if="!displayList.length && !loading" class="city-empty">
-            <text class="city-empty-text">没有匹配的城市</text>
+            <text class="city-empty-text">{{ t('cityPicker.empty') }}</text>
           </view>
           <!-- 加载更多提示 -->
           <view v-if="loadingMore" class="city-loading-more">
-            <text class="city-loading-more-text">加载中...</text>
+            <text class="city-loading-more-text">{{ t('cityPicker.loading') }}</text>
           </view>
           <view v-else-if="hasMore && !keyword" class="city-loading-more">
-            <text class="city-loading-more-text">下滑加载更多</text>
+            <text class="city-loading-more-text">{{ t('cityPicker.loadMore') }}</text>
           </view>
         </template>
       </scroll-view>
@@ -114,11 +114,15 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue"
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 import { regionApi, type RegionItem } from "@/api/region"
 import { formatCity, ALL_CITIES_META, HOT_CITIES } from "@/constants/cities"
 import HighlightText from "@/components/SearchOverlay/HighlightText.vue"
 import { locateCity } from "@/utils/location"
 import { useHotStore } from "@/stores/hot"
+import { isInsidePopup, preventOutsidePopup, stopPropagation } from "@/utils/event"
 
 interface CityOption {
   id: string        // 用于 isSubscribed 判断；动态模式下复用英文名
@@ -132,6 +136,15 @@ interface CityOption {
    *   · regions API   → regions.name（如 "Xi'an" / "Hong Kong"）
    */
   code: string
+  /**
+   * 国家两位代码（ISO 3166-1 alpha-2，如 CN / JP）。
+   *
+   * ⚠️ 只有 regions API 那条数据源有值（regions.iso）；
+   *   availableCities 路径（只给英文名）拿不到 ⇒ 空串。
+   *   上报流程用的就是 regions API 路径 ⇒ 场馆 / 场次的 country 能自动填上，
+   *   不用让用户手打两位字母代码。
+   */
+  iso: string
 }
 
 const props = defineProps<{
@@ -143,7 +156,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "update:visible", v: boolean): void
-  (e: "select", city: { name: string; id: string; code: string }): void
+  (e: "select", city: { name: string; id: string; code: string; iso: string }): void
 }>()
 
 const keyword        = ref("")
@@ -181,6 +194,7 @@ const hotCities = computed<CityOption[]>(() => {
       // 后台配置的热门城市只给了中文名与 region.id；
       // code 用中文名兜底（上层会走后端归一化换出真实写法）。
       code: c.displayName,
+      iso: '',
     }))
   }
   const all = allCities.value
@@ -201,7 +215,8 @@ function enListToOptions(enList: string[]): CityOption[] {
     // 从 ALL_CITIES_META 里找省份标签，找不到留空
     const meta = ALL_CITIES_META.find((m) => m.name === zh)
     // code 直接用 /events/cities 返回的原值：那就是库内真实写法，最准
-    return { id: en, displayName: zh, region: meta?.region ?? "", code: en }
+    // ⚠️ iso 拿不到：这条数据源只有英文名，没有国家代码
+    return { id: en, displayName: zh, region: meta?.region ?? "", code: en, iso: '' }
   })
 }
 
@@ -214,6 +229,8 @@ function regionListToOptions(list: RegionItem[]): CityOption[] {
     region: r.iso || "",
     // code 用 regions.name（英文），上层再走后端归一化换出全部等价写法
     code: r.name,
+    // iso 用 regions.iso（国家两位代码）—— 上报流程据此自动填 country
+    iso: r.iso || '',
   }))
 }
 
@@ -382,11 +399,47 @@ function close() {
   emit("update:visible", false)
 }
 
+/**
+ * 遮罩点击：**只有点在遮罩空白处**才关弹层。
+ *
+ * ⚠️ 不能靠 `@click.stop` 挡冒泡 —— uni-app App 端把 `.stop` 修饰符整个丢弃了
+ * （编译产物里 `withModifiers` 出现 0 次），点搜索框时 click 会冒泡到遮罩
+ * ⇒ 弹层被关、input 立刻失焦。详见 utils/event.ts。
+ */
+function onMaskClick(e: unknown) {
+  if (isInsidePopup(e, '.city-popup')) return
+  close()
+}
+
+/** 拖遮罩空白处时阻止背景跟着滚（等价于原来的 .prevent）。 */
+function onMaskTouchmove(e: unknown) {
+  preventOutsidePopup(e, '.city-popup')
+}
+
+/** 弹层内部：阻止冒泡到遮罩。 */
+function onPopupClick(e: unknown) {
+  stopPropagation(e)
+}
+
+/** 列表内部滚动：阻止冒泡到遮罩，避免背景跟着滚。 */
+function onListTouchmove(e: unknown) {
+  stopPropagation(e)
+}
+
 function pick(city: CityOption) {
-  // emit { name, id, code } 对象，上层可按需取中文名 / region.id（UUID）/ 英文写法
+  // emit { name, id, code, iso } 对象，上层可按需取
+  //   name  = 中文显示名
+  //   id    = regions 表主键（订阅流程需要）
+  //   code  = 英文写法（筛活动用 / 落库用）
+  //   iso   = 国家两位代码（场馆 / 场次的 country 自动填）
   // 兼容历史：name 保留中文显示名，id 为 regions 表主键（订阅流程需要），
   // code 为英文写法（筛活动用）
-  emit("select", { name: city.displayName, id: city.id, code: city.code })
+  emit("select", {
+    name: city.displayName,
+    id: city.id,
+    code: city.code,
+    iso: city.iso,
+  })
   emit("update:visible", false)
 }
 
@@ -409,7 +462,7 @@ async function reLocate() {
   const fallback = () => {
     locateSafeTimer = null
     locating.value = false
-    locateMsg.value = "定位失败，请手动选择"
+    locateMsg.value = t('cityPicker.locateFailed')
     locateError.value = true
   }
   if (locateSafeTimer) clearTimeout(locateSafeTimer)
@@ -441,7 +494,7 @@ async function reLocate() {
       pick(cityOption)
     } else {
       // 定位出的城市不在可选列表里（如海外城市），如实告知而非静默失败
-      locateMsg.value = `已定位到${located.name}`
+      locateMsg.value = t('cityPicker.located', { name: located.name })
       locateError.value = false
     }
   } catch (e) {

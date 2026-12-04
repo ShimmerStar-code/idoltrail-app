@@ -43,6 +43,10 @@ npm run lint         # eslint .
 npm run build:app    # App 资源构建
 ```
 
+> `npm run build:app` 会自动串跑三个构建期守卫（任一不过直接 fail build）：
+> `check:env`（.env.dev/.env.prod 字段集合一致）、`check:agreements`（协议版本锁 + 三处同源）、
+> `check:version`（manifest 四处 + appInfo.ts 的版本号一致）。
+
 ## 架构要点
 
 ### 登录：手机号 + 短信验证码

@@ -23,7 +23,7 @@
       {
          "path": "pages/artist/detail",
          "style": {
-            "navigationBarTitleText": "偶像详情",
+            "navigationBarTitleText": "%page.artistDetail%",
             "navigationStyle": "custom"
          }
       },
@@ -44,7 +44,7 @@
       {
          "path": "pages/subscribe/artist-events",
          "style": {
-            "navigationBarTitleText": "已关联的活动",
+            "navigationBarTitleText": "%page.relatedEvents%",
             "navigationStyle": "custom"
          }
       },
@@ -98,6 +98,13 @@
          }
       },
       {
+         "path": "pages/profile/submissions",
+         "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+         }
+      },
+      {
          "path": "pages/profile/about",
          "style": {
             "navigationBarTitleText": "",
@@ -121,14 +128,14 @@
       {
          "path": "pages/profile/ranking",
          "style": {
-           "navigationBarTitleText": "友人帐",
+           "navigationBarTitleText": "%page.ranking%",
            "navigationStyle": "custom"
          }
       },
       {
          "path": "pages/profile/homepage",
          "style": {
-           "navigationBarTitleText": "我的主页",
+           "navigationBarTitleText": "%page.myHomepage%",
            "navigationStyle": "custom"
          }
       },
@@ -150,7 +157,7 @@
       {
          "path": "uni_modules/uni-upgrade-center-app/pages/upgrade-popup",
          "style": {
-           "navigationBarTitleText": "版本更新",
+           "navigationBarTitleText": "%page.appUpdate%",
            "navigationStyle": "custom"
          }
       }
@@ -167,25 +174,25 @@
       "list": [
          {
             "pagePath": "pages/home/index",
-            "text": "演出",
+            "text": "%tabBar.events%",
             "iconPath": "static/icons/tabbar/tab-event.png",
             "selectedIconPath": "static/icons/tabbar/tab-event-active.png"
          },
          {
             "pagePath": "pages/artist/list",
-            "text": "偶像",
+            "text": "%tabBar.artists%",
             "iconPath": "static/icons/tabbar/tab-idol.png",
             "selectedIconPath": "static/icons/tabbar/tab-idol-active.png"
          },
          {
             "pagePath": "pages/subscribe/index",
-            "text": "订阅",
+            "text": "%tabBar.following%",
             "iconPath": "static/icons/tabbar/tab-sub.png",
             "selectedIconPath": "static/icons/tabbar/tab-sub-active.png"
          },
          {
             "pagePath": "pages/profile/index",
-            "text": "Me",
+            "text": "%tabBar.me%",
             "iconPath": "static/icons/tabbar/tab-me.png",
             "selectedIconPath": "static/icons/tabbar/tab-me-active.png"
          }
@@ -205,12 +212,19 @@
             {
                "path": "detail",
                "style": {
-                  "navigationBarTitleText": "活动详情",
+                  "navigationBarTitleText": "%page.eventDetail%",
                   "navigationStyle": "custom"
                }
             },
             {
                "path": "submit",
+               "style": {
+                  "navigationBarTitleText": "",
+                  "navigationStyle": "custom"
+               }
+            },
+            {
+               "path": "submit-detail",
                "style": {
                   "navigationBarTitleText": "",
                   "navigationStyle": "custom"
@@ -224,7 +238,7 @@
             {
                "path": "detail",
                "style": {
-                  "navigationBarTitleText": "场馆详情",
+                  "navigationBarTitleText": "%page.venueDetail%",
                   "navigationStyle": "custom"
                }
             }
@@ -236,7 +250,19 @@
             {
                "path": "detail",
                "style": {
-                  "navigationBarTitleText": "协议"
+                  "navigationBarTitleText": "%page.agreement%"
+               }
+            }
+         ]
+      },
+      {
+         "root": "pages/correction",
+         "pages": [
+            {
+               "path": "index",
+               "style": {
+                  "navigationBarTitleText": "",
+                  "navigationStyle": "custom"
                }
             }
          ]

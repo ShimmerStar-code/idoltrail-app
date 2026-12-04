@@ -28,9 +28,14 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 const APP_META = path.join(root, 'src/constants/eventMeta.ts')
+const APP_SUBMISSION_META = path.join(root, 'src/constants/submissionMeta.ts')
 const ADMIN_CONSTANTS = path.resolve(root, '../idoltrail-admin-web/src/constants/index.ts')
 const SERVER_ENUM = path.resolve(root, '../idoltrail-server-main/internal/pkg/enum/enum.go')
 const SERVER_BUCKETS = path.resolve(root, '../idoltrail-server-main/internal/repository/event_status.go')
+const SERVER_SUBMISSION_FIELDS = path.resolve(
+  root,
+  '../idoltrail-server-main/internal/pkg/enum/submission_fields.go',
+)
 
 const problems = []
 function fail(msg) { problems.push(msg) }
@@ -54,7 +59,9 @@ function read(p) { return readFileSync(p, 'utf8') }
 function extractGoStringSlice(src, varName) {
   const m = src.match(new RegExp(varName + String.raw`\s*=\s*\[\]string\{([^}]*)\}`, 's'))
   if (!m) return null
-  return [...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1])
+  // ⚠️ 用 * 而不是 +：取值域里有空串（如 target_type 的 "" = 快速上报），
+  //    用 + 会把空串整条漏掉，两边比对时数量对不上。
+  return [...m[1].matchAll(/"([^"]*)"/g)].map(x => x[1])
 }
 
 /** 从 TS `{ code: "x", label: "y" }` 数组提取 code 集合（限定在某个 const 声明段内）。
@@ -216,6 +223,203 @@ function extractTsOptionLabelByValue(src, constName, value) {
   const re = new RegExp(String.raw`value:\s*'${value}'\s*,\s*label:\s*'([^']+)'`)
   const hit = m[1].match(re)
   return hit ? hit[1] : null
+}
+
+/* ── 5. 情报契约：target_type + 可修正字段白名单 ────────────────────── */
+
+//
+// 情报有两条共享契约：
+//
+//  1. target_type 的取值域（DB CHECK 约束的镜像）
+//     —— 服务端 enum.go 是权威，App 的 SUBMISSION_TARGET_TYPES 必须一致。
+//     漏一个 ⇒ 用户提交的类型被服务端拒（"不支持的情报类型"）。
+//
+//  2. **可修正字段白名单**（信息修正的**安全边界**）
+//     —— 服务端 internal/pkg/enum/submission_fields.go 是权威。
+//     白名单外的字段（events.status 之类）一旦放行，
+//     用户就能通过打接口改不该由他改的列 ⇒ 草稿活动被直接发布到线上。
+//     所以这一项必须**逐字段**比对，不是「差不多就行」。
+
+/** 从 TS 的字符串数组字面量里提取元素（兼容单/双引号）。 */
+function extractTsStringArray(src, constName) {
+  const m = src.match(
+    new RegExp('export const ' + constName + String.raw`[^=]*=\s*\[([\s\S]*?)\]`, 'm'),
+  )
+  if (!m) return null
+  // ⚠️ 用 * 而不是 +：取值域里有空串（如 target_type 的 "" = 快速上报）。
+  //    用 + 时 `''` 会被跨匹配成下一个分隔符（","），两边数量对不上。
+  return [...m[1].matchAll(/['"]([^'"]*)['"]/g)].map((x) => x[1])
+}
+
+/**
+ * 从 TS 的 `Record<Scope, {field: string}[]>` 里提取 scope → 字段集合。
+ *
+ * 结构形如：
+ *   export const CORRECTION_FIELDS: Record<CorrectionScope, CorrectionFieldDef[]> = {
+ *     event: [
+ *       { field: 'title', kind: 'text', maxLength: 128 },
+ *     ],
+ *   }
+ */
+function extractTsScopeFields(src, constName) {
+  const m = src.match(
+    new RegExp('export const ' + constName + String.raw`[^=]*=\s*\{([\s\S]*?)\n\}`),
+  )
+  if (!m) return null
+  const out = {}
+  const re = /(\w+):\s*\[([\s\S]*?)\]/g
+  let mm
+  while ((mm = re.exec(m[1]))) {
+    out[mm[1]] = [...mm[2].matchAll(/field:\s*['"]([^'"]+)['"]/g)].map((x) => x[1])
+  }
+  return out
+}
+
+/**
+ * 从 Go 的 `map[string][]string{...}` 里提取 scope → 字段集合。
+ *
+ * 结构形如：
+ *   var SubmissionCorrectionFields = map[string][]string{
+ *     "event": {
+ *       "title", "type",
+ *     },
+ *   }
+ */
+function extractGoScopeFields(src, varName) {
+  const m = src.match(
+    new RegExp('var ' + varName + String.raw`\s*=\s*map\[string\]\[\]string\{([\s\S]*?)\n\}`),
+  )
+  if (!m) return null
+  const out = {}
+  const re = /"(\w+)":\s*\{([\s\S]*?)\}/g
+  let mm
+  while ((mm = re.exec(m[1]))) {
+    out[mm[1]] = [...mm[2].matchAll(/"([^"]+)"/g)].map((x) => x[1])
+  }
+  return out
+}
+
+/** 从 Go 的 `[]string{...}` 里提取元素（已有 extractGoStringSlice 复用）。 */
+function expectEqualScopeFields(label, actual, expected) {
+  if (!actual || !expected) {
+    fail(`${label}：无法解析（结构变了？）`)
+    return
+  }
+  const scopes = new Set([...Object.keys(actual), ...Object.keys(expected)])
+  for (const scope of scopes) {
+    const a = [...(actual[scope] || [])].sort().join(',')
+    const b = [...(expected[scope] || [])].sort().join(',')
+    if (a !== b) {
+      fail(`${label}（scope=${scope}）：\n  App    [${a}]\n  Server [${b}]`)
+    }
+  }
+}
+
+/**
+ * 提取 scope → 字段 → 标签 的**扁平**映射（键 = "scope.field"）。
+ *
+ * TS（admin-web）：
+ *   export const CORRECTION_FIELD_LABELS = {
+ *     event: { title: '活动名称', ... },
+ *   }
+ * Go（服务端）：
+ *   var SubmissionCorrectionFieldLabels = map[string]map[string]string{
+ *     "event": { "title": "活动名称", ... },
+ *   }
+ */
+function extractTsScopeLabelsFlat(src, constName) {
+  const m = src.match(
+    new RegExp('export const ' + constName + String.raw`[^=]*=\s*\{([\s\S]*?)\n\}`),
+  )
+  if (!m) return null
+  const out = {}
+  const re = /(\w+):\s*\{([^}]*)\}/g
+  let mm
+  while ((mm = re.exec(m[1]))) {
+    for (const f of mm[2].matchAll(/(\w+):\s*'([^']*)'/g)) {
+      out[`${mm[1]}.${f[1]}`] = f[2]
+    }
+  }
+  return out
+}
+
+function extractGoScopeLabelsFlat(src, varName) {
+  const m = src.match(
+    new RegExp(
+      'var ' + varName + String.raw`\s*=\s*map\[string\]map\[string\]string\{([\s\S]*?)\n\}`,
+    ),
+  )
+  if (!m) return null
+  const out = {}
+  const re = /"(\w+)":\s*\{([^}]*)\}/g
+  let mm
+  while ((mm = re.exec(m[1]))) {
+    for (const f of mm[2].matchAll(/"([^"]+)":\s*"([^"]*)"/g)) {
+      out[`${mm[1]}.${f[1]}`] = f[2]
+    }
+  }
+  return out
+}
+
+if (existsSync(APP_SUBMISSION_META)) {
+  const appSub = read(APP_SUBMISSION_META)
+  // target_type 取值域（服务端 enum.go 权威）
+  expectEqualSet(
+    'app SUBMISSION_TARGET_TYPES',
+    extractTsStringArray(appSub, 'SUBMISSION_TARGET_TYPES'),
+    extractGoStringSlice(read(SERVER_ENUM), 'SubmissionTargetType') || [],
+  )
+
+  // 可修正字段白名单（服务端 submission_fields.go 权威）
+  if (existsSync(SERVER_SUBMISSION_FIELDS)) {
+    const serverFields = read(SERVER_SUBMISSION_FIELDS)
+    expectEqualScopeFields(
+      'correction field whitelist',
+      extractTsScopeFields(appSub, 'CORRECTION_FIELDS'),
+      extractGoScopeFields(serverFields, 'SubmissionCorrectionFields'),
+    )
+
+    // 字段中文标签：服务端 ↔ admin-web 必须一致。
+    //
+    // ⚠️ 为什么也要锁标签：服务端要自己拼变更记录与通知文案
+    //    （「《活动名》的活动名称已更新」），它不读客户端传的标签
+    //    ⇒ 两边各有一份中文标签，不锁就会漂移：
+    //    审核台写「活动类型」，推送里写「活动种类」。
+    if (existsSync(ADMIN_CONSTANTS)) {
+      const adminLabels = extractTsScopeLabelsFlat(
+        read(ADMIN_CONSTANTS),
+        'CORRECTION_FIELD_LABELS',
+      )
+      const serverLabels = extractGoScopeLabelsFlat(
+        serverFields,
+        'SubmissionCorrectionFieldLabels',
+      )
+      if (!adminLabels || !serverLabels) {
+        fail('correction field labels：无法解析（结构变了？）')
+      } else if (Object.keys(adminLabels).length === 0 || Object.keys(serverLabels).length === 0) {
+        // ⚠️ 空映射 = 解析失败（结构变了），不是「两边都没标签」——
+        //    不拦的话这个校验会**静默通过**，等于没做。
+        fail(
+          `correction field labels：解析结果为空（admin=${Object.keys(adminLabels).length} server=${Object.keys(serverLabels).length}）`,
+        )
+      } else {
+        const keys = new Set([...Object.keys(adminLabels), ...Object.keys(serverLabels)])
+        for (const k of keys) {
+          if (adminLabels[k] !== serverLabels[k]) {
+            fail(
+              `correction field label（${k}）：\n  admin  「${adminLabels[k]}」\n  server 「${serverLabels[k]}」`,
+            )
+          }
+        }
+      }
+    } else {
+      console.log('[skip] ../idoltrail-admin-web 不存在，跳过修正字段标签校验')
+    }
+  } else {
+    console.log('[skip] 服务端 submission_fields.go 不存在，跳过修正字段白名单校验')
+  }
+} else {
+  fail('缺少 src/constants/submissionMeta.ts（情报契约的 App 侧副本）')
 }
 
 /* ── 结果 ─────────────────────────────────────────────────────────── */

@@ -1,0 +1,14 @@
+{
+  "tabBar.events": "演出",
+  "tabBar.artists": "偶像",
+  "tabBar.following": "订阅",
+  "tabBar.me": "Me",
+  "page.artistDetail": "偶像详情",
+  "page.relatedEvents": "已关联的活动",
+  "page.ranking": "友人帐",
+  "page.myHomepage": "我的主页",
+  "page.appUpdate": "版本更新",
+  "page.eventDetail": "活动详情",
+  "page.venueDetail": "场馆详情",
+  "page.agreement": "协议"
+}

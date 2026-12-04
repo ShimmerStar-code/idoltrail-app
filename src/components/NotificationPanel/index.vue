@@ -7,7 +7,7 @@
 -->
 <template>
   <!-- 遮罩 -->
-  <view v-if="visible" class="overlay" @click.self="emit('close')" />
+  <view v-if="visible" class="overlay" @click="emit('close')" />
 
   <!-- 面板 -->
   <view v-if="visible" class="panel" :style="{ top: panelTop + 'px' }">

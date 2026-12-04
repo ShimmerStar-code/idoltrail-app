@@ -316,6 +316,7 @@ import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
 import { getUserAvatarSrc } from '@/utils/avatar'
 import { openExternalUrl } from '@/utils/openExternal'
+import { switchTabPage } from '@/utils/pages'
 import { publicUserApi } from '@/api/social'
 import { socialPlatformMeta } from '@/constants/social'
 import { socialAccountText } from '@/utils/socialAccount'
@@ -511,7 +512,7 @@ onShow(() => {
 // ─── 交互 ───
 function goBack() {
   if (getCurrentPages().length > 1) uni.navigateBack()
-  else uni.switchTab({ url: '/pages/profile/index' })
+  else switchTabPage('/pages/profile/index')
 }
 
 function goSubmit() {
@@ -519,7 +520,7 @@ function goSubmit() {
     dismissible: true,
     reason: 'ranking_upload',
     onSuccess: () => {
-      uni.navigateTo({ url: '/pages/event/submit' })
+      uni.navigateTo({ url: '/pages/event/submit-detail' })
     },
   })
 }

@@ -28,7 +28,7 @@
         <view v-if="vo.is_new" class="new-badge">
           <text class="new-text">NEW</text>
         </view>
-        <view v-if="props.showBookmark" class="bookmark" :class="{ 'bookmark--on': props.subscribed }" @click.stop="$emit('bookmark', vo)">
+        <view v-if="props.showBookmark" class="bookmark" :class="{ 'bookmark--on': props.subscribed }" @click="onBookmarkTap(vo)">
           <image
             class="bookmark-icon-img"
             :src="props.subscribed ? '/static/icons/subscribed.svg' : '/static/icons/subscribe_icon.svg'"
@@ -65,6 +65,7 @@ import { computed } from 'vue'
 import type { EventCardVO } from '@/types/subscription'
 import { formatCity } from '@/constants/cities'
 import { getArtistAvatarSrc } from '@/utils/avatar'
+import { stopProp } from '@/utils/event'
 
 const props = withDefaults(defineProps<{
   vo: EventCardVO
@@ -74,7 +75,15 @@ const props = withDefaults(defineProps<{
   showBookmark: true,
   subscribed: true,
 })
-defineEmits<{
+/**
+ * 收藏按钮：点它不能同时触发卡片点击（跳详情）。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
+ */
+const onBookmarkTap = stopProp((vo: any) => emit('bookmark', vo));
+
+const emit = defineEmits<{
   (e: 'bookmark', vo: EventCardVO): void
   (e: 'tap', vo: EventCardVO): void
 }>()

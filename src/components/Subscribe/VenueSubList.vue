@@ -53,7 +53,7 @@
         <view
           class="venue-unsub"
           hover-class="venue-unsub--hover"
-          @click.stop="onUnsubscribe(item.place)"
+          @click="onUnsubscribeTap(item.place)"
         >
           <text class="venue-unsub-text">退订</text>
         </view>
@@ -64,6 +64,7 @@
 
 <script setup lang="ts">
 import type { VenueCardVO, VenuePlace } from "@/types/subscription";
+import { stopProp } from "@/utils/event";
 
 // 不用 const props 接：模板里直接用 venues / loading 即可，
 // 接了反而多一个未使用的变量（eslint 会报 no-unused-vars）。
@@ -86,6 +87,8 @@ const emit = defineEmits<{
 function onOpen(venue: VenuePlace) {
   emit("open", { venue });
 }
+
+const onUnsubscribeTap = stopProp((p: any) => onUnsubscribe(p));
 
 function onUnsubscribe(venue: VenuePlace) {
   emit("unsubscribe", { venue });

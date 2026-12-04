@@ -19,29 +19,29 @@
         <view class="filter">
           <text class="city-name">{{ item.city.name }} ▾</text>
         </view>
-        <view class="filter" @click.stop="openPicker('type')">
+        <view class="filter" @click="onOpenPickerTap('type')">
           <text class="filter-text">{{ typeLabel || "类型" }}</text>
           <text class="filter-arrow">▾</text>
         </view>
-        <view class="filter" @click.stop="openPicker('tag')">
+        <view class="filter" @click="onOpenPickerTap('tag')">
           <text class="filter-text">{{ tagLabel || "标签" }}</text>
           <text class="filter-arrow">▾</text>
         </view>
       </view>
-      <view class="unsub" @click.stop="$emit('unsubscribe', item)">
+      <view class="unsub" @click="onUnsubscribeTap">
         <text class="unsub-text">退订</text>
       </view>
     </view>
 
     <!-- 关联活动 strip -->
-    <view class="related" @click.stop="$emit('openRelated', item)">
+    <view class="related" @click="onOpenRelatedTap">
       <text class="related-text">已关联 {{ item.event_count }} 场活动</text>
       <uni-icons type="right" size="14" color="#999" />
     </view>
 
     <!-- 简易选择器（替代弹窗，避免再引入 picker 组件） -->
-    <view v-if="pickerOpen" class="picker-mask" @click="closePicker">
-      <view class="picker-panel" @click.stop>
+    <view v-if="pickerOpen" class="picker-mask" @click="onPickerMaskClick">
+      <view class="picker-panel" @click="onPickerPanelClick">
         <!-- 顶部固定"全部"行 -->
         <view class="picker-row picker-row--all" @click="pick('')">
           <text class="picker-text picker-text--all">全部</text>
@@ -67,6 +67,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from "vue";
+import { isInsidePopup, stopProp, stopPropagation } from "@/utils/event";
 import type { CityCardVO } from "@/types/subscription";
 import type { DictOption } from "@/types/dictionary";
 
@@ -133,6 +134,26 @@ function pick(code: string) {
     emit("updateExtra", { id: props.item.city.id, [pickerField.value]: code });
   }
   pickerOpen.value = false;
+}
+
+/**
+ * 冒泡处理。
+ *
+ * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
+ * 模板上原来的 `@click.stop="..."` 等于没写 stop ⇒ 点选择器面板内部会被
+ * 当成「点遮罩」而收起面板。详见 utils/event.ts。
+ */
+const onOpenPickerTap = stopProp((field: "type" | "tag") => openPicker(field));
+const onUnsubscribeTap = stopProp(() => emit("unsubscribe", props.item));
+const onOpenRelatedTap = stopProp(() => emit("openRelated", props.item));
+
+function onPickerMaskClick(e: unknown) {
+  if (isInsidePopup(e, '.picker-panel')) return;
+  closePicker();
+}
+
+function onPickerPanelClick(e: unknown) {
+  stopPropagation(e);
 }
 </script>
 

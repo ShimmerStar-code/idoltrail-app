@@ -15,7 +15,7 @@
           <view class="hero-info">
             <view class="username-row">
               <text class="username">{{
-                user?.nickname || (isLoggedIn ? "未设置昵称" : "点击登录")
+                user?.nickname || (isLoggedIn ? t("profile.noNickname") : t("profile.tapToLogin"))
               }}</text>
               <image
                 v-if="genderIcon"
@@ -45,7 +45,7 @@
               <image class="coin-icon" src="/static/icons/star_coin.svg" mode="aspectFit" />
               <text class="stat-value">{{ user?.star_coins ?? 0 }}</text>
             </view>
-            <text v-else class="hint">登录后享受完整功能</text>
+            <text v-else class="hint">{{ t("profile.loginHint") }}</text>
           </view>
           <!-- 操作按钮并排在最右侧 -->
           <view class="hero-actions">
@@ -76,7 +76,7 @@
           <view class="acc-icon-wrap" :style="{ background: a.bg }">
             <uni-icons :type="a.icon" size="22" color="#FEA500" />
           </view>
-          <text class="acc-value">{{ a.value || "未绑定" }}</text>
+          <text class="acc-value">{{ a.value || t("profile.unbound") }}</text>
         </view>
       </view>
 
@@ -129,10 +129,8 @@
             mode="aspectFill"
           />
           <view class="donate-left">
-            <text class="donate-title">赞助 idoltrail →</text>
-            <text class="donate-sub"
-              >如果idoltrail对您有用，赞助一下吧~</text
-            >
+            <text class="donate-title">{{ t("profile.donateTitle") }}</text>
+            <text class="donate-sub">{{ t("profile.donateSub") }}</text>
           </view>
         </view>
 
@@ -143,11 +141,11 @@
               <uni-icons type="qq" size="32" color="#12B7F5" />
             </view>
             <view class="qq-group-info">
-              <text class="qq-group-title">加入QQ群</text>
-              <text class="qq-group-number">群号：1107886577</text>
+              <text class="qq-group-title">{{ t("profile.qqTitle") }}</text>
+              <text class="qq-group-number">{{ t("profile.qqNumber") }}</text>
             </view>
             <view class="copy-btn">
-              <text class="copy-text">复制</text>
+              <text class="copy-text">{{ t("profile.copy") }}</text>
             </view>
           </view>
         </view>
@@ -165,7 +163,7 @@
           ⚠️ 这行是「快照」，跟着包走：装了哪个包就显示那个包的版本号。
         -->
         <view class="app-version">
-          <text class="app-version__text">版本 v{{ APP_VERSION_NAME }}</text>
+          <text class="app-version__text">{{ t("profile.version", { version: APP_VERSION_NAME }) }}</text>
         </view>
       </scroll-view>
     </view>
@@ -184,6 +182,9 @@ import { interestTags } from "@/constants/interests";
 import { APP_VERSION_NAME } from "@/constants/appInfo";
 import { onShow } from "@dcloudio/uni-app";
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
 const statusBarHeight = ref(20);
 /** 「系统推送提醒」入口（个人中心是唯一常驻的位置，状态在 onShow 同步） */
 const pushRemindEntryRef = ref<InstanceType<
@@ -242,28 +243,28 @@ const accountCards = computed(() => [
   },
 ]);
 
-const menuItems = [
+const menuItems = computed(() => [
   // 消息中心（站内通知列表）：之前只能从首页铃铛面板二级进入，
   // 离线推送到达后用户看不到新消息 —— 一级入口补上。
   {
-    label: "消息中心",
+    label: t("profile.menuMessages"),
     icon: "/static/icons/notice_icon.svg",
     iconBg: "rgba(0,0,0,0.0)",
     iconColor: "#fff",
     action: () => guardedNav("/pages/profile/messages"),
   },
   {
-    label: "上传情报",
+    label: t("profile.menuSubmit"),
     icon: "/static/icons/submit_icon.svg",
     iconBg: "rgba(0,0,0,0.0)",
     iconColor: "#fff",
-    action: () => guardedNav("/pages/event/submit"),
+    action: () => guardedNav("/pages/event/submit-detail"),
   },
   // 友人帐：**不加登录门槛**。榜单是公开的（拉新入口），
   // 未登录用户也能看到别人上榜 —— 这正是引导他去注册上传的钩子；
   // 页面内自己会提示「登录后查看你的名次」。
   {
-    label: "友人帐",
+    label: t("profile.menuRanking"),
     icon: "/static/icons/rank_icon.svg",
     iconBg: "rgba(0,0,0,0.0)",
     iconColor: "#fff",
@@ -272,7 +273,7 @@ const menuItems = [
   // 我的主页：展示自己的成绩（收录数 / 星币 / 名次）与社交主页链接，
   // 是「引流工具」的落点 —— 粉丝可以在这里找到 TA 的小红书 / 微博 / B站。
   {
-    label: "我的主页",
+    label: t("profile.menuHomepage"),
     icon: "/static/icons/rank_icon.svg",
     iconBg: "rgba(0,0,0,0.0)",
     iconColor: "#fff",
@@ -290,13 +291,13 @@ const menuItems = [
   // 阅读现行协议，不能让它变成需要「点两下才看得见」的死角
   // （见 pages/profile/settings.vue）。
   {
-    label: "通用设置",
+    label: t("profile.menuSettings"),
     icon: "/static/icons/general.svg",
     iconBg: "rgba(0,0,0,0.0)",
     iconColor: "#fff",
     action: () => nav("/pages/profile/settings"),
   },
-];
+]);
 
 function nav(url: string) {
   uni.navigateTo({ url });
@@ -320,14 +321,14 @@ function copyQQGroup() {
     data: "1107886577",
     success: () => {
       uni.showToast({
-        title: "QQ群号已复制",
+        title: t("profile.qqCopied"),
         icon: "success",
         duration: 2000,
       });
     },
     fail: () => {
       uni.showToast({
-        title: "复制失败",
+        title: t("profile.copyFailed"),
         icon: "none",
         duration: 2000,
       });

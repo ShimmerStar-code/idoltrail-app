@@ -28,7 +28,7 @@
         mode="aspectFit"
       />
       <view class="push-remind-text">
-        <text class="push-remind-title">系统推送提醒</text>
+        <text class="push-remind-title">{{ t("push.title") }}</text>
         <text
           class="push-remind-desc"
           :class="{ 'push-remind-desc--warn': !satisfied }"
@@ -51,7 +51,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue"
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();;
 import { useNotificationStore } from "@/stores/notification";
 import { useUserStore } from "@/stores/user";
 import { ensureSystemPermission, getSystemPermission } from "@/utils/privacy";
@@ -161,30 +164,28 @@ defineExpose({ refreshState });
 
 const descText = computed(() => {
   if (inlineMsg.value) return inlineMsg.value;
-  if (satisfied.value) return "活动变更、临近开始时将提醒你";
+  if (satisfied.value) return t("push.satisfiedHint");
   const missing: string[] = [];
-  if (!osGranted.value) missing.push("系统通知权限");
-  if (!backendEnabled.value) missing.push("App 内推送开关");
+  if (!osGranted.value) missing.push(t("push.permOs"));
+  if (!backendEnabled.value) missing.push(t("push.permApp"));
   if (xiaomiNeeded.value && !xmSubscribed.value) {
     if (!hasNativeSubscribeApi()) {
-      missing.push("小米订阅提醒（当前版本暂不支持开启，请更新 App）");
+      missing.push(t("push.xiaomiUnsupported"));
     } else if (quota.value.exhausted) {
-      missing.push(
-        `小米订阅提醒（本月 ${quota.value.limit} 次申请机会已用完）`,
-      );
+      missing.push(t("push.xiaomiExhausted", { limit: quota.value.limit }));
     } else {
-      missing.push("小米订阅提醒");
+      missing.push(t("push.xiaomi"));
     }
   }
-  return `${missing.join("、")}未开启，活动变更可能收不到提醒`;
+  return t("push.missingSuffix", { list: missing.join(t("push.listSep")) });
 });
 
 const btnText = computed(() => {
-  if (satisfied.value) return "管理提醒";
+  if (satisfied.value) return t("push.manage");
   if (actionDisabled.value) {
-    return quota.value.exhausted ? "去设置" : "不可用";
+    return quota.value.exhausted ? t("push.goSettings") : t("push.unavailable");
   }
-  return "开启";
+  return t("push.enable");
 });
 
 /** 内联提示的自动清除定时器（组件卸载时必须清掉） */
@@ -228,11 +229,11 @@ async function onToggle() {
     if (!osGranted.value) {
       const granted = await ensureSystemPermission(
         "notification",
-        "开启系统通知后，活动变更才能及时提醒您",
+        t("push.notifyEnableHint"),
       );
       osGranted.value = await getSystemPermission("notification");
       if (!granted) {
-        showInline("通知权限未开启，可稍后在系统设置中打开");
+        showInline(t("push.notifyOffInline"));
         return;
       }
       // 系统权限刚在这一步拿到 ⇒ 本次点击到此为止：
@@ -240,7 +241,7 @@ async function onToggle() {
       // 连出，用户很容易在第二个框习惯性点拒绝，白白烧掉每月仅 2 次的
       // 授权额度。卡片保持「小米订阅提醒未开启」，用户再点一次继续。
       if (xiaomiNeeded.value && !xmSubscribed.value) {
-        showInline("通知权限已开启，再点一次「开启」完成小米订阅授权");
+        showInline(t("push.notifyOnAgainInline"));
         return;
       }
     }
@@ -251,7 +252,7 @@ async function onToggle() {
         await notifStore.updatePushEnabled(true);
         backendEnabled.value = true;
       } catch {
-        showInline("推送开关更新失败，请稍后重试");
+        showInline(t("push.updateFailed"));
         return;
       }
       await syncPushToken();
@@ -260,15 +261,15 @@ async function onToggle() {
     // 3) 小米订阅提醒：额度内走系统授权弹窗；额度用完/包内无 API 走系统设置
     if (xiaomiNeeded.value && !xmSubscribed.value) {
       if (!hasNativeSubscribeApi()) {
-        showInline("当前版本暂不支持开启小米订阅提醒，请更新到最新版本");
+        showInline(t("push.xiaomiVersionInline"));
         return;
       }
       if (quota.value.exhausted) {
         const where = await openXiaomiReminderSettings();
         showInline(
           where === "channel"
-            ? "本月申请机会已用完，请在系统设置里手动打开「订阅提醒」开关"
-            : "本月申请机会已用完，请在系统设置里开启通知权限",
+            ? t("push.quotaExhaustedChannel")
+            : t("push.quotaExhaustedNotify"),
         );
         return;
       }
