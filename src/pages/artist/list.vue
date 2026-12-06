@@ -106,7 +106,10 @@
             </scroll-view>
           </view>
 
-          <view v-if="store.groupedList.length === 0" class="empty">{{ t("artists.empty") }}</view>
+          <view v-if="store.groupedList.length === 0" class="empty">{{ t("artists.noActiveArtists") }}</view>
+          <view class="group group-header catalog-entry">
+            <text class="group-all" @click="viewCatalog">{{ t("artists.catalog") }} ›</text>
+          </view>
         </template>
       </scroll-view>
 
@@ -494,6 +497,10 @@ function toDetail(id: string) {
  * "新马泰"组是 SG/MY/TH 合并的，只传一个会只看到其中一个国家。
  * 后端 /artists 的 country 支持逗号多值，一次请求就能列全。
  */
+function viewCatalog() {
+  uni.navigateTo({ url: "/pages/artist/by-country?catalog=1" });
+}
+
 function viewAll(codes: string[]) {
   const list = codes.length ? codes : [];
   if (!list.length) return;
@@ -627,6 +634,10 @@ function viewAll(codes: string[]) {
 .group-all {
   font-size: 26rpx;
   color: rgba(35, 34, 39, 1);
+}
+
+.catalog-entry {
+  justify-content: center;
 }
 
 .artists-scroll {

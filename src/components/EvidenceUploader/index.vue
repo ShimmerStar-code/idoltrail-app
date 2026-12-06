@@ -80,6 +80,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'update:modelValue', v: string[]): void
   (e: 'error', msg: string): void
+  (e: 'uploading', active: boolean): void
 }>()
 
 const uploading = ref(false)
@@ -110,15 +111,17 @@ function pick() {
       }
       // 即传模式：选完立刻上传，草稿里存 URL（重进页面不用重传）。
       uploading.value = true
-      Promise.all(paths.map((p) => submissionApi.uploadImage(p)))
-        .then((urls) => {
-          emit('update:modelValue', props.modelValue.concat(urls).slice(0, props.max))
-        })
-        .catch((e: any) => {
-          fail(e?.message || t('submit.uploadFailed'))
+      emit('uploading', true)
+      Promise.allSettled(paths.map((path) => submissionApi.uploadImage(path)))
+        .then((results) => {
+          const urls = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+          if (urls.length) emit('update:modelValue', props.modelValue.concat(urls).slice(0, props.max))
+          const failure = results.find(result => result.status === 'rejected')
+          if (failure?.status === 'rejected') fail(failure.reason?.message || t('submit.uploadFailed'))
         })
         .finally(() => {
           uploading.value = false
+          emit('uploading', false)
         })
     },
     fail(err) {

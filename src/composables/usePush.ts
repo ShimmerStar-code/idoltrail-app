@@ -18,6 +18,7 @@ import { getDeviceId, getPushPlatform, getPushVendor } from "@/utils/device";
 import { getAccessToken } from "@/utils/storage";
 import { isHarmonyRuntime } from "@/utils/privacy";
 import { useNotificationStore } from "@/stores/notification";
+import { isEventChangeNotification } from "@/api/notification";
 import { setAnalyticsSource, track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 import { syncXiaomiSubscribeState } from "@/utils/xiaomiSubscribe";
@@ -259,6 +260,9 @@ let pendingCid: Promise<string> | null = null;
  *   复位入口见 resetPushTokenBinding()。
  */
 let reportedCid = "";
+let bindingGeneration = 0;
+let unbinding = false;
+const pendingReports = new Map<string, Promise<boolean>>();
 
 /**
  * 清空「已上报 cid」的去重状态。
@@ -267,7 +271,9 @@ let reportedCid = "";
  * unbindPushToken()（解绑后必须允许重新绑定）。
  */
 export function resetPushTokenBinding(): void {
+  bindingGeneration++;
   reportedCid = "";
+  pendingReports.clear();
 }
 
 /** 写入本地缓存的 cid */
@@ -314,6 +320,7 @@ interface PushPayload {
   relatedType?: string;
   /** 关联实体 ID */
   relatedId?: string | number;
+  changeId?: string;
   /** 点击后要跳的页面路径，留空则由 relatedType 推导 */
   url?: string;
 }
@@ -360,6 +367,16 @@ export function resolvePushUrl(payload: PushPayload): string {
   //   点击通知**跳不动**（降级 reLaunch 同样失败，只留一行 warn）。
   //   ⇒ 这里统一补前导斜杠。
   if (raw) return raw.startsWith('/') ? raw : `/${raw}`;
+  // 投稿审核结果（通过 / 驳回）→ 「我的情报」回执页。
+  //
+  // ⚠️ 放在 id 早退**之前**：回执页是列表，不需要 relatedId 定位单条。
+  // ⚠️ 这里**不要**自己带 source=notification —— navigateByPush 会统一追加。
+  //
+  // 早前这里落到 default（消息中心），注释写「relatedType 未知（投稿审核结果…）」——
+  // 那是「我的情报」页还不存在时写的；现在收到「已收录」应该直接看到回执与落地记录。
+  if (payload.relatedType === "submission") {
+    return '/pages/profile/submissions';
+  }
   const id = payload.relatedId;
   if (id === undefined || id === null || id === "") {
     // 没有任何可定位信息 ⇒ 消息中心（不是空字符串，也不是瞎猜的活动详情）
@@ -367,13 +384,14 @@ export function resolvePushUrl(payload: PushPayload): string {
   }
   switch (payload.relatedType) {
     case "event":
-      return `/pages/event/detail?id=${id}`;
+      return `/pages/event/detail?id=${id}`
+        + (payload.changeId && /^[1-9]\d*$/.test(payload.changeId) ? `&changeId=${payload.changeId}` : "");
     case "artist":
       return `/pages/artist/detail?id=${id}`;
     case "place":
       return `/pages/place/detail?id=${id}`;
     default:
-      // relatedType 未知（投稿审核结果、平台公告等）⇒ 消息中心
+      // relatedType 未知（平台公告等）⇒ 消息中心
       return NOTIFICATION_CENTER_PATH;
   }
 }
@@ -387,8 +405,9 @@ export function navigateByPush(payload: PushPayload) {
   if (!url) return;
   // 统一带上 source=notification：活动详情页据此区分「从推送进来」，
   // 站内消息点击也用同一个值 ⇒ 两条通路的来源归因口径一致（P1-9）。
+  const focus = /^\/pages\/event\/detail\?/.test(url) && isEventChangeNotification(payload.type) ? "&focusChanges=1" : "";
   const target = url.includes("?")
-    ? `${url}&source=notification`
+    ? `${url}&source=notification${focus}`
     : `${url}?source=notification`;
   setTimeout(() => {
     uni.navigateTo({
@@ -898,12 +917,7 @@ function requestPushClientId(): Promise<string> {
     try {
       (uni as any).getPushClientId({
         success: (res: any) => {
-          console.log("[push] getPushClientId 成功", {
-            keys: Object.keys(res || {}),
-            type: (res as any)?.type,
-            // 仅开发构建输出完整 cid：cid 是设备凭据，会进 logcat，发布包不打印。
-            ...(import.meta.env.DEV ? { cid: res?.cid } : {}),
-          });
+          console.log("[push] getPushClientId 成功");
           if (!res?.cid) {
             pushDiagOnce(
               "cidEmpty",
@@ -966,20 +980,19 @@ export async function syncPushToken(): Promise<boolean> {
   }
 
   // 先用缓存快速上报：保证后台**马上**有一个通道可用。
+  const generation = bindingGeneration;
   const cached = readCachedCid();
   let ok = false;
   if (cached) {
-    ok = await reportCid(cached);
+    ok = await reportCid(cached, generation);
   }
 
   // 再取一次本次启动的真实 cid（single-flight，与 initPush 预注册共享同一个 Promise）。
   // 缓存为空时这一步就是唯一来源；缓存非空时这一步用于发现「cid 已变」。
   const fresh = await getPushClientId();
-  if (fresh && fresh !== cached) {
-    console.log("[push] cid 已变化，重新上报绑定");
-    ok = (await reportCid(fresh)) || ok;
-  } else if (!cached && fresh) {
-    ok = (await reportCid(fresh)) || ok;
+  if (generation !== bindingGeneration || unbinding) return false;
+  if (fresh && (fresh !== cached || !ok)) {
+    ok = (await reportCid(fresh, generation)) || ok;
   }
   if (!ok && !cached && !fresh) {
     pushDiagOnce("noCid", "[push] cid 绑定跳过：未取到 cid");
@@ -993,25 +1006,29 @@ export async function syncPushToken(): Promise<boolean> {
  * 同一 cid 已经上报成功过就跳过：避免每次 onShow 都打一次网络请求
  * （onShow 在切后台/回前台时高频触发）。
  */
-async function reportCid(cid: string): Promise<boolean> {
-  if (!cid) return false;
-  if (reportedCid === cid) return true;
+function reportCid(cid: string, generation: number): Promise<boolean> {
+  if (!cid || unbinding || generation !== bindingGeneration || !getAccessToken()) {
+    return Promise.resolve(false);
+  }
+  if (reportedCid === cid) return Promise.resolve(true);
+  const existing = pendingReports.get(cid);
+  if (existing) return existing;
+
+  const task = submitCid(cid, generation);
+  pendingReports.set(cid, task);
+  void task.finally(() => {
+    if (pendingReports.get(cid) === task) pendingReports.delete(cid);
+  });
+  return task;
+}
+
+async function submitCid(cid: string, generation: number): Promise<boolean> {
   try {
-    await pushApi.reportPushToken(
-      cid,
-      getDeviceId(),
-      getPushPlatform(),
-      getPushVendor(),
-    );
+    await pushApi.reportPushToken(cid, getDeviceId(), getPushPlatform(), getPushVendor());
+    if (generation !== bindingGeneration || unbinding) return false;
     reportedCid = cid;
     await syncXiaomiSubscribeState();
-    console.log("[push] cid 绑定成功", {
-      deviceId: getDeviceId(),
-      platform: getPushPlatform(),
-      // 厂商必须上报：服务端据此判断是否下发小米专属字段、
-      // 以及「小米未授权」该不该跳过（详见 utils/device.ts 的 getPushVendor）。
-      vendor: getPushVendor(),
-    });
+    console.log("[push] cid 绑定成功", { platform: getPushPlatform(), vendor: getPushVendor() });
     return true;
   } catch (e) {
     console.warn("[push] cid 绑定失败", e);
@@ -1026,7 +1043,10 @@ async function reportCid(cid: string): Promise<boolean> {
  *   若 reportedCid 不清空，重新登录时 reportCid 会短路、不再上报。
  */
 export async function unbindPushToken(): Promise<void> {
+  unbinding = true;
   try {
+    // 等已发送的绑定完成再解绑，避免旧请求晚于解绑写回设备记录。
+    await Promise.allSettled([...pendingReports.values()]);
     if (pushEnabled() && getAccessToken()) {
       await pushApi.unbindPushToken(getDeviceId());
     }
@@ -1036,6 +1056,7 @@ export async function unbindPushToken(): Promise<void> {
     // 无论解绑成功与否都要复位：解绑失败时后端可能还留着旧绑定行，
     // 此时重新登录仍需重新上报一次，让服务端以新账号为准。
     resetPushTokenBinding();
+    unbinding = false;
   }
 }
 

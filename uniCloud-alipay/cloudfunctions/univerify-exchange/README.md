@@ -81,6 +81,6 @@ curl -X POST "$UNIVERIFY_FUNC_URL" \
 
 ## 六、签名一致性
 
-`index.js` 的 `signParams` 与 `idoltrail-server-main/internal/service/univerify.go`
+`index.js` 的 `signParams` 与 `idoltrail-server/internal/service/univerify.go`
 的 `signParams` 是同一套算法：**参数按 key 升序拼 `k=v&k=v`，HMAC-SHA256，输出小写 hex**。
 改任何一侧都必须同步改另一侧，否则登录会一直报「非法访问」。

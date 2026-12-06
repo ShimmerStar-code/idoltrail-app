@@ -14,14 +14,11 @@ export const GROUPED_SORT: ArtistGroupedSort = 'event_count'
 export const useArtistStore = defineStore('artist', () => {
   const list = ref<PageResult<Artist>>({ total: 0, page: 1, page_size: 20, list: [] })
 
-  // ── 偶像页分组（国家白名单由后端持有，服务端缓存 24h）──
+  // 偶像发现页只展示有有效活动的偶像。
   const groupedList    = ref<Artist[]>([])
   const groupedLoading = ref(true)
   let   groupedFetchedAt = 0
-  // 服务端缓存 24h，但管理端改偶像会主动失效后端缓存，所以这里只要在
-  // 合理间隔内不发重复请求即可。新数据由后端的每日重算 + 管理端失效两条路径提供，
-  // 客户端不需要 30 秒就拉一次（那会把一次 40KB 的响应变成每 30 秒一次）。
-  const GROUPED_STALE_MS = 10 * 60 * 1000
+  const GROUPED_STALE_MS = 5 * 60 * 1000
 
   const detail = ref<ArtistDetail | null>(null)
   const loading = ref(true)
@@ -39,7 +36,7 @@ export const useArtistStore = defineStore('artist', () => {
    * 偶像页分组数据。
    *
    * 走 /artists/grouped/main：国家白名单由后端持有（service.KnownCountries），
-   * 服务端算好后缓存 24h，所有用户拿到的是同一份，客户端不再自己拼 countries。
+   * 服务端短期缓存有效活动偶像，客户端不再自己拼 countries。
    * force=true（onMounted）：始终拉取，显示骨架屏。
    * force=false（onShow）  ：GROUPED_STALE_MS 内有数据则跳过，不触发骨架屏。
    */
@@ -54,13 +51,13 @@ export const useArtistStore = defineStore('artist', () => {
   async function fetchGrouped(per = 9, force = false) {
     if (_groupedInFlight) return _groupedInFlight
     const now   = Date.now()
-    const fresh = groupedList.value.length > 0 && now - groupedFetchedAt < GROUPED_STALE_MS
+    const fresh = groupedFetchedAt > 0 && now - groupedFetchedAt < GROUPED_STALE_MS
     if (!force && fresh) return
     if (groupedList.value.length === 0) groupedLoading.value = true
     const task = (async () => {
       try {
         const res = await artistApi.grouped(per, { main: true, sort: GROUPED_SORT })
-        groupedList.value = res.list
+        groupedList.value = res.list.filter((artist) => (artist.event_count ?? 0) > 0)
         groupedFetchedAt  = Date.now()
       } finally {
         groupedLoading.value = false

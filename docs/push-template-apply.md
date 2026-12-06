@@ -277,9 +277,9 @@
 | `UNIPUSH_XM_TEMPLATE_REMINDER` | T6 | —（新增角色） |
 | `UNIPUSH_XM_TEMPLATE_AUDIT_RESULT` | T7 | `UNIPUSH_XM_TEMPLATE_AUDIT_PASS`/`_REJECT`（M12854/55） |
 
-> 落地需要同步改 `idoltrail-server-main/internal/service/notification_xiaomi.go` 的
+> 落地需要同步改 `idoltrail-server/internal/service/notification_xiaomi.go` 的
 > 角色→模板映射（按通知类型 + 订阅关系查新角色表）与两处云函数副本
-> （`idoltrail-app/uniCloud-alipay/...` 与 `idoltrail-server-main/unicloud/...` 必须逐字节一致）。
+> （`idoltrail-app/uniCloud-alipay/...` 与 `idoltrail-server/unicloud/...` 必须逐字节一致）。
 
 ---
 

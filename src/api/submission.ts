@@ -2,7 +2,7 @@
 //
 //   POST   /submissions/upload   上传海报图（multipart，字段名 file）
 //   POST   /submissions          提交上报
-//   GET    /submissions/mine     我的上报列表
+//   GET    /submissions/mine     我的情报列表
 //
 // 全部需要登录。
 import { request } from '@/utils/request'
@@ -51,7 +51,7 @@ export const submissionApi = {
     return request<{ id: number; status: string }>(`/submissions/${id}`, { method: 'DELETE' })
   },
 
-  /** 我的上报列表，看自己那条线索有没有被采纳。 */
+  /** 我的情报列表，看自己那条线索有没有被采纳。 */
   mine(page = 1, pageSize = 20): Promise<SubmissionListResult> {
     return request<SubmissionListResult>(`/submissions/mine?page=${page}&page_size=${pageSize}`)
   },

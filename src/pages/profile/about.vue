@@ -127,6 +127,7 @@ const contactLogoSrc = ref(ossResize(CONTACT_LOGO_RAW, 120, 120));
 function onContactLogoError() {
   contactLogoSrc.value = "";
 }
+
 /**
  * 版本渠道标签：按**当前生效的接口地址**判定
  * （指向正式环境 idoltrail.com ⇒ 正式版，其余 ⇒ 测试版）。
@@ -149,20 +150,19 @@ function refreshVersionLabel() {
   });
 }
 
-
 onMounted(() => {
   statusBarHeight.value = getStatusBarHeight();
-  // 运行时版本（plus.runtime.version），比包内常量准：
+  // 优先读取业务 App 的运行时版本，调试构建使用包内版本：
   // 包内常量是**发版那一刻**的快照，用户装的包可能比它新或旧。
-  refreshVersionLabel();
   currentVersion.value = getAppVersion();
+  refreshVersionLabel();
 });
 
 onShow(() => {
   privacyVersion.value = getEffectiveVersion("privacy_policy");
+  agreementVersion.value = getEffectiveVersion("user_agreement");
   // 从调试页切完地址返回时，标签要跟着变（正式版 ⇄ 测试版）
   refreshVersionLabel();
-  agreementVersion.value = getEffectiveVersion("user_agreement");
 });
 
 function goAgreement(type: "privacy_policy" | "user_agreement") {
@@ -409,6 +409,7 @@ function sendFeedback() {
   padding: 2rpx 12rpx;
   border-radius: 100rpx;
   font-size: 20rpx;
+  line-height: 1.6;
 }
 /* 正式版：当前接口指向正式环境 */
 .version-tag--release {
@@ -417,7 +418,6 @@ function sendFeedback() {
 }
 /* 测试版：当前接口指向测试服/其它非正式环境 */
 .version-tag--test {
-  line-height: 1.6;
   color: #b8860b;
   background: rgba(255, 214, 102, 0.2);
 }

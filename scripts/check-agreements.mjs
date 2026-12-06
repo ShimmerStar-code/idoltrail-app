@@ -33,7 +33,7 @@
  * 用法：
  *   npm run check:agreements
  *
- * CI 中若不存在同级后端仓库（../idoltrail-server-main），跨仓那一项自动跳过，
+ * CI 中若不存在同级后端仓库（../idoltrail-server），跨仓那一项自动跳过，
  * 只校验 App 仓内的版本锁与静态 HTML 同源。
  */
 import { existsSync, readFileSync } from 'node:fs'
@@ -50,9 +50,13 @@ import {
 const LOCKED_VERSION = 'v1.0.0'
 
 /** 服务端 content.json 路径（跨仓，CI 中可能不存在） */
+//
+// ⚠️ 目录名是 idoltrail-server（**不是** idoltrail-server-main）。
+//    写错时 existsSync 判定为「缺仓」⇒ 跨仓同源校验**静默跳过**，
+//    协议正文三处是否一致就完全靠人工自觉了。
 const SERVER_CONTENT = path.resolve(
   root,
-  '../idoltrail-server-main/internal/agreements/content.json',
+  '../idoltrail-server/internal/agreements/content.json',
 )
 
 const problems = []

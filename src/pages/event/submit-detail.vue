@@ -9,8 +9,8 @@
   五种情报类型（target_type）:
     event         新建活动（参演偶像 / 场馆 / 场次）
     event_session 给已有活动新增场次
-    artist        新建偶像
-    venue         新建场馆
+    artist        新建偶像，填写后直接提交
+    venue         新建场馆，填写后直接提交
     correction    信息修正（改一条**已有记录**的字段，见 utils/correctionDraft.ts）
 
   流程（用户视角的顺序）:
@@ -33,10 +33,7 @@
      （错误写进了 errors.venues，而那个 key 全仓没有渲染处）。
      现在：每个卡片自带错误位 + 步骤顶部再兜一条横幅，两处都不可能漏。
 
-  2. **证据（图片）是所有情报的必备项**。
-     早期版本只有「快速上报」通道有图，结构化通道（真正写进公开库的那条）
-     反而没有证据 ⇒ 运营点开一条「加场次」情报屏幕上什么都没有。
-     现在证据图统一放在最后一步，所有通道都要给。
+  2. 活动和场次人工审核，来源可用链接、截图或补充说明。
 
   3. **城市不手打，国家自动带出**。
      CityPicker 产出的是库内真实写法（英文），手打筛不出活动；
@@ -48,11 +45,40 @@
       <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
         <uni-icons type="left" size="large" color="#333" @click="goBack" />
         <text class="nav-title">{{ navTitle }}</text>
-        <view class="nav-placeholder" />
+        <text class="nav-link" @tap="goMySubmissions">{{ t('submissions.title') }}</text>
       </view>
 
       <!-- 类型选择（没带 type 参数时的第一屏） -->
-      <scroll-view v-if="!draft.target_type" scroll-y class="scroll-body">
+      <scroll-view v-if="!draft.target_type || offerResume" scroll-y class="scroll-body">
+        <view class="card quick-entry" @click="goQuickSubmit">
+          <view class="card-head">
+            <text class="card-title">{{ t('submit.goQuick') }}</text>
+            <uni-icons type="right" size="14" color="#8c5c00" />
+          </view>
+          <text class="card-desc">{{ t('submit.quickHint') }}</text>
+        </view>
+
+        <!--
+          我的情报：提交后的**唯一回执入口**（个人中心刻意不放，见 goMySubmissions 注释）。
+          放在首屏而不是只留导航栏右侧那个小字链接 —— 提交完的用户最关心
+          「有没有被收录」，入口必须一眼看得见。
+        -->
+        <view class="card" @click="goMySubmissions">
+          <view class="card-head">
+            <text class="card-title">{{ t('submissions.title') }}</text>
+            <uni-icons type="right" size="14" color="#777" />
+          </view>
+          <text class="card-desc">{{ t('submissions.entryHint') }}</text>
+        </view>
+
+        <view v-if="offerResume" class="card" @click="resumeDraft">
+          <view class="card-head">
+            <text class="card-title">{{ t('submit.resumeDetailedDraft') }}</text>
+            <uni-icons type="right" size="14" color="#777" />
+          </view>
+          <text v-if="draft.event.title || draft.target.title" class="card-desc">{{ draft.event.title || draft.target.title }}</text>
+        </view>
+
         <view class="card">
           <view class="card-head">
             <text class="card-title">{{ t('submit.typeTitle') }}</text>
@@ -75,13 +101,6 @@
               </view>
               <uni-icons type="right" size="12" color="#ccc" />
             </view>
-          </view>
-        </view>
-
-        <view class="card">
-          <text class="card-desc">{{ t('submit.quickHint') }}</text>
-          <view class="quick-link" @click="goQuickSubmit">
-            <text class="quick-link-text">{{ t('submit.goQuick') }}</text>
           </view>
         </view>
 
@@ -122,69 +141,19 @@
               <view v-if="draft.event.artists.length" class="chip-list">
                 <view v-for="(a, i) in draft.event.artists" :key="i" class="chip">
                   <text class="chip-text">{{ a.artist_name }}</text>
-                  <text v-if="a.is_new" class="chip-tag">{{ t('submit.chipNew') }}</text>
+                  <text v-if="!a.artist_id" class="chip-tag" @tap="openArtistPicker(i)">{{ t('submit.chooseAgain') }}</text>
                   <text class="chip-del" @click="removeArtist(i)">✕</text>
                 </view>
               </view>
 
               <view class="btn-row">
-                <view class="btn btn--ghost" @click="openArtistPicker">
+                <view class="btn btn--ghost" @click="openArtistPicker()">
                   <text class="btn-text">{{ t('submit.artistsFromLib') }}</text>
                 </view>
-                <view class="btn btn--ghost" @click="showNewArtist = !showNewArtist">
-                  <text class="btn-text">{{ t('submit.artistsCreate') }}</text>
-                </view>
+
               </view>
 
-              <view v-if="showNewArtist" class="new-block">
-                <view class="inline-hint">
-                  <text class="inline-hint-text">{{ t('submit.newArtistHint') }}</text>
-                </view>
-                <view class="field">
-                  <text class="field-label">{{ t('submit.fieldName') }}</text>
-                  <FieldEditor
-                    kind="text"
-                    :value="newArtist.name"
-                    :placeholder="t('submit.phArtistName')"
-                    :maxlength="60"
-                    :error="errors.newArtist"
-                    @update:value="newArtist.name = $event"
-                  />
-                </view>
-                <view class="field">
-                  <text class="field-label">{{ t('submit.fieldTypeGeneric') }}</text>
-                  <FieldEditor
-                    kind="enum"
-                    :value="newArtist.type"
-                    :options="artistTypeOptions"
-                    :placeholder="t('submit.pickType')"
-                    @update:value="newArtist.type = $event"
-                  />
-                </view>
-                <view class="field">
-                  <text class="field-label">{{ t('submit.fieldGender') }}</text>
-                  <FieldEditor
-                    kind="enum"
-                    :value="newArtist.gender"
-                    :options="genderOptions"
-                    :placeholder="t('submit.pickType')"
-                    @update:value="newArtist.gender = $event"
-                  />
-                </view>
-                <view class="field">
-                  <text class="field-label">{{ t('submit.fieldCountry') }}</text>
-                  <FieldEditor
-                    kind="text"
-                    :value="newArtist.country"
-                    :placeholder="t('submit.phCountry')"
-                    :maxlength="2"
-                    @update:value="newArtist.country = $event"
-                  />
-                </view>
-                <view class="btn btn--primary btn--block" @click="addNewArtist">
-                  <text class="btn-text btn-text--light">{{ t('submit.artistsAdd') }}</text>
-                </view>
-              </view>
+
             </view>
 
             <!-- 已备场馆 -->
@@ -198,40 +167,20 @@
               <view v-if="draft.venues.length" class="chip-list">
                 <view v-for="(v, i) in draft.venues" :key="i" class="chip">
                   <text class="chip-text">{{ v.name }}</text>
-                  <text v-if="v.is_new" class="chip-tag">{{ t('submit.chipNew') }}</text>
+                  <text v-if="!v.place_id" class="chip-tag" @tap="openVenuePicker(i)">{{ t('submit.chooseAgain') }}</text>
                   <text class="chip-del" @click="removeVenue(i)">✕</text>
                 </view>
               </view>
               <text v-if="errors.venues" class="field-error field-error--block">{{ errors.venues }}</text>
 
               <view class="btn-row">
-                <view class="btn btn--ghost" @click="openVenuePicker">
+                <view class="btn btn--ghost" @click="openVenuePicker()">
                   <text class="btn-text">{{ t('submit.venuesFromLib') }}</text>
                 </view>
-                <view class="btn btn--ghost" @click="showNewVenue = !showNewVenue">
-                  <text class="btn-text">{{ t('submit.venuesCreate') }}</text>
-                </view>
+
               </view>
 
-              <view v-if="showNewVenue" class="new-block">
-                <view class="inline-hint">
-                  <text class="inline-hint-text">{{ t('submit.newVenueHint') }}</text>
-                </view>
-                <VenueFieldCard
-                  v-model="newVenue"
-                  :title="t('submit.venueNewTitle')"
-                  :field-errors="{
-                    city: errors.newVenueCity,
-                    name: errors.newVenueName,
-                    address: errors.newVenueAddress,
-                  }"
-                  @pick-city="openNewVenueCityPicker"
-                />
-                <view class="btn btn--primary btn--block" @click="addNewVenue">
-                  <text class="btn-text btn-text--light">{{ t('submit.venuesAdd') }}</text>
-                </view>
-                <text v-if="errors.newVenue" class="field-error field-error--block">{{ errors.newVenue }}</text>
-              </view>
+
             </view>
           </template>
 
@@ -350,17 +299,20 @@
               <view v-if="draft.target.id" class="target-card">
                 <view class="target-info">
                   <text class="target-title">{{ draft.target.title || t('submit.unnamedActivity') }}</text>
-                  <text class="target-sub">{{ t('submit.targetDates') }}{{ existingDates.length ? existingDates.join('、') : '-' }}</text>
+                  <text class="target-sub">{{ t('submit.targetDates') }}{{ targetLoading ? t('submit.loadingTarget') : existingDates.length ? existingDates.join('、') : '-' }}</text>
                 </view>
-                <view class="target-change" @click="openEventPicker">
+                <view v-if="!entryEventId" class="target-change" @click="openEventPicker">
                   <text class="target-change-text">{{ t('submit.targetChange') }}</text>
                 </view>
               </view>
 
-              <view v-else class="btn btn--ghost btn--block" @click="openEventPicker">
+              <view v-else-if="!entryEventId" class="btn btn--ghost btn--block" @click="openEventPicker">
                 <text class="btn-text">{{ t('submit.targetSearch') }}</text>
               </view>
 
+              <view v-if="!targetLoading && !targetReady && (entryEventId || draft.target.id)" class="btn btn--ghost btn--block" @click="loadTargetEvent(entryEventId || draft.target.id)">
+                <text class="btn-text">{{ t('submit.targetRetry') }}</text>
+              </view>
               <text class="card-desc">{{ t('submit.targetDesc') }}</text>
               <text v-if="errors.target" class="field-error field-error--block">{{ errors.target }}</text>
             </view>
@@ -412,83 +364,15 @@
                 <text class="card-title">{{ t('submit.stepArtist') }}</text>
                 <text class="card-tip">{{ t('submit.requiredTag') }}</text>
               </view>
-              <view class="field">
-                <text class="field-label">{{ t('submit.fieldName') }}</text>
-                <FieldEditor
-                  kind="text"
-                  :value="draft.artist.name"
-                  :placeholder="t('submit.phArtistName')"
-                  :maxlength="60"
-                  :error="errors.artistName"
-                  @update:value="draft.artist.name = $event"
-                />
-              </view>
-              <!-- 头像：选完即上传（草稿里存 URL，重进页面不用重传） -->
-              <view class="field">
-                <text class="field-label">{{ t('submit.fieldAvatar') }}</text>
-                <view class="img-grid">
-                  <view v-if="draft.artist.avatar_url" class="img-item">
-                    <image class="img-preview" :src="draft.artist.avatar_url" mode="aspectFill" />
-                    <view class="img-del" @click="draft.artist.avatar_url = ''">
-                      <text class="img-del__x">✕</text>
-                    </view>
-                  </view>
-                  <view v-else class="img-item img-add" @click="pickAvatar">
-                    <uni-icons type="plusempty" size="20" color="#bbb" />
-                    <text class="img-add__text">{{ avatarUploading ? t('submit.uploading') : t('submit.uploadAvatar') }}</text>
-                  </view>
-                </view>
-              </view>
-              <view class="field">
-                <text class="field-label">{{ t('submit.fieldSortName') }}</text>
-                <FieldEditor
-                  kind="text"
-                  :value="draft.artist.sort_name"
-                  :placeholder="t('submit.phSortName')"
-                  :maxlength="60"
-                  @update:value="draft.artist.sort_name = $event"
-                />
-              </view>
-              <view class="field">
-                <text class="field-label">{{ t('submit.fieldTypeGeneric') }}</text>
-                <FieldEditor
-                  kind="enum"
-                  :value="draft.artist.type"
-                  :options="artistTypeOptions"
-                  :placeholder="t('submit.pickType')"
-                  @update:value="draft.artist.type = $event"
-                />
-              </view>
-              <view class="field">
-                <text class="field-label">{{ t('submit.fieldGender') }}</text>
-                <FieldEditor
-                  kind="enum"
-                  :value="draft.artist.gender"
-                  :options="genderOptions"
-                  :placeholder="t('submit.pickType')"
-                  @update:value="draft.artist.gender = $event"
-                />
-              </view>
-              <view class="field">
-                <text class="field-label">{{ t('submit.fieldCountry') }}</text>
-                <FieldEditor
-                  kind="text"
-                  :value="draft.artist.country"
-                  :placeholder="t('submit.phCountry')"
-                  :maxlength="2"
-                  @update:value="draft.artist.country = $event"
-                />
-              </view>
-              <view class="field">
-                <text class="field-label">{{ t('submit.fieldDesc') }}</text>
-                <FieldEditor
-                  kind="textarea"
-                  :value="draft.artist.description"
-                  :placeholder="t('submit.phOptional')"
-                  :maxlength="300"
-                  @update:value="draft.artist.description = $event"
-                />
-              </view>
+              <ArtistFieldCard
+                :model-value="draft.artist"
+                :name-error="errors.artistName"
+                :avatar-error="errors.avatar"
+                :avatar-uploading="avatarUploading"
+                @update:model-value="Object.assign(draft.artist, $event)"
+                @pick-avatar="pickAvatar()"
+                @pick-member="openGroupMemberPicker"
+              />
             </view>
           </template>
 
@@ -508,61 +392,7 @@
 
           <!-- ── 预览并提交 ── -->
           <template v-else-if="stepKey === 'preview'">
-            <!--
-              新建偶像 / 新建场馆：**没有「活动详情页」可预览**
-              ⇒ 就地渲染一份资料卡（硬套活动详情页会渲染出一个无场次、无艺人的空活动）。
-            -->
-            <view v-if="draft.target_type === 'artist'" class="card">
-              <view class="card-head">
-                <text class="card-title">{{ t('submit.previewArtistTitle') }}</text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldName') }}</text>
-                <text class="review-value">{{ draft.artist.name || t('submit.reviewNoneName') }}</text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldTypeGeneric') }}</text>
-                <text class="review-value">{{ artistTypeLabel(draft.artist.type) || '-' }}</text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldGender') }}</text>
-                <text class="review-value">{{ artistGenderLabel(draft.artist.gender) || '-' }}</text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldCountry') }}</text>
-                <text class="review-value">{{ draft.artist.country || '-' }}</text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldDesc') }}</text>
-                <text class="review-value">{{ draft.artist.description || '-' }}</text>
-              </view>
-            </view>
-
-            <view v-else-if="draft.target_type === 'venue'" class="card">
-              <view class="card-head">
-                <text class="card-title">{{ t('submit.previewVenueTitle') }}</text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldVenueName') }}</text>
-                <text class="review-value">{{ draft.venue.name || t('submit.reviewNoneName') }}</text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldCity') }}</text>
-                <text class="review-value">
-                  {{ draft.venue.city_label || draft.venue.city || '-' }}
-                </text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldTypeGeneric') }}</text>
-                <text class="review-value">{{ venueTypeLabel(draft.venue.type) || '-' }}</text>
-              </view>
-              <view class="review-block">
-                <text class="review-label">{{ t('submit.fieldAddress') }}</text>
-                <text class="review-value">{{ draft.venue.address || '-' }}</text>
-              </view>
-            </view>
-
-            <view v-else class="card">
+            <view class="card">
               <view class="card-head">
                 <text class="card-title">{{ t('submit.previewTitle') }}</text>
               </view>
@@ -586,24 +416,8 @@
                 <text class="review-label">{{ t('submit.reviewTarget') }}</text>
                 <text class="review-value">{{ draft.target.title || t('submit.reviewNonePick') }}</text>
               </view>
-              <view v-if="draft.target_type === 'artist'" class="review-block">
-                <text class="review-label">{{ t('submit.reviewArtist') }}</text>
-                <text class="review-value">{{ draft.artist.name || t('submit.reviewNoneName') }}</text>
-              </view>
-              <view v-if="draft.target_type === 'venue'" class="review-block">
-                <text class="review-label">{{ t('submit.reviewVenue') }}</text>
-                <text class="review-value">
-                  {{ draft.venue.name || t('submit.reviewNoneName') }}
-                  <text v-if="draft.venue.city_label" class="review-sub">· {{ draft.venue.city_label }}</text>
-                </text>
-              </view>
             </view>
 
-            <!--
-              证据图：所有情报的必备项。
-              ⚠️ 早期版本只有「快速上报」通道有图，结构化通道（真正写进公开库的
-              那条）反而没有证据 ⇒ 运营点开一条「加场次」情报屏幕上什么都没有。
-            -->
             <view class="card">
               <EvidenceUploader
                 v-model="draft.images"
@@ -612,22 +426,27 @@
                 :title="t('submit.evidenceTitle')"
                 :hint="t('submit.evidenceHint')"
                 @error="onEvidenceError"
+                @uploading="evidenceUploading = $event"
               />
               <text v-if="errors.images" class="field-error field-error--block">{{ errors.images }}</text>
             </view>
 
-            <!-- 说明 / 原因 + 来源链接 -->
             <view class="card">
-              <ReasonCard
-                v-model:reason="draft.note"
-                v-model:source-url="draft.source_url"
-                :title="t('submit.noteTitle')"
-                :error="errors.note"
+              <view class="card-head">
+                <text class="card-title">{{ t('submit.sourceUrlLabel') }}</text>
+                <text class="card-tip">{{ t('submit.phOptional') }}</text>
+              </view>
+              <FieldEditor
+                kind="text"
+                :value="draft.source_url"
+                :placeholder="t('submit.phSourceUrl')"
+                :maxlength="500"
+                @update:value="draft.source_url = $event"
               />
             </view>
 
             <view class="card">
-              <text class="card-desc">{{ DISCLAIMER_SHORT }}{{ t('submit.contributorNotice') }}</text>
+              <text class="card-desc">{{ t('submit.contributorNotice') }}</text>
             </view>
 
             <view class="bottom-spacer" />
@@ -636,17 +455,18 @@
 
         <!-- 底部操作条 -->
         <view class="submit-bar">
+          <view v-if="isDirectEntity && !submitted" class="direct-submit-note">{{ t('submit.directHint') }}</view>
           <view class="submit-row">
             <template v-if="submitted">
               <view class="btn btn--ghost btn--block">
-                <text class="btn-text">{{ t('submit.submitSuccess') }}</text>
+                <text class="btn-text">{{ submissionSuccess }}</text>
               </view>
             </template>
             <template v-else>
               <view v-if="step > 0" class="btn btn--ghost btn--half" @click="prevStep">
                 <text class="btn-text">{{ t('submit.prev') }}</text>
               </view>
-              <view class="btn btn--primary btn--half" @click="nextStep">
+              <view class="btn btn--primary" :class="isDirectEntity ? 'btn--block' : 'btn--half'" @click="nextStep">
                 <text class="btn-text btn-text--light">
                   {{ isLastStep ? (submitting ? t('submit.submitting') : t('submit.submit')) : t('submit.next') }}
                 </text>
@@ -670,7 +490,6 @@
           :exclude-ids="pickerExcludeIds"
           @update:visible="pickerVisible = $event"
           @pick="onEntityPick"
-          @create="onEntityCreate"
         />
       </template>
     </view>
@@ -680,16 +499,16 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { onLoad, onHide } from '@dcloudio/uni-app'
+import { onBackPress, onLoad, onHide } from '@dcloudio/uni-app'
 import PageLayout from '@/components/PageLayout/index.vue'
 import SubmitSteps from '@/components/SubmitSteps/index.vue'
 import SessionFieldCard from '@/components/SessionFieldCard/index.vue'
 import VenueFieldCard from '@/components/VenueFieldCard/index.vue'
+import ArtistFieldCard from '@/components/ArtistFieldCard/index.vue'
 import FieldEditor from '@/components/FieldEditor/index.vue'
 import EntityPicker from '@/components/EntityPicker/index.vue'
 import CityPicker from '@/components/CityPicker/index.vue'
 import EvidenceUploader from '@/components/EvidenceUploader/index.vue'
-import ReasonCard from '@/components/ReasonCard/index.vue'
 import { submissionApi } from '@/api/submission'
 import { eventApi } from '@/api/event'
 import { searchApi } from '@/api/search'
@@ -698,13 +517,9 @@ import { getNavBarMetrics } from '@/utils/system'
 import { goBackOrTab } from '@/utils/pages'
 import { getKv, setKv, removeKv } from '@/utils/kv'
 import { savePreviewSnapshot } from '@/utils/submissionPreview'
-import { DISCLAIMER_SHORT } from '@/constants/disclaimer'
 import { EVENT_TYPE_OPTIONS } from '@/constants/eventMeta'
 import { formatCity } from '@/constants/cities'
 import {
-  ARTIST_GENDER_OPTIONS,
-  ARTIST_TYPE_OPTIONS,
-  PLACE_TYPE_OPTIONS,
   SUBMISSION_TARGET_LABEL,
 } from '@/constants/submissionMeta'
 import type {
@@ -733,7 +548,14 @@ const LEGACY_DRAFT_KEY = 'submission:draft:v2'
  *    不分区的话，同一台设备换了账号就能看到上一个人的情报内容。
  *    （快速上报那边一直按 userId 分区，这里之前漏了。）
  */
-const DRAFT_KEY = computed(() => `${DRAFT_KEY_PREFIX}:${userStore.user?.id || 0}`)
+const entryEventId = ref('')
+const targetReady = ref(false)
+const targetLoading = ref(false)
+const draftReady = ref(false)
+const generalDraftKey = computed(() => `${DRAFT_KEY_PREFIX}:${userStore.user?.id || 0}`)
+const DRAFT_KEY = computed(() => entryEventId.value
+  ? `${generalDraftKey.value}:event_session:${entryEventId.value}`
+  : generalDraftKey.value)
 /** 结构化情报最多 9 张证据图（与服务端 model.SubmissionMaxStructuredImages 对齐） */
 const MAX_IMAGES = 9
 /** 单条情报最多 10 个场次（与服务端 model.SubmissionMaxStructuredSessions 对齐） */
@@ -777,7 +599,7 @@ const TYPE_OPTIONS: { value: SubmissionTargetType; label: string; desc: string; 
  *
  * `event`：偶像与场馆 → 活动信息 → 演出场次 → 预览提交
  * `event_session`：选择活动 → 场馆 → 演出场次 → 预览提交
- * `artist` / `venue`：填资料 → 预览提交
+ * `artist` / `venue`：填写资料后直接提交
  */
 const STEPS: Record<SubmissionTargetType, { key: string; label: string }[]> = {
   '': [],
@@ -795,20 +617,14 @@ const STEPS: Record<SubmissionTargetType, { key: string; label: string }[]> = {
     { key: 'sessions', label: t('submit.stepSessions') },
     { key: 'preview', label: t('submit.stepPreview') },
   ],
-  artist: [
-    { key: 'artist', label: t('submit.stepArtist') },
-    { key: 'preview', label: t('submit.stepPreview') },
-  ],
-  venue: [
-    { key: 'venue', label: t('submit.stepVenue') },
-    { key: 'preview', label: t('submit.stepPreview') },
-  ],
+  artist: [{ key: 'artist', label: t('submit.stepArtist') }],
+  venue: [{ key: 'venue', label: t('submit.stepVenue') }],
 }
 
 /* ── 状态 ──────────────────────────────────────────────────────────── */
 
 function emptyArtist(): DraftArtist {
-  return { name: '', sort_name: '', type: '', gender: '', country: '', description: '', avatar_url: '' }
+  return { name: '', sort_name: '', type: '', gender: '', country: '', description: '', avatar_url: '', aliases: [], member_ids: [], member_names: [] }
 }
 
 function emptyVenue(): DraftVenue {
@@ -820,8 +636,10 @@ function emptyVenue(): DraftVenue {
     country: '',
     type: '',
     address: '',
+    official_url: '',
     latitude: 0,
     longitude: 0,
+    aliases: [],
   }
 }
 
@@ -869,15 +687,21 @@ const draft = reactive<DraftSubmission>({
 const step = ref(0)
 const submitting = ref(false)
 /** 提交成功后锁住按钮：防止用户连点重复提交（服务端也会拒，但体验差） */
+const isDirectEntity = computed(() => draft.target_type === 'artist' || draft.target_type === 'venue')
 const submitted = ref(false)
+const publishedOnSubmit = ref(false)
+const submissionSuccess = computed(() => t(publishedOnSubmit.value ? 'submit.directSuccess' : 'submit.submitSuccess'))
 /** 滚动区位置：出错时拉回顶部（否则错误横幅在屏幕外） */
 const scrollTop = ref(0)
 const uploading = ref(false)
+const evidenceUploading = ref(false)
 /** 正在跳预览（防止连点） */
 const previewOpening = ref(false)
 /** 偶像头像的上传中状态（与海报分开，避免两个按钮互相锁） */
 const avatarUploading = ref(false)
 const restored = ref(false)
+const offerResume = ref(false)
+const canChooseType = ref(false)
 /**
  * 错误集合。
  *
@@ -886,15 +710,10 @@ const restored = ref(false)
  *    其余 key 是字段级的，就地显示在对应卡片上。
  */
 const errors = reactive<Record<string, string>>({})
-const showNewArtist = ref(false)
-const newArtist = reactive<DraftArtist>(emptyArtist())
-const showNewVenue = ref(false)
-const newVenue = ref<DraftVenue>(emptyVenue())
-
 const cityPickerVisible = ref(false)
 const cityPickerSelected = ref('')
 /** 正在选城市的对象 */
-const cityTarget = ref<{ kind: 'session'; index: number } | { kind: 'new-venue' } | { kind: 'venue' }>(
+const cityTarget = ref<{ kind: 'session'; index: number } | { kind: 'venue' }>(
   { kind: 'venue' },
 )
 
@@ -902,7 +721,7 @@ const pickerVisible = ref(false)
 const pickerKind = ref<'artist' | 'venue' | 'event'>('artist')
 const pickerExcludeIds = ref<string[]>([])
 /** EntityPicker 选中的对象要放到哪里 */
-const pickerTarget = ref<'artist' | 'venue-list' | 'event'>('artist')
+const pickerTarget = ref<'artist' | 'artist-members' | 'venue-list' | 'event'>('artist')
 
 /** 目标活动已有的演出日期（查重用） */
 const existingDates = ref<string[]>([])
@@ -1001,30 +820,11 @@ const typeLabel = computed(() => {
 const eventTypeOptions = computed(() =>
   EVENT_TYPE_OPTIONS.map((o) => ({ label: o.label, value: o.code })),
 )
-const artistTypeOptions = computed(() =>
-  ARTIST_TYPE_OPTIONS.map((o) => ({ label: t(o.labelKey), value: o.value })),
-)
-const genderOptions = computed(() =>
-  ARTIST_GENDER_OPTIONS.map((o) => ({ label: t(o.labelKey), value: o.value })),
-)
-
-/** 枚举值 → 展示文案（预览卡用：用户填的是枚举 code，不是中文） */
-function artistTypeLabel(value: string) {
-  return artistTypeOptions.value.find((o) => o.value === value)?.label || ''
-}
-function artistGenderLabel(value: string) {
-  return genderOptions.value.find((o) => o.value === value)?.label || ''
-}
-function venueTypeLabel(value: string) {
-  const hit = PLACE_TYPE_OPTIONS.find((o) => o.value === value)
-  return hit ? t(hit.labelKey) : ''
-}
-
 /* ── 生命周期 ──────────────────────────────────────────────────────── */
 
 onLoad(async (query) => {
   // ⚠️ 登录门槛（2026-12 补）：结构化情报必须挂到具体用户身上
-  //    （要能追溯、要能发星币、要能在「我的上报」里找到）。
+  //    （要能追溯、要能发星币、要能在「我的情报」里找到）。
   //    此前只在各入口用 requireLogin 拦 ⇒ 直接打开这条路由会一路填到提交才 401，
   //    表现是「填了半天点提交被踢去登录」。
   if (!userStore.isLoggedIn) {
@@ -1042,12 +842,28 @@ onLoad(async (query) => {
 
 /** 恢复草稿 + 处理入口参数（登录通过后也会走这里） */
 async function initPage(query?: Record<string, string | undefined>) {
+  const type = String(query?.type || '') as SubmissionTargetType
+  canChooseType.value = !type
+  const requestedId = String(query?.eventId || '')
+  entryEventId.value = type === 'event_session' && /^[1-9]\d*$/.test(requestedId) ? requestedId : ''
+
   let saved = await getKv<DraftSubmission>(DRAFT_KEY.value)
-  // 兼容：草稿 key 改成按用户分区之前存的老草稿（submission:draft:v2）
-  // ⇒ 找到就搬过来（搬完删掉老的，避免下次又搬）。
-  if (!saved) {
+  if (entryEventId.value) {
+    const matchesEntry = (item?: DraftSubmission | null) =>
+      item?.target_type === 'event_session' && String(item.target?.id) === entryEventId.value
+    if (!matchesEntry(saved)) {
+      saved = null
+      const general = await getKv<DraftSubmission>(generalDraftKey.value)
+      if (general && matchesEntry(general)) {
+        // Migrate only a draft for this same activity. Other drafts stay at their existing key.
+        await setKv(DRAFT_KEY.value, general)
+        await removeKv(generalDraftKey.value)
+        saved = general
+      }
+    }
+  } else if (!saved) {
     const legacy = await getKv<DraftSubmission>(LEGACY_DRAFT_KEY)
-    if (legacy && legacy.target_type) {
+    if (legacy?.target_type) {
       saved = legacy
       await setKv(DRAFT_KEY.value, legacy)
       await removeKv(LEGACY_DRAFT_KEY)
@@ -1058,6 +874,11 @@ async function initPage(query?: Record<string, string | undefined>) {
     // 旧草稿没有 venues 字段 ⇒ 补一个空数组，避免后续 .push 报错
     if (!Array.isArray(draft.venues)) draft.venues = []
     if (!Array.isArray(draft.images)) draft.images = []
+    if (!Array.isArray(draft.artist.aliases)) draft.artist.aliases = []
+    if (!Array.isArray(draft.artist.member_ids)) draft.artist.member_ids = []
+    if (!Array.isArray(draft.artist.member_names)) draft.artist.member_names = []
+    if (!Array.isArray(draft.venue.aliases)) draft.venue.aliases = []
+    if (typeof draft.venue.official_url !== 'string') draft.venue.official_url = ''
     if (typeof draft.source_url !== 'string') draft.source_url = ''
     // 旧草稿的场馆/场次没有 city_label ⇒ 补上（否则显示会空）
     for (const v of draft.venues) {
@@ -1069,17 +890,21 @@ async function initPage(query?: Record<string, string | undefined>) {
     step.value = Math.min(saved.step || 0, Math.max(0, (STEPS[saved.target_type] || []).length - 1))
     restored.value = true
   }
-  const type = String(query?.type || '') as SubmissionTargetType
-  if (type && type !== draft.target_type) {
-    draft.target_type = type
-    step.value = 0
-    if (type === 'event_session' && query?.eventId) {
-      await loadTargetEvent(String(query.eventId))
+  offerResume.value = !!saved && !type && !entryEventId.value
+  if (entryEventId.value) {
+    draft.target_type = 'event_session'
+    if (!saved) step.value = 0
+    await loadTargetEvent(entryEventId.value)
+  } else {
+    if (type && type !== draft.target_type) {
+      resetDraft()
+      draft.target_type = type
+    }
+    if (!offerResume.value && draft.target_type === 'event_session' && draft.target.id) {
+      await loadTargetEvent(draft.target.id)
     }
   }
-  if (draft.target_type === 'event_session' && draft.target.id) {
-    await loadTargetEvent(draft.target.id)
-  }
+  draftReady.value = true
 }
 
 onHide(() => {
@@ -1088,19 +913,25 @@ onHide(() => {
 
 /* ── 草稿 ──────────────────────────────────────────────────────────── */
 
-async function saveDraft() {
-  if (!draft.target_type) return
-  // 没有实质内容就不存，免得下次进来是空表单
-  const hasContent =
+function hasDraftContent() {
+  return Boolean(
     draft.event.title ||
     draft.event.artists.length ||
     draft.venues.length ||
     draft.sessions.length ||
     draft.artist.name ||
     draft.venue.name ||
+    draft.venue.city ||
+    draft.venue.type ||
+    draft.venue.address ||
     draft.note ||
-    draft.images.length
-  if (!hasContent) return
+    draft.source_url ||
+    draft.images.length,
+  )
+}
+
+async function saveDraft() {
+  if (!draftReady.value || !draft.target_type || submitted.value || submitting.value || !hasDraftContent()) return
   draft.step = step.value
   await setKv(DRAFT_KEY.value, JSON.parse(JSON.stringify(draft)))
 }
@@ -1109,6 +940,10 @@ async function discardDraft() {
   await removeKv(DRAFT_KEY.value)
   restored.value = false
   resetDraft()
+  if (entryEventId.value) {
+    draft.target_type = 'event_session'
+    await loadTargetEvent(entryEventId.value)
+  }
 }
 
 function resetDraft() {
@@ -1123,17 +958,46 @@ function resetDraft() {
   draft.source_url = ''
   draft.images = []
   step.value = 0
+  targetLoadSequence++
+  targetReady.value = false
+  targetLoading.value = false
   existingDates.value = []
   clearErrors()
 }
 
 /* ── 步骤切换 ──────────────────────────────────────────────────────── */
 
+function resumeDraft() {
+  offerResume.value = false
+  if (draft.target_type === 'event_session' && draft.target.id) {
+    void loadTargetEvent(draft.target.id)
+  }
+}
+
 function chooseType(value: SubmissionTargetType) {
-  draft.target_type = value
-  step.value = 0
-  clearErrors()
-  void saveDraft()
+  if (offerResume.value && value === draft.target_type) {
+    resumeDraft()
+    return
+  }
+  const start = () => {
+    resetDraft()
+    restored.value = false
+    offerResume.value = false
+    draft.target_type = value
+  }
+  if (!offerResume.value) {
+    start()
+    return
+  }
+  uni.showModal({
+    title: t('submit.replaceDraftTitle'),
+    content: t('submit.replaceDraftHint'),
+    success: async ({ confirm }) => {
+      if (!confirm) return
+      await removeKv(DRAFT_KEY.value)
+      start()
+    },
+  })
 }
 
 async function nextStep() {
@@ -1165,11 +1029,18 @@ function clearErrors() {
  * ⚠️ 每个失败分支都**同时**写字段级错误和 `errors.step`（步骤横幅）：
  *    横幅是兜底，保证用户一定看得到「为什么下一步点不动」。
  */
+function hasUnlinkedEntities() {
+  return draft.venues.some(venue => !venue.place_id) ||
+    (draft.target_type === 'event' && draft.event.artists.some(artist => !artist.artist_id))
+}
+
 function validateStep(): boolean {
   switch (stepKey.value) {
     case 'entities':
       // 场次要挂场馆 ⇒ 至少备好一个场馆（偶像不是必填）
-      if (!draft.venues.length) {
+      if (hasUnlinkedEntities()) {
+        errors.step = t('submit.chooseExistingEntities')
+      } else if (!draft.venues.length) {
         errors.venues = t('submit.requiredVenueList')
         errors.step = t('submit.requiredVenueList')
       }
@@ -1185,10 +1056,12 @@ function validateStep(): boolean {
       }
       break
     case 'target':
-      if (!draft.target.id) {
-        errors.target = t('submit.requiredTarget')
-        errors.step = errors.target
+      if (targetLoading.value) {
+        errors.target = t('submit.loadingTarget')
+      } else if (!targetReady.value) {
+        errors.target = t(draft.target.id || entryEventId.value ? 'submit.targetLoadFailed' : 'submit.requiredTarget')
       }
+      if (errors.target) errors.step = errors.target
       break
     case 'sessions': {
       if (!draft.sessions.length) {
@@ -1224,7 +1097,9 @@ function validateStep(): boolean {
       break
     }
     case 'artist':
-      if (!draft.artist.name.trim()) {
+      if (avatarUploading.value) {
+        errors.step = t('submit.uploading')
+      } else if (!draft.artist.name.trim()) {
         errors.artistName = t('submit.requiredArtistName')
         errors.step = errors.artistName
       }
@@ -1244,11 +1119,8 @@ function validateStep(): boolean {
       }
       break
     case 'preview':
-      // 证据图：所有情报至少给一张，运营才有东西可核实。
-      if (!draft.images.length) {
-        errors.images = t('submit.requiredEvidence')
-        errors.step = errors.images
-      }
+      // 详细表单已经包含情报，图片和链接可以按手头资料补充。
+      if (evidenceUploading.value) errors.step = t('submit.uploading')
       break
     default:
       break
@@ -1291,6 +1163,7 @@ function pickPoster() {
 
 /** 选偶像头像：选完即上传（草稿存 URL，重进页面不用重传） */
 function pickAvatar() {
+  const artist = draft.artist
   if (avatarUploading.value) return
   uni.chooseImage({
     count: 1,
@@ -1300,10 +1173,11 @@ function pickAvatar() {
       const path = res.tempFilePaths?.[0]
       if (!path) return
       avatarUploading.value = true
+      delete errors.avatar
       submissionApi
         .uploadImage(path)
         .then((url) => {
-          draft.artist.avatar_url = url
+          artist.avatar_url = url
           void saveDraft()
         })
         .catch((e) => {
@@ -1328,37 +1202,21 @@ function onEvidenceError(msg: string) {
 
 /* ── 偶像 ──────────────────────────────────────────────────────────── */
 
-function openArtistPicker() {
+let replaceEntityIndex = -1
+
+function openGroupMemberPicker() {
+  pickerKind.value = 'artist'
+  pickerTarget.value = 'artist-members'
+  pickerExcludeIds.value = [...draft.artist.member_ids]
+  pickerVisible.value = true
+}
+
+function openArtistPicker(index = -1) {
+  replaceEntityIndex = index
   pickerKind.value = 'artist'
   pickerTarget.value = 'artist'
   pickerExcludeIds.value = draft.event.artists.map((a) => a.artist_id).filter(Boolean)
   pickerVisible.value = true
-}
-
-function addNewArtist() {
-  const name = newArtist.name.trim()
-  if (!name) {
-    errors.newArtist = t('submit.requiredArtistName')
-    return
-  }
-  // ⚠️ 同名去重：用户可能重复添加同一个偶像，
-  //    而服务端 createArtistTx **不查重** ⇒ 会建出两条同名偶像记录。
-  const dup = draft.event.artists.find((a) => a.artist_name.trim() === name)
-  if (dup) {
-    errors.newArtist = t('submit.artistDuplicate', { name })
-    return
-  }
-  const ref: DraftArtistRef = {
-    artist_id: '',
-    artist_name: name,
-    role_type: 'PERFORMER',
-    is_new: true,
-    new_artist: { ...newArtist, name },
-  }
-  draft.event.artists.push(ref)
-  Object.assign(newArtist, emptyArtist())
-  showNewArtist.value = false
-  void saveDraft()
 }
 
 function removeArtist(index: number) {
@@ -1368,51 +1226,12 @@ function removeArtist(index: number) {
 
 /* ── 场馆 ──────────────────────────────────────────────────────────── */
 
-function openVenuePicker() {
+function openVenuePicker(index = -1) {
+  replaceEntityIndex = index
   pickerKind.value = 'venue'
   pickerTarget.value = 'venue-list'
   pickerExcludeIds.value = draft.venues.map((v) => v.place_id).filter(Boolean)
   pickerVisible.value = true
-}
-
-function addNewVenue() {
-  const name = newVenue.value.name.trim()
-  const address = (newVenue.value.address || '').trim()
-  // ⚠️ 校验顺序与表单顺序一致（城市 → 名称 → 地址）。
-  //    地址必填：场馆的唯一键是「名称 + 城市」，同名场馆靠地址区分；
-  //    没有地址的话运营无法判断这是不是同一个场馆，只能退回。
-  if (!newVenue.value.city) {
-    errors.newVenueCity = t('submit.requiredVenueCity')
-    errors.newVenue = t('submit.requiredVenueCity')
-    return
-  }
-  if (!name) {
-    errors.newVenueName = t('submit.requiredVenueName')
-    errors.newVenue = t('submit.requiredVenueName')
-    return
-  }
-  if (!address) {
-    errors.newVenueAddress = t('submit.requiredVenueAddress')
-    errors.newVenue = t('submit.requiredVenueAddress')
-    return
-  }
-  const ref: DraftVenueRef = {
-    place_id: '',
-    name,
-    city: newVenue.value.city,
-    city_id: newVenue.value.city_id,
-    city_label: newVenue.value.city_label,
-    country: newVenue.value.country,
-    type: newVenue.value.type,
-    address,
-    latitude: newVenue.value.latitude,
-    longitude: newVenue.value.longitude,
-    is_new: true,
-  }
-  draft.venues.push(ref)
-  newVenue.value = emptyVenue()
-  showNewVenue.value = false
-  void saveDraft()
 }
 
 function removeVenue(index: number) {
@@ -1431,20 +1250,37 @@ function removeVenue(index: number) {
 /* ── 目标活动 ──────────────────────────────────────────────────────── */
 
 function openEventPicker() {
+  replaceEntityIndex = -1
   pickerKind.value = 'event'
   pickerTarget.value = 'event'
   pickerExcludeIds.value = draft.target.id ? [draft.target.id] : []
   pickerVisible.value = true
 }
 
+let targetLoadSequence = 0
 async function loadTargetEvent(id: string) {
+  const sequence = ++targetLoadSequence
+  targetReady.value = false
+  targetLoading.value = true
+  existingDates.value = []
+  delete errors.target
   try {
     const detail = await eventApi.detail(Number(id))
-    draft.target.id = String(id)
+    if (sequence !== targetLoadSequence) return
+    if (detail?.status !== 'PUBLISHED') throw new Error('Event is not published')
+    draft.target.id = id
     draft.target.title = detail.title || ''
     existingDates.value = collectDates(detail)
-  } catch (e) {
-    console.warn('[submit-detail] 加载目标活动失败', e)
+    targetReady.value = true
+    delete errors.target
+    delete errors.step
+    void saveDraft()
+  } catch {
+    if (sequence !== targetLoadSequence) return
+    step.value = 0
+    errors.target = t('submit.targetLoadFailed')
+  } finally {
+    if (sequence === targetLoadSequence) targetLoading.value = false
   }
 }
 
@@ -1494,13 +1330,6 @@ function openSessionCityPicker(index: number) {
   cityPickerVisible.value = true
 }
 
-/** 新建场馆（清单里的）打开城市选择器 */
-function openNewVenueCityPicker() {
-  cityTarget.value = { kind: 'new-venue' }
-  cityPickerSelected.value = newVenue.value.city_label
-  cityPickerVisible.value = true
-}
-
 /** 「新建场馆」情报类型打开城市选择器 */
 function openVenueCityPicker() {
   cityTarget.value = { kind: 'venue' }
@@ -1531,11 +1360,6 @@ function onCitySelect(payload: { name: string; id: string; code: string; iso: st
       // 与「选场馆自动带城市」的路径保持一致，两条路都会走到这里。
       if (!s.session_name) s.session_name = payload.name
     }
-  } else if (target.kind === 'new-venue') {
-    newVenue.value.city = payload.code || payload.name
-    newVenue.value.city_id = payload.id || ''
-    newVenue.value.city_label = payload.name
-    if (payload.iso) newVenue.value.country = payload.iso
   } else {
     draft.venue.city = payload.code || payload.name
     draft.venue.city_id = payload.id || ''
@@ -1546,14 +1370,24 @@ function onCitySelect(payload: { name: string; id: string; code: string; iso: st
 }
 
 function onEntityPick(payload: { id: string; name: string; subtitle: string; raw: any }) {
+  if (pickerTarget.value === 'artist-members') {
+    if (!draft.artist.member_ids.includes(payload.id)) {
+      draft.artist.member_ids.push(payload.id)
+      draft.artist.member_names.push(payload.name)
+    }
+    void saveDraft()
+    return
+  }
   if (pickerTarget.value === 'artist') {
-    draft.event.artists.push({
+    const artist: DraftArtistRef = {
       artist_id: payload.id,
       artist_name: payload.name,
       role_type: 'PERFORMER',
       is_new: false,
       new_artist: emptyArtist(),
-    })
+    }
+    if (replaceEntityIndex >= 0) draft.event.artists.splice(replaceEntityIndex, 1, artist)
+    else draft.event.artists.push(artist)
   } else if (pickerTarget.value === 'venue-list') {
     // 库里的场馆：id + 名字 + **城市**。
     //
@@ -1578,28 +1412,24 @@ function onEntityPick(payload: { id: string; name: string; subtitle: string; raw
       longitude: 0,
       is_new: false,
     }
-    draft.venues.push(ref)
+    if (replaceEntityIndex >= 0) {
+      draft.venues.splice(replaceEntityIndex, 1, ref)
+      for (const session of draft.sessions) {
+        if (session.venue_index === replaceEntityIndex && ref.city) {
+          session.city = ref.city
+          session.city_id = ref.city_id
+          session.city_label = ref.city_label
+          session.country = ref.country
+          session.address = ref.address
+        }
+      }
+    } else {
+      draft.venues.push(ref)
+    }
   } else if (pickerTarget.value === 'event') {
     draft.target.id = payload.id
     draft.target.title = payload.name
     void loadTargetEvent(payload.id)
-  }
-  void saveDraft()
-}
-
-/**
- * 用户在选择器里点了「新建」。
- *
- * keyword 是他在搜索框里输入的内容（弹层里搜过一次、确认库里没有），
- * 这里**直接预填**新建表单 ⇒ 不用把名字再手打一遍（= 少搜一次）。
- */
-function onEntityCreate(keyword = '') {
-  if (pickerTarget.value === 'artist') {
-    showNewArtist.value = true
-    if (keyword) newArtist.name = keyword
-  } else if (pickerTarget.value === 'venue-list') {
-    showNewVenue.value = true
-    if (keyword) newVenue.value.name = keyword
   }
   void saveDraft()
 }
@@ -1664,6 +1494,20 @@ function toPayloadVenues() {
   }))
 }
 
+function toArtistPayload(artist: DraftArtist) {
+  return {
+    name: artist.name.trim(),
+    sort_name: artist.sort_name.trim(),
+    type: artist.type,
+    gender: artist.gender,
+    country: artist.country.trim().toUpperCase(),
+    description: artist.description.trim(),
+    avatar_url: artist.avatar_url,
+    aliases: artist.aliases.map((alias) => alias.trim()).filter(Boolean),
+    member_ids: artist.type === 'Group' ? artist.member_ids : [],
+  }
+}
+
 function buildPayload(): SubmissionPayload {
   const payload: SubmissionPayload = { version: 1, type: draft.target_type }
 
@@ -1679,17 +1523,6 @@ function buildPayload(): SubmissionPayload {
         artist_id: a.artist_id || undefined,
         artist_name: a.artist_name,
         role_type: a.role_type || 'PERFORMER',
-        is_new: a.is_new || undefined,
-        new_artist: a.is_new
-          ? {
-              name: a.new_artist.name.trim(),
-              sort_name: a.new_artist.sort_name.trim(),
-              type: a.new_artist.type,
-              gender: a.new_artist.gender,
-              country: a.new_artist.country.trim().toUpperCase(),
-              description: a.new_artist.description.trim(),
-            }
-          : undefined,
       })),
     }
     payload.venues = toPayloadVenues()
@@ -1699,15 +1532,7 @@ function buildPayload(): SubmissionPayload {
     payload.venues = toPayloadVenues()
     payload.sessions = draft.sessions.map(toPayloadSession)
   } else if (draft.target_type === 'artist') {
-    payload.artist = {
-      name: draft.artist.name.trim(),
-      sort_name: draft.artist.sort_name.trim(),
-      type: draft.artist.type,
-      gender: draft.artist.gender,
-      country: draft.artist.country.trim().toUpperCase(),
-      description: draft.artist.description.trim(),
-      avatar_url: draft.artist.avatar_url,
-    }
+    payload.artist = toArtistPayload(draft.artist)
   } else if (draft.target_type === 'venue') {
     payload.venue = {
       name: draft.venue.name.trim(),
@@ -1716,8 +1541,10 @@ function buildPayload(): SubmissionPayload {
       country: draft.venue.country.trim().toUpperCase(),
       type: draft.venue.type,
       address: draft.venue.address.trim(),
+      official_url: draft.venue.official_url.trim(),
       latitude: draft.venue.latitude || 0,
       longitude: draft.venue.longitude || 0,
+      aliases: draft.venue.aliases.map((alias) => alias.trim()).filter(Boolean),
     }
   }
   payload.note = draft.note.trim()
@@ -1727,11 +1554,20 @@ function buildPayload(): SubmissionPayload {
 
 async function submit() {
   if (submitting.value || submitted.value) return
+  if (hasUnlinkedEntities()) {
+    step.value = steps.value.findIndex(({ key }) => key === 'entities')
+    errors.step = t('submit.chooseExistingEntities')
+    return
+  }
+  if (draft.target_type === 'event_session' && !targetReady.value) {
+    errors.step = t('submit.targetLoadFailed')
+    return
+  }
   clearErrors()
   submitting.value = true
   try {
     const payload = buildPayload()
-    await submissionApi.create({
+    const result = await submissionApi.create({
       target_type: draft.target_type,
       target_id: draft.target_type === 'event_session' ? draft.target.id : undefined,
       title: draft.target_type === 'event' ? draft.event.title.trim() : draft.target.title,
@@ -1742,10 +1578,14 @@ async function submit() {
     await removeKv(DRAFT_KEY.value)
     // ⚠️ 不要在这里 resetDraft()：那会把页面切回「选类型」的首屏，
     // 用户会看到界面闪一下变成另一个页面，像是出错了。
+    publishedOnSubmit.value = result.status === 'CONVERTED'
     submitted.value = true
-    uni.showToast({ title: t('submit.submitSuccess'), icon: 'success' })
+    uni.showToast({ title: submissionSuccess.value, icon: 'success' })
     setTimeout(() => {
-      goBackOrTab('/pages/profile/submissions')
+      // ⚠️ 必须 redirectTo 到回执页，**不能**用 goBackOrTab：它的语义是
+      //    「页面栈 >1 就 navigateBack」，而用户几乎总是从个人中心 / 详情页
+      //    navigateTo 进来的（栈 ≥2）⇒ 提交后只会退回上一页，永远看不到回执。
+      uni.redirectTo({ url: '/pages/profile/submissions' })
     }, 800)
   } catch (e: any) {
     // ⚠️ 失败提示必须**看得见**：
@@ -1779,9 +1619,61 @@ function scrollToTop() {
 
 /* ── 导航 ──────────────────────────────────────────────────────────── */
 
+function goBackWithinForm(): boolean {
+  if (cityPickerVisible.value) {
+    cityPickerVisible.value = false
+    return true
+  }
+  if (pickerVisible.value) {
+    pickerVisible.value = false
+    return true
+  }
+  if (!draft.target_type || offerResume.value || submitted.value) return false
+  if (submitting.value) return true
+  if (step.value > 0) {
+    void prevStep()
+    return true
+  }
+  if (!canChooseType.value) return false
+
+  if (hasDraftContent()) {
+    offerResume.value = true
+    void saveDraft()
+  } else {
+    resetDraft()
+    restored.value = false
+  }
+  return true
+}
+
 function goBack() {
+  if (goBackWithinForm()) return
   void saveDraft()
   goBackOrTab('/pages/profile/index')
+}
+
+onBackPress(({ from }) => {
+  if (from === 'navigateBack') return false
+  if (goBackWithinForm()) return true
+  void saveDraft()
+  return false
+})
+
+/**
+ * 去「我的情报」（回执列表）。
+ *
+ * ⚠️ 入口**只在上传情报这条链路里**（本页导航栏 + 首屏卡片、快速上报页导航栏），
+ *    个人中心一级菜单刻意不放 —— 那里只留高频操作，避免把「上传情报」这类
+ *    转化入口挤到下面。代价：用户必须先点「上传情报」才看得到自己的历史情报。
+ */
+function goMySubmissions() {
+  userStore.requireLogin({
+    dismissible: true,
+    reason: 'my_intel',
+    onSuccess: () => {
+      uni.navigateTo({ url: '/pages/profile/submissions' })
+    },
+  })
 }
 
 function goQuickSubmit() {
@@ -1813,6 +1705,10 @@ function goQuickSubmit() {
   color: #333;
 }
 
+.nav-link {
+  color: #854f00;
+  font-size: 24rpx;
+}
 .nav-placeholder {
   width: 40rpx;
 }
@@ -1972,14 +1868,11 @@ function goQuickSubmit() {
   color: #999;
 }
 
-.quick-link {
-  padding-top: 8rpx;
+.quick-entry {
+  border: 1px solid #f3d9aa;
+  background: #fff8eb;
 }
 
-.quick-link-text {
-  font-size: 26rpx;
-  color: #fea500;
-}
 
 .field {
   margin-bottom: 22rpx;
@@ -2259,15 +2152,25 @@ function goQuickSubmit() {
 }
 
 .bottom-spacer {
-  height: 60rpx;
+  height: 180rpx;
 }
 
 .submit-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
   padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));
   background: #fff;
   box-shadow: 0 -8rpx 24rpx rgba(0, 0, 0, 0.06);
 }
 
+.direct-submit-note {
+  color: #777;
+  font-size: 23rpx;
+  margin-bottom: 12rpx;
+}
 .submit-row {
   display: flex;
   gap: 16rpx;

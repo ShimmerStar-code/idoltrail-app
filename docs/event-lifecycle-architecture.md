@@ -1,6 +1,6 @@
 # 活动生命周期：三库架构现状与优化指南
 
-> 适用范围：`idoltrail-app`（App 端）+ `../idoltrail-server-main`（Go 后端）+ `../idoltrail-admin-web`（运营后台）。
+> 适用范围：`idoltrail-app`（App 端）+ `../idoltrail-server`（Go 后端）+ `../idoltrail-admin-web`（运营后台）。
 > 调查日期：2026-12-01。调查方式：全量 grep + 逐文件精读，**未修改任何业务代码**。
 >
 > **这份文档的定位**：
@@ -813,7 +813,7 @@ iOS 系统日历、iOS `privacyDescription`）条目。
 
 ```bash
 cd C:\Users\trunk\Desktop\shimmer-star\idoltrail
-python serena\serena_mcp.py grep --project idoltrail-server-main --pattern "cacheKeySubListEvents" --path internal --include "**/*.go"
+python serena\serena_mcp.py grep --project idoltrail-server --pattern "cacheKeySubListEvents" --path internal --include "**/*.go"
 python serena\serena_mcp.py read --project idoltrail-app --file src/utils/nativePay.ts --start 120 --end 145
 ```
 

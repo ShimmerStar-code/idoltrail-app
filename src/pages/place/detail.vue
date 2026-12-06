@@ -124,7 +124,7 @@
           </view>
         </view>
 
-        <!-- 信息区：地址（可点调起地图）、别名 -->
+        <!-- 信息区：地址、别名和官方页面 -->
         <view class="info-card">
           <view
             v-if="place.address"
@@ -144,15 +144,26 @@
             <text v-if="hasCoords" class="dtxt-arrow">›</text>
           </view>
 
-          <view v-if="aliasesText" class="detail-row">
+          <view v-if="place.aliases?.length" class="detail-row detail-row--aliases">
             <view class="detail-icon-wrap">
-              <image
-                class="dico-img"
-                src="/static/detail_icon/name.svg"
-                mode="aspectFit"
-              />
+              <image class="dico-img" src="/static/detail_icon/name.svg" mode="aspectFit" />
             </view>
-            <text class="dtxt">{{ aliasesText }}</text>
+            <view class="alias-content">
+              <text class="detail-label">别名</text>
+              <view class="alias-list">
+                <text v-for="(alias, index) in place.aliases" :key="`${alias.name}-${index}`" class="alias-chip">{{ alias.name }}</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="place.official_url" class="detail-row detail-row--official" @tap="openOfficialPage">
+            <view class="detail-icon-wrap">
+              <image class="dico-img" src="/static/detail_icon/venue.svg" mode="aspectFit" />
+            </view>
+            <view class="official-content">
+              <text class="detail-label">官方页面</text>
+              <text class="official-link">访问场馆官网 ↗</text>
+            </view>
           </view>
         </view>
 
@@ -193,6 +204,7 @@ import { onLoad } from "@dcloudio/uni-app";
 import { request } from "@/utils/request";
 import { getNavBarMetrics } from "@/utils/system";
 import { switchTabPage } from "@/utils/pages";
+import { openExternalUrl } from "@/utils/openExternal";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
 import type { Place } from "@/types/place";
@@ -264,11 +276,10 @@ const placeTypeText = computed(() => {
   );
 });
 
-const aliasesText = computed(() => {
-  if (!place.value?.aliases?.length) return "";
-  const names = place.value.aliases.map((a) => a.name).filter(Boolean);
-  return names.length ? `别名：${names.join("、")}` : "";
-});
+function openOfficialPage() {
+  const url = place.value?.official_url?.trim();
+  if (url) openExternalUrl(url, "场馆官网");
+}
 
 /** 有经纬度才能调起地图 */
 const hasCoords = computed(
@@ -636,6 +647,42 @@ onLoad(async (options) => {
 }
 .detail-row:last-of-type {
   margin-bottom: 0;
+}
+.detail-row--aliases,
+.detail-row--official {
+  align-items: flex-start;
+}
+.alias-content,
+.official-content {
+  flex: 1;
+  min-width: 0;
+}
+.detail-label {
+  display: block;
+  margin-bottom: 10rpx;
+  color: #777;
+  font-size: 23rpx;
+}
+.alias-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+.alias-chip {
+  max-width: 100%;
+  padding: 6rpx 16rpx;
+  border-radius: 20rpx;
+  background: #fff;
+  color: #555;
+  font-size: 23rpx;
+  line-height: 1.5;
+  word-break: break-all;
+}
+.official-link {
+  color: #9a5d00;
+  font-size: 26rpx;
+  line-height: 1.4;
+  word-break: break-all;
 }
 .detail-icon-wrap {
   display: flex;

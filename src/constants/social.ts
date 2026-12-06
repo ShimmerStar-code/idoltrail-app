@@ -9,6 +9,7 @@ export type SocialPlatform =
   | 'xiaohongshu'
   | 'weibo'
   | 'bilibili'
+  | 'x'
   | 'wechat_official'
   | 'douyin'
   | 'other'
@@ -53,6 +54,14 @@ const PLATFORM_DEFS: SocialPlatformDef[] = [
     color: '#00A1D6',
     placeholder: 'https://space.bilibili.com/…',
     hint: 'B站个人空间链接',
+  },
+  {
+    key: 'x',
+    label: 'X',
+    accountLabel: 'X 账号',
+    color: '#242424',
+    placeholder: 'https://x.com/…',
+    hint: 'X 个人主页链接，也支持 twitter.com',
   },
   {
     key: 'wechat_official',

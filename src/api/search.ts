@@ -16,7 +16,7 @@ export const searchApi = {
       silent: true,
     }),
 
-  events: (params: { q: string; type?: string; status?: string }) =>
+  events: (params: { q: string; type?: string; status?: string; purpose?: 'add_session' }) =>
     request<SearchResponse<EventSearchHit>>('/search/events', {
       method: 'GET',
       data: params,

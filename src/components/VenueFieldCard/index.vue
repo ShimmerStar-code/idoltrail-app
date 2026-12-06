@@ -53,6 +53,11 @@
       />
     </view>
 
+    <view v-if="has('country')" class="vf-field">
+      <text class="vf-label">{{ t('submit.fieldCountry') }}</text>
+      <CountryPickerField :value="modelValue.country" :placeholder="t('submit.pickCountry')" @update:value="set('country', $event)" />
+    </view>
+
     <view v-if="has('name')" class="vf-field">
       <text class="vf-label">{{ t('submit.fieldVenueName') }}</text>
       <FieldEditor
@@ -76,6 +81,22 @@
         :error="fieldError.address"
         @update:value="set('address', $event)"
       />
+    </view>
+
+    <view v-if="has('official_url')" class="vf-field">
+      <text class="vf-label">{{ t('submit.fieldUrl') }}</text>
+      <FieldEditor
+        kind="text"
+        :value="modelValue.official_url"
+        :placeholder="t('submit.phOptional')"
+        :maxlength="500"
+        @update:value="set('official_url', $event)"
+      />
+    </view>
+
+    <view v-if="has('aliases')" class="vf-field">
+      <text class="vf-label">{{ t('submit.fieldAliases') }}</text>
+      <AliasFieldEditor :model-value="modelValue.aliases" :placeholder="t('submit.aliasPlaceholder')" :add-label="t('submit.aliasAdd')" @update:model-value="setAliases" />
     </view>
 
     <view v-if="has('type')" class="vf-field">
@@ -120,6 +141,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FieldEditor from '@/components/FieldEditor/index.vue'
+import CountryPickerField from '@/components/CountryPickerField/index.vue'
+import AliasFieldEditor from '@/components/AliasFieldEditor/index.vue'
 import { PLACE_TYPE_OPTIONS } from '@/constants/submissionMeta'
 import type { DraftVenue } from '@/types/submission'
 
@@ -149,7 +172,7 @@ const emit = defineEmits<{
  * ⚠️ 城市排在最前（渲染顺序由模板决定，这个数组只决定「默认全字段时显示哪些」）：
  *    场馆的唯一键是「名称 + 城市」，先定城市再填名称，认知顺序更顺。
  */
-const ALL_FIELDS = ['city', 'name', 'address', 'type', 'latitude', 'longitude']
+const ALL_FIELDS = ['city', 'country', 'name', 'address', 'official_url', 'aliases', 'type', 'latitude', 'longitude']
 
 const activeFields = computed(() => (props.fields.length ? props.fields : ALL_FIELDS))
 
@@ -167,8 +190,12 @@ function patch(next: Partial<DraftVenue>) {
   emit('update:modelValue', { ...props.modelValue, ...next })
 }
 
-function set(key: 'name' | 'type' | 'address', value: string) {
+function set(key: 'name' | 'type' | 'address' | 'country' | 'official_url', value: string) {
   patch({ [key]: value } as Partial<DraftVenue>)
+}
+
+function setAliases(aliases: string[]) {
+  patch({ aliases })
 }
 
 function setNumber(key: 'latitude' | 'longitude', value: string) {

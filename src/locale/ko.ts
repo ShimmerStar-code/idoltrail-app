@@ -85,6 +85,11 @@ export default {
     famousFirst: '유명 도시 우선',
   },
   artists: {
+    catalog: '아티스트 목록',
+    noActiveArtists: '예정된 일정이 있는 아티스트가 없습니다',
+    previousPage: '이전',
+    nextPage: '다음',
+    loadFailed: '목록을 불러오지 못했습니다',
     searchPlaceholder: '아이돌 이름 검색',
     viewAll: '전체 보기',
     subscribe: '구독',

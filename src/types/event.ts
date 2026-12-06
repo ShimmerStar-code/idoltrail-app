@@ -98,6 +98,7 @@ export interface EventTicket {
 
 export interface EventContributor {
   user_id: number
+  profile_id?: string
   nickname: string
   avatar_url?: string
 }
@@ -105,6 +106,10 @@ export interface EventContributor {
 export interface EventDetail extends Event {
   description: string
   official_url: string
+  /** 运营审核时核验的主要来源链接（独立于官方主页和购票入口） */
+  source_url?: string
+  /** 运营最近一次确认该来源的时间；为空表示尚无核验记录 */
+  source_verified_at?: string | null
   /**
    * 首次发布时间（RFC3339）。
    *
@@ -117,6 +122,7 @@ export interface EventDetail extends Event {
   genres: { genre_code: string }[]
   /** 购票入口，App 上只展示 name，点击才用 url 跳出去 */
   tickets?: EventTicket[]
+  publisher?: { id: string; nickname: string }
   /** 贡献者：通过「上传情报」上报该活动、被运营核实采用的粉丝 */
   contributors?: EventContributor[]
   notice?: string
@@ -135,6 +141,8 @@ export interface EventDetail extends Event {
  * 不会出现「推送一种说法、详情页另一种说法」。
  */
 export interface EventChange {
+  id?: string
+  session_id?: number
   /** 变更类型：time_change / venue_change / session_change / artist_change / info_change */
   type: string
   /** 动作：create / update / remove */

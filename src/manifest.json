@@ -2,12 +2,12 @@
     "name" : "idoltrail",
     "appid" : "__UNI__F1F9279",
     "description" : "偶像活动信息(演唱会、音乐节、见面会等)分享平台~",
-    "versionName" : "0.1.5",
+    "versionName" : "0.1.6",
     /* versionCode 口径（唯一）：major*1000000 + minor*1000 + patch
        0.1.4 → 1004。与 scripts/ci/set-release-version.mjs 的推导公式、
        以及后端 internal/service/app_version.go 的 DeriveVersionCode 完全一致。
        ⚠️ Android 要求 versionCode 严格递增，否则系统拒绝覆盖安装。 */
-    "versionCode" : 1005,
+    "versionCode" : 1006,
     "transformPx" : false,
     "app-plus" : {
         "usingComponents" : true,
@@ -52,9 +52,10 @@
                    ⚠️ 已上架应用的包名不能改（改了会导致无法覆盖更新），
                    versionCode 必须递增，否则系统拒绝覆盖安装。 */
                 "packagename" : "com.idoltrail.app",
-                "versionname" : "0.1.5",
-                "versioncode" : "1005",
+                "versionname" : "0.1.6",
+                "versioncode" : "1006",
                 "label" : "idoltrail",
+                "schemes" : "idoltrail",
                 "minSdkVersion" : 21,
                 "targetSdkVersion" : 34,
                 "abiFilters" : [ "armeabi-v7a", "arm64-v8a", "x86_64" ],
@@ -103,6 +104,7 @@
                 }
             },
             "ios" : {
+                "schemes" : "idoltrail",
                 "dSYMs" : false,
                 "idfa" : false,
                 "capabilities" : {

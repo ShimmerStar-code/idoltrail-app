@@ -5,15 +5,14 @@
 //	· ''（快速上报）：只有海报图 + 文字。
 //	  给「赶时间的用户」，刻意不做结构化录入 —— 截图本身承载了大部分信息，
 //	  运营看图辨认的成本远低于让用户逐项填表，而填表会大幅抬高放弃率。
-//	· event / event_session / artist / venue（结构化上报）：
-//	  用户填了偶像 / 场馆 / 场次等具体信息，审核通过后由服务端按类型落到业务表。
+//	· event / event_session（结构化上报）：审核通过后由服务端落到业务表。
+//	· artist / venue（直收实体）：提交后立即落库并进入搜索，无需运营审核。
 //	· correction（信息修正）：**指向一条已有记录**，只提交字段级的改动。
 //	  与前两类的区别不是「填多少」，而是**落地语义**：
 //	    上报 = insert（这条还不存在，你帮我建）
 //	    修正 = patch（这条存在但错了，你帮我改）
 //
-// ⚠️ 无论哪一类，未审核前用户数据都只进服务端的情报表，**不进**业务表 ——
-//	「审核后其他用户才看得到」就是靠这一层实现的。
+// ⚠️ 活动与快速情报需审核后才对外可见；偶像 / 场馆直收后立即进入业务表和搜索。
 //
 // ⚠️ 本文件只放**类型**。取值域（target_type 列表、可修正字段白名单）与
 //    UI 元数据都在 `@/constants/submissionMeta.ts` —— 那是多仓共享契约的
@@ -24,7 +23,7 @@
  *
  * ⚠️ CANCELLED（用户撤回）与 REJECTED（运营驳回）是两回事：
  *   前者是「我提错了，自己收回」，后者是「我们不采纳」——
- *   两者在「我的上报」里的文案必须不同。
+ *   两者在「我的情报」里的文案必须不同。
  */
 export type SubmissionStatus = 'PENDING' | 'CONVERTED' | 'REJECTED' | 'CANCELLED'
 
@@ -52,7 +51,14 @@ export interface Submission {
   reviewed_at?: string | null
   /** 情报对象类型（空 = 快速上报） */
   target_type?: SubmissionTargetType
-  /** 挂靠的已有记录 id（event_session = events.id；correction = 被修正记录 id） */
+  /**
+   * 挂靠的已有记录 id。
+   *
+   * event_session = events.id（活动 id，可直接跳活动详情）；
+   * correction     = **被修正记录的主键** —— ⚠️ 场次级修正（target_record_type =
+   *                 'event_session'）时它是**场次 id**，跳活动详情必须用 event_id，
+   *                 拿它当活动 id 会打开「id 恰好撞上的另一个活动」或 404。
+   */
   target_id?: string
   /** 挂靠的已有记录标题 */
   target_title?: string
@@ -119,8 +125,10 @@ export interface SubmissionVenue {
   country?: string
   type?: string
   address?: string
+  official_url?: string
   latitude?: number
   longitude?: number
+  aliases?: string[]
 }
 
 /** 一个场次 */
@@ -153,6 +161,8 @@ export interface SubmissionArtist {
   last_activity_year?: number
   avatar_url?: string
   description?: string
+  aliases?: string[]
+  member_ids?: string[]
 }
 
 /** 参演偶像（已有偶像 or 用户要新建的偶像） */
@@ -247,6 +257,9 @@ export interface DraftArtist {
   description: string
   /** 头像 URL（选完即上传，草稿里存 URL，重进页面不用重传） */
   avatar_url: string
+  aliases: string[]
+  member_ids: string[]
+  member_names: string[]
 }
 
 /** 参演偶像草稿：已有偶像（artist_id 有值）或用户要新建的偶像 */
@@ -271,8 +284,10 @@ export interface DraftVenue {
   country: string
   type: string
   address: string
+  official_url: string
   latitude: number
   longitude: number
+  aliases: string[]
 }
 
 /**

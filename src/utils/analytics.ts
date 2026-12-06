@@ -25,10 +25,8 @@ import { setLatencyReporter } from '@/utils/request'
 
 /** 待上报队列（本地持久化，key 独立于用户 token 体系） */
 const KEY_QUEUE = 'fans:analytics:queue'
-/** 首次安装标记 */
+/** 首次同意统计后的启动标记 */
 const KEY_FIRST_LAUNCH = 'fans:analytics:first_launch'
-/** 来源渠道（外链回流 / 推送点击 / 分享动作） */
-const KEY_SOURCE = 'fans:analytics:source'
 
 /**
  * 启动参数里可能带的渠道标记（外链 / scheme / universal link 回流）。
@@ -87,14 +85,6 @@ let lastFlushFailAt = 0
 const eventRate = new Map<string, { sec: number; count: number }>()
 
 /**
- * 来源渠道是否「待落盘」。
- *
- * 落盘时机必须等到**隐私同意之后** —— 埋点的硬约束是「同意前不落盘」，
- * 而启动参数里的 src 在 onLaunch 时就能读到（早于同意弹窗）。
- */
-let sourceDirty = false
-
-/**
  * 初始化埋点会话。
  *
  * 由 App.vue 的 onLaunch 调用。**幂等**：重复调用不会重置 session_id，
@@ -109,22 +99,11 @@ export function initAnalytics(): void {
   platform = info.platform
   appVersion = info.version
 
-  // 首次安装标记：第一次启动时打标，之后所有事件都带 false
+  // 统计首启标记：第一次启动会话会持续带 true，直到下一次冷启动。
   const flag = uni.getStorageSync(KEY_FIRST_LAUNCH)
   isFirstLaunch = !flag
-  if (!flag) {
-    uni.setStorageSync(KEY_FIRST_LAUNCH, '1')
-  }
-
-  // 来源渠道：优先用本次启动参数（外链回流），没有则用上次记住的
-  const launchSource = readLaunchSource()
-  if (launchSource) {
-    source = launchSource
-    // 同意前只留在内存里，等用户同意后再落盘
-    sourceDirty = true
-  } else {
-    source = String(uni.getStorageSync(KEY_SOURCE) || '')
-  }
+  // 来源只取本次启动参数，不继承上次会话的来源。
+  source = readLaunchSource()
 
   // 注入接口耗时上报器（注入式，避免 request.ts ↔ analytics.ts 循环依赖）
   setLatencyReporter(reportRequestLatency)
@@ -166,20 +145,6 @@ function readLaunchSource(): string {
 }
 
 /**
- * 来源渠道落盘（只在已同意隐私政策时执行）。
- */
-function persistSourceIfAllowed(): void {
-  if (!sourceDirty || !source) return
-  if (!hasPrivacyConsent()) return
-  try {
-    uni.setStorageSync(KEY_SOURCE, source)
-    sourceDirty = false
-  } catch (e) {
-    // ignore
-  }
-}
-
-/**
  * 记录一个埋点事件。
  *
  * 调用方无需关心是否已同意隐私政策、是否已初始化、网络是否可用 ——
@@ -210,15 +175,21 @@ export function track(event: AnalyticsEventName, props?: Record<string, any>): v
       return
     }
 
+    // 首启口径从「同意统计后首次记录」开始，避免未同意的首次启动提前消耗标记。
+    if (isFirstLaunch) {
+      try {
+        uni.setStorageSync(KEY_FIRST_LAUNCH, '1')
+      } catch (e) {
+        // 本地存储不可用时仍继续上报本次埋点。
+      }
+    }
+
     // 刚拿到同意：把同意前暂存的事件一并补报
     if (pending.length > 0) {
       const carry = pending
       pending = []
       carry.forEach((p) => enqueue(p))
     }
-
-    // 同意后才允许把来源渠道落盘（见 sourceDirty 的说明）
-    persistSourceIfAllowed()
 
     enqueue(payload)
   } catch (e) {
@@ -251,11 +222,7 @@ export function sessionDurationMs(): number {
 /**
  * 记录来源渠道（外链回流 / 推送点击 / 分享动作）。
  *
- * 只在本次会话内生效 + 落盘一次（下次启动仍然保留，
- * 方便归因「这个用户是从哪个渠道来的」）。
- *
- * ⚠️ 落盘受隐私同意约束：同意之前只留在内存里，
- *    同意后再由 track() 里的 persistSourceIfAllowed() 落盘。
+ * 只在本次会话内生效，避免上一次会话的推送/分享来源污染后续入口归因。
  *
  * 取值约定（后台「维度拆分 → 来源渠道」按这个分组）：
  *   - 外链回流：启动参数里的 src（wechat_moments / douyin / …）
@@ -269,8 +236,6 @@ export function setAnalyticsSource(value: string): void {
     const v = String(value || '').trim().slice(0, SOURCE_MAX_LEN)
     if (!v) return
     source = v
-    sourceDirty = true
-    persistSourceIfAllowed()
   } catch (e) {
     // ignore
   }

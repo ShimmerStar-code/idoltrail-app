@@ -86,9 +86,9 @@ export const eventApi = {
    * 推送正文只说「活动时间变了」，用户点进详情页仍不知道改了哪一场、
    * 旧值是什么 ⇒ 这里给出可读的变更清单（与通知文案同源）。
    */
-  changes: (id: number, limit = 10) =>
+  changes: (id: number, limit = 10, changeId?: string) =>
     request<{ list: EventChange[] }>(`/events/${id}/changes`, {
       method: 'GET',
-      data: { limit },
+      data: { limit, ...(changeId ? { change_id: changeId } : {}) },
     }),
 }

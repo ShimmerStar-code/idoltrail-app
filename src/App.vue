@@ -5,6 +5,7 @@ import { useUserStore } from '@/stores/user'
 import { setAuthExpiredHandler, setTokenRefreshedHandler, refreshSessionIfStale } from '@/utils/request'
 import { ensureAuthStorageReady } from '@/utils/storage'
 import { syncDefaultAvatars } from '@/utils/defaultAvatar'
+import { eventPageFromShareURL } from '@/utils/eventShare'
 import { hasPrivacyConsent, getPrivacyVersion, isNativePrivacyAgreed, savePrivacyConsent } from '@/utils/privacy'
 import { syncAgreementsFromServer, getEffectivePrivacyVersion } from '@/utils/agreementContent'
 import { flushAnalytics, initAnalytics, sessionDurationMs, track } from '@/utils/analytics'
@@ -105,11 +106,44 @@ async function afterPrivacyConsent() {
   //   入口见 components/PushRemindEntry。
 }
 
+// A share intent may arrive while the home page is still mounting or consent is pending.
+let lastShareIntent = ''
+let pendingSharePage: string | null = null
+let openingSharePage = false
+
+function openPendingSharePage() {
+  if (!pendingSharePage || openingSharePage || !hasPrivacyConsent()) return
+  const url = pendingSharePage
+  openingSharePage = true
+  setTimeout(() => {
+    uni.navigateTo({
+      url,
+      success: () => { if (pendingSharePage === url) pendingSharePage = null },
+      complete: () => { openingSharePage = false },
+    })
+  }, 0)
+}
+
+function readEventShareIntent() {
+  // #ifdef APP-PLUS
+  const raw = typeof plus !== 'undefined' ? plus.runtime.arguments : ''
+  if (typeof raw === 'string' && raw !== lastShareIntent) {
+    lastShareIntent = raw
+    const target = eventPageFromShareURL(raw)
+    if (target) pendingSharePage = target
+  }
+  // #endif
+  openPendingSharePage()
+}
+
 // 隐私同意状态变化（老用户启动时已是 true）→ 触发上面的初始化
 watch(
   () => userStore.privacyGranted,
   (granted: boolean) => {
-    if (granted) void afterPrivacyConsent()
+    if (granted) {
+      void afterPrivacyConsent()
+      readEventShareIntent()
+    }
   },
   { immediate: true },
 )
@@ -192,6 +226,7 @@ onLaunch(async () => {
 })
 
 onShow(async () => {
+  readEventShareIntent()
   // 回到前台：补一次 cid 上报（厂商通道在冷启动后可能才真正注册成功），
   // 并把冷启动时缓存的「通知点击」补跳掉。
   // 未取得隐私政策同意前不得上报 cid（会带设备标识），这里直接跳过。

@@ -67,23 +67,23 @@
             :key="item.id"
             class="ep-item"
           >
-            <view class="ep-row" @click="pick(item)">
-              <view class="ep-row-left">
-                <text class="ep-row-name">{{ item.name }}</text>
-                <text v-if="item.subtitle" class="ep-row-sub">{{ item.subtitle }}</text>
+            <view class="ep-row">
+              <view class="ep-row-main" @click="pick(item)">
+                <view class="ep-row-left">
+                  <text class="ep-row-name">{{ item.name }}</text>
+                  <text v-if="item.subtitle" class="ep-row-sub">{{ item.subtitle }}</text>
+                </view>
               </view>
               <view class="ep-row-right">
-                <!--
-                  「详情」按钮：**不让它触发行选中**。
-                  ⚠️ App 端没有 .stop 修饰符可用 ⇒ 用 utils/event.ts 的 stopProp
-                    在脚本里挡冒泡（详见 onDetailTap）。
-                -->
-                <view class="ep-detail-btn" @click="onDetailTap($event, item)">
+                <!-- 详情操作与可选中区域并列，避免 App 端事件冒泡误触发选择。 -->
+                <view class="ep-detail-btn" @click="toggleDetail(item)">
                   <text class="ep-detail-btn-text">
                     {{ expandedId === item.id ? t('submit.detailHide') : t('submit.detailShow') }}
                   </text>
                 </view>
-                <uni-icons type="right" size="12" color="#ccc" />
+                <view class="ep-pick-btn" @click="pick(item)">
+                  <uni-icons type="right" size="12" color="#ccc" />
+                </view>
               </view>
             </view>
 
@@ -122,7 +122,10 @@
               用户已经确认过「库里没有」了，点一下就带着关键词进新建表单，
               不用关掉弹层再把名字手打一遍（= 少搜一次）。
             -->
-            <view v-if="keyword.trim()" class="ep-create-inline" @click="onCreate">
+            <view v-if="searchFailed" class="ep-create-inline" @click="runSearch">
+              <text class="ep-create-inline-text">{{ t('submit.targetRetry') }}</text>
+            </view>
+            <view v-else-if="keyword.trim() && kind !== 'event'" class="ep-create-inline" @click="onCreate">
               <uni-icons type="plusempty" size="14" color="#fea500" />
               <text class="ep-create-inline-text">
                 {{ t('submit.createWithName', { name: keyword.trim() }) }}
@@ -132,7 +135,7 @@
         </template>
       </scroll-view>
 
-      <view class="ep-footer">
+      <view v-if="kind !== 'event'" class="ep-footer">
         <view class="ep-create" @click="onCreate">
           <uni-icons type="plusempty" size="14" color="#fea500" />
           <text class="ep-create-text">{{ t('submit.createNew') }}{{ kindLabel }}</text>
@@ -148,7 +151,7 @@ import { searchApi } from '@/api/search'
 import { artistApi } from '@/api/artist'
 import { eventApi } from '@/api/event'
 import { venueApi } from '@/api/venue'
-import { preventOutsidePopup, stopPropagation, stopProp } from '@/utils/event'
+import { preventOutsidePopup, stopPropagation } from '@/utils/event'
 import { formatCity } from '@/constants/cities'
 import {
   ARTIST_GENDER_OPTIONS,
@@ -182,6 +185,7 @@ interface PickerItem {
 
 const keyword = ref('')
 const loading = ref(false)
+const searchFailed = ref(false)
 const results = ref<PickerItem[]>([])
 
 /** 竞态保护：只采纳最近一次发起的搜索 */
@@ -211,6 +215,7 @@ const dialogTitle = computed(() => props.title || t('submit.pickerTitle') + kind
  * 会让用户以为是自己输错了。
  */
 const emptyText = computed(() => {
+  if (searchFailed.value) return t('submit.pickerSearchFailed')
   if (!keyword.value.trim()) return t('submit.pickerSearchHint')
   return t('submit.noMatch') + kindLabel.value
 })
@@ -221,6 +226,7 @@ function readHits<T>(res: SearchResponse<T> | undefined): T[] {
 }
 
 async function runSearch() {
+  if (timer) clearTimeout(timer)
   const q = keyword.value.trim()
   if (!q) {
     results.value = []
@@ -228,6 +234,7 @@ async function runSearch() {
   }
   const my = ++seq
   loading.value = true
+  searchFailed.value = false
   try {
     if (props.kind === 'artist') {
       const res = await searchApi.artists({ q })
@@ -252,7 +259,7 @@ async function runSearch() {
           raw: h,
         }))
     } else {
-      const res = await searchApi.events({ q })
+      const res = await searchApi.events({ q, status: 'all', purpose: 'add_session' })
       if (my !== seq) return
       results.value = readHits(res)
         .filter((h: any) => !props.excludeIds?.includes(String(h.id)))
@@ -264,7 +271,10 @@ async function runSearch() {
         }))
     }
   } catch (e) {
-    if (my === seq) results.value = []
+    if (my === seq) {
+      results.value = []
+      searchFailed.value = true
+    }
   } finally {
     if (my === seq) loading.value = false
   }
@@ -283,13 +293,18 @@ function eventSubtitle(h: any) {
     ? dates.length === 1
       ? dates[0]
       : `${dates[0]} ~ ${dates[dates.length - 1]}`
-    : ''
+    : String(h.start_date || '').slice(0, 10)
   const city = h.sessions?.[0]?.city || ''
   return [city, range].filter(Boolean).join(' · ')
 }
 
 function onInput() {
   if (timer) clearTimeout(timer)
+  seq++
+  searchFailed.value = false
+  results.value = []
+  loading.value = !!keyword.value.trim()
+  if (!loading.value) return
   timer = setTimeout(() => {
     void runSearch()
   }, 300)
@@ -298,6 +313,9 @@ function onInput() {
 function clearKeyword() {
   keyword.value = ''
   results.value = []
+  loading.value = false
+  searchFailed.value = false
+  seq++
   if (timer) clearTimeout(timer)
 }
 
@@ -340,15 +358,6 @@ async function toggleDetail(item: PickerItem) {
     if (detailLoadingId.value === item.id) detailLoadingId.value = ''
   }
 }
-
-/**
- * 「详情」按钮的点击：**挡掉冒泡**，别顺手把这一行选中了。
- *
- * ⚠️ App 端没有 .stop 修饰符 ⇒ 用 utils/event.ts 的 stopProp（详见该文件）。
- */
-const onDetailTap = stopProp((_e: unknown, item: PickerItem) => {
-  void toggleDetail(item)
-})
 
 /**
  * 拉条目的详情。
@@ -494,14 +503,12 @@ function onListTouchmove(e: unknown) {
 watch(
   () => props.visible,
   (v) => {
+    clearKeyword()
     if (v) {
-      keyword.value = ''
-      results.value = []
       // 重新打开时收起详情：上次的展开状态与缓存不该带到新一轮搜索里
       expandedId.value = ''
       detailCache.value = {}
       detailLoadingId.value = ''
-      seq++
     }
   },
 )
@@ -644,11 +651,23 @@ watch(
   padding: 22rpx 30rpx;
 }
 
+.ep-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
 .ep-row-right {
   display: flex;
   align-items: center;
   gap: 12rpx;
   flex-shrink: 0;
+}
+
+.ep-pick-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8rpx 0 8rpx 4rpx;
 }
 
 .ep-detail-btn {

@@ -225,7 +225,7 @@ watch 到状态仍为 true 就**再弹一遍**（两层 mask 叠在一起，点�
   `src/androidPrivacy.json` 的 `version`、后端 `internal/agreements/content_test.go`
   的 `lockedVersion`，并重跑导出。
 - 改完必须执行 `npm run export:agreements`，它会同时写：
-  - `../idoltrail-server-main/internal/agreements/content.json`（后端 `go:embed`，**不重新构建镜像不生效**）
+  - `../idoltrail-server/internal/agreements/content.json`（后端 `go:embed`，**不重新构建镜像不生效**）
   - `src/static/privacy.html`、`src/static/user-agreement.html`（原生模板弹窗的链接落地页）
 - 执行 `npm run check:agreements` 验证：版本锁 + 包内静态 HTML 与正文同源 +
   （有后端仓时）服务端 `content.json` 与 App 端逐字一致。CI 已接入该校验。

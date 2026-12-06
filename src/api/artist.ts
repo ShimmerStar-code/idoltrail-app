@@ -26,6 +26,12 @@ export interface ArtistGroupedResult {
 }
 
 export const artistApi = {
+  catalog: (after = '') => request<{ list: Artist[]; next_cursor: string }>('/artists/catalog', {
+    method: 'GET',
+    data: after ? { after } : undefined,
+    silent: true,
+  }),
+
   list: (params: PageParams & {
     type?: string
     genre?: string

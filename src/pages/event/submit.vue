@@ -1,46 +1,11 @@
-<!--
-  pages/event/submit  上传情报（快速通道）
-  ─────────────────────────────────────────────
-  入口:  pages/event/submit-detail 的类型选择页底部「快速上报」卡
-         （个人中心「上传情报」等外部入口**统一进 submit-detail 的类型选择页**）
-
-  布局（自上而下）:
-    1. 自定义导航(返回 + 「上传情报」)
-    2. 引导语: 为什么要上报、通过后会发生什么
-    3. 海报图区(最多 3 张, 选完即上传)
-    4. 活动名称(选填)
-    5. 说明 / 原因 + 来源链接
-    6. 我的上报(只读列表, 展示审核状态)
-    7. 底部固定「提交情报」按钮
-
-  刻意不做结构化录入(偶像/城市/场馆/时间):
-    截图本身承载了大部分信息, 运营看图辨认的成本远低于让用户逐项填表,
-    而填表会大幅抬高放弃率。这个功能省的是运营时间, 不能再拿用户时间去换。
-
-  ─── 本轮重做的三处 ───────────────────────────────────────────────
-
-  1. **全 i18n**。原来整页硬编码中文，英文用户用不了快速通道
-     （locale 里其实早就有 submit.quickEntryTitle 这类键，只是没接）。
-  2. **有草稿了**。原来选 3 张图 + 写 500 字，返回键全丢
-     —— 草稿按用户分区（key 带 userId），换账号不会看到别人的。
-  3. **证据 / 来源统一走公共组件**（EvidenceUploader + ReasonCard），
-     与结构化向导、信息修正共用同一套 ⇒ 三条通道的核实口径统一。
-
-  ⚠️ 这里**不再有**「想填得更详细？」的入口卡（2026-12 删）：
-     外部所有「上传情报」入口已统一进 submit-detail 的**类型选择页**，
-     而那页底部就有本通道的入口 ⇒ 两页互相指向、职责重叠，
-     用户要绕一圈才知道该填哪种。现在是单向的：选择页 → 快速通道。
-
-  注意:
-    - textarea 禁止 box-sizing: border-box(H5 端会导致无法聚焦输入)
--->
+<!-- 快速上报：允许文字、链接或图片，提交后由平台人工审核。 -->
 <template>
   <PageLayout>
     <view class="page">
       <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
         <uni-icons type="left" size="large" color="#333" @click="goBack" />
         <text class="nav-title">{{ t('submit.quickTitle') }}</text>
-        <view class="nav-placeholder" />
+        <text class="nav-link" @tap="goMySubmissions">{{ t('submissions.title') }}</text>
       </view>
 
       <scroll-view scroll-y class="scroll-body">
@@ -57,6 +22,27 @@
           </view>
         </view>
 
+        <view class="card">
+          <view class="card-head">
+            <text class="card-title">{{ t('submit.quickClueLabel') }}</text>
+          </view>
+          <textarea
+            v-model="form.content"
+            class="field-textarea"
+            :placeholder="t('submit.clueNotePlaceholder')"
+            placeholder-class="field-ph"
+            :maxlength="500"
+          />
+          <text class="card-title source-label">{{ t('submit.sourceUrlLabel') }}</text>
+          <input
+            v-model="form.source_url"
+            class="field-input"
+            :placeholder="t('submit.phSourceUrl')"
+            placeholder-class="field-ph"
+            :maxlength="500"
+          />
+        </view>
+
         <!--
           海报图（证据）
         -->
@@ -68,8 +54,9 @@
             :title="t('submit.quickPosterTitle')"
             :hint="t('submit.quickPosterHint')"
             @error="onEvidenceError"
+            @uploading="uploading = $event"
           />
-          <text v-if="errorMsg" class="field-error">{{ errorMsg }}</text>
+          <text v-if="imageError" class="field-error">{{ imageError }}</text>
         </view>
 
         <!-- 活动名称（选填） -->
@@ -87,72 +74,13 @@
           />
         </view>
 
-        <!-- 说明 / 原因 + 来源链接 -->
-        <view class="card">
-          <ReasonCard
-            v-model:reason="form.content"
-            v-model:source-url="form.source_url"
-            :title="t('submit.quickNoteTitle')"
-            reason-required
-            :error="reasonError"
-          />
-        </view>
-
-        <!-- 我的上报 -->
-        <view class="card">
-          <view class="card-head">
-            <text class="card-title">{{ t('submissions.title') }}</text>
-            <text class="card-tip" @click="loadMine">{{ mineLoading ? t('submissions.loading') : t('submissions.refresh') }}</text>
-          </view>
-
-          <view v-if="mineLoading" class="state">{{ t('submissions.loading') }}</view>
-          <view v-else-if="!mine.length" class="state">
-            {{ userStore.isLoggedIn ? t('submissions.empty') : t('submissions.needLogin') }}
-          </view>
-          <view v-for="s in mine" :key="s.id" class="mine-item">
-            <view class="mine-left">
-              <image
-                v-if="s.images.length"
-                class="mine-thumb"
-                :src="s.images[0]"
-                mode="aspectFill"
-              />
-              <view class="mine-info">
-                <text class="mine-title">{{ s.title || t('submit.quickNoTitle') }}</text>
-                <text class="mine-date">
-                  {{ typeLabel(s) }} · {{ formatDate(s.created_at) }}
-                </text>
-              </view>
-            </view>
-            <view class="mine-right">
-              <text class="mine-status" :class="'mine-status--' + s.status.toLowerCase()">
-                {{ statusLabel(s.status) }}
-              </text>
-              <text v-if="s.review_note" class="mine-note">{{ s.review_note }}</text>
-              <text
-                v-if="s.status === 'PENDING'"
-                class="mine-withdraw"
-                @click="withdraw(s)"
-              >{{ t('submissions.withdraw') }}</text>
-            </view>
-          </view>
-        </view>
-
         <view class="bottom-spacer" />
       </scroll-view>
 
       <!-- 底部提交栏 -->
       <view class="submit-bar">
-        <!--
-          贡献者须知：用户自己就是数据提供者，
-          这里告诉他「发布即代表已核实」，比在启动时弹一次免责声明有效得多。
-        -->
-        <text class="submit-disclaimer">{{ DISCLAIMER_SHORT }}{{ t('submit.contributorNotice') }}</text>
-        <!--
-          禁用原因：按钮灰着却不说为什么，用户会以为按钮坏了。
-          ⚠️ 「补充说明」在快速通道是**必填**（服务端也拒空），
-             所以标签必须标「必填」，不能标「选填」。
-        -->
+        <text class="submit-disclaimer">{{ t('submit.contributorNotice') }}</text>
+        <text v-if="errorMsg" class="field-error">{{ errorMsg }}</text>
         <text v-if="!canSubmit && !submitting" class="submit-hint">{{ submitBlockReason }}</text>
         <button class="submit-btn" :class="{ 'submit-btn--off': !canSubmit }" :disabled="!canSubmit" @click="submit">
           {{ submitting ? t('submit.submitting') : t('submit.submit') }}
@@ -165,18 +93,14 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { onLoad, onUnload, onHide, onShow } from '@dcloudio/uni-app'
+import { onLoad, onHide } from '@dcloudio/uni-app'
 import PageLayout from '@/components/PageLayout/index.vue'
 import EvidenceUploader from '@/components/EvidenceUploader/index.vue'
-import ReasonCard from '@/components/ReasonCard/index.vue'
 import { submissionApi } from '@/api/submission'
 import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
 import { getKv, setKv, removeKv } from '@/utils/kv'
 import { switchTabPage } from '@/utils/pages'
-import { DISCLAIMER_SHORT } from '@/constants/disclaimer'
-import { SUBMISSION_TARGET_LABEL } from '@/constants/submissionMeta'
-import type { Submission } from '@/types/submission'
 
 const { t } = useI18n()
 
@@ -189,25 +113,18 @@ const { statusBarHeight } = getNavBarMetrics()
 const images = ref<string[]>([])
 const submitting = ref(false)
 const errorMsg = ref('')
-const reasonError = ref('')
-const mine = ref<Submission[]>([])
-const mineLoading = ref(false)
+const imageError = ref('')
+const uploading = ref(false)
 
 const form = reactive({ title: '', content: '', source_url: '' })
 
-// 图至少传一张：纯文字没有可核实的信息，运营无从查证
-const canSubmit = computed(
-  () => images.value.length > 0 && form.content.trim().length > 0 && !submitting.value,
+const hasClue = computed(() =>
+  !!(form.title.trim() || form.content.trim() || form.source_url.trim() || images.value.length),
 )
-
-/**
- * 按钮为什么灰着（说清楚，用户才不会以为按钮坏了）。
- */
-const submitBlockReason = computed(() => {
-  if (!images.value.length) return t('submit.quickNeedImage')
-  if (!form.content.trim()) return t('submit.quickNeedContent')
-  return ''
-})
+const canSubmit = computed(() => hasClue.value && !submitting.value && !uploading.value)
+const submitBlockReason = computed(() =>
+  uploading.value ? t('submit.uploading') : t('submit.quickNeedClue'),
+)
 
 /* ── 草稿 ──────────────────────────────────────────────────────────── */
 
@@ -229,24 +146,13 @@ onLoad(async () => {
   }
 })
 
-/**
- * 「我的上报」每次进页面都拉一次。
- *
- * ⚠️ 此前只在「提交成功后」与「手动点刷新」时拉 ⇒ 首次打开这一栏永远是
- *    「还没有上报过」⇒ 用户以为自己的记录丢了。
- */
-onShow(() => {
-  if (!userStore.isLoggedIn) return
-  void loadMine()
-})
-
 onHide(() => {
   void saveDraft()
 })
 
 async function saveDraft() {
   // 没有实质内容就不存，免得下次进来是空表单
-  if (!images.value.length && !form.title && !form.content) return
+  if (!hasClue.value || submitting.value) return
   await setKv(draftKey.value, {
     images: images.value,
     title: form.title,
@@ -268,76 +174,20 @@ function goRanking() {
   uni.navigateTo({ url: '/pages/profile/ranking' })
 }
 
-/* ── 我的上报 ──────────────────────────────────────────────────────── */
-
-/** 提交成功后延迟刷新「我的上报」的定时器句柄（离页必须清掉） */
-let refreshMineTimer: ReturnType<typeof setTimeout> | null = null
-
-onUnload(() => {
-  if (refreshMineTimer) {
-    clearTimeout(refreshMineTimer)
-    refreshMineTimer = null
-  }
-})
-
-async function loadMine() {
-  if (mineLoading.value) return
-  mineLoading.value = true
-  try {
-    const r = await submissionApi.mine()
-    mine.value = r?.list || []
-  } catch (e) {
-    // 列表失败不打扰用户：提交才是本页的主任务
-  } finally {
-    mineLoading.value = false
-  }
-}
-
-function typeLabel(s: Submission) {
-  const tt = s.target_type || ''
-  return (
-    SUBMISSION_TARGET_LABEL[tt as keyof typeof SUBMISSION_TARGET_LABEL] ||
-    SUBMISSION_TARGET_LABEL['']
-  )
-}
-
-function statusLabel(status: string) {
-  if (status === 'PENDING') return t('submissions.pending')
-  if (status === 'CONVERTED') return t('submissions.converted')
-  // ⚠️ 用户撤回 ≠ 运营驳回：文案必须分开
-  if (status === 'CANCELLED') return t('submissions.withdrawn')
-  return t('submissions.rejected')
-}
-
-/** 撤回一条待核实的情报 */
-async function withdraw(s: Submission) {
-  const ok = await new Promise<boolean>((resolve) => {
-    uni.showModal({
-      title: t('submissions.withdraw'),
-      content: t('submissions.withdrawConfirm'),
-      confirmText: t('common.confirm'),
-      cancelText: t('common.cancel'),
-      success: (r) => resolve(!!r.confirm),
-      fail: () => resolve(false),
-    })
+/** 去「我的情报」：需要登录（未登录拉接口必然 401） */
+function goMySubmissions() {
+  userStore.requireLogin({
+    dismissible: true,
+    reason: 'my_intel',
+    onSuccess: () => {
+      uni.navigateTo({ url: '/pages/profile/submissions' })
+    },
   })
-  if (!ok) return
-  try {
-    await submissionApi.withdraw(s.id)
-    s.status = 'CANCELLED'
-    uni.showToast({ title: t('submissions.withdrawDone'), icon: 'none' })
-  } catch (e: any) {
-    uni.showToast({ title: e?.message || t('submissions.withdrawFailed'), icon: 'none' })
-  }
-}
-
-function formatDate(v: string) {
-  return v ? String(v).slice(0, 10) : ''
 }
 
 /** 证据图上传失败 */
 function onEvidenceError(msg: string) {
-  errorMsg.value = msg
+  imageError.value = msg
 }
 
 /* ── 提交 ──────────────────────────────────────────────────────────── */
@@ -345,7 +195,6 @@ function onEvidenceError(msg: string) {
 async function submit() {
   if (!canSubmit.value) return
   errorMsg.value = ''
-  reasonError.value = ''
   submitting.value = true
   try {
     await submissionApi.create({
@@ -366,12 +215,12 @@ async function submit() {
     form.title = ''
     form.content = ''
     form.source_url = ''
+    imageError.value = ''
     await removeKv(draftKey.value)
-    // 800ms 只是为了让 toast 先播完再发请求。这段延迟的回调若落在
-    // 「提交成功 → 用户立刻返回」的窗口里，会回调进已卸载的页面实例。
-    refreshMineTimer = setTimeout(() => {
-      refreshMineTimer = null
-      loadMine()
+    // ⚠️ 提交完必须把用户送到回执页（与结构化向导 / 信息修正一致）。
+    //    早期这里只清表单 ⇒ 快速上报的用户提交完「石沉大海」，不知道去哪看结果。
+    setTimeout(() => {
+      uni.redirectTo({ url: '/pages/profile/submissions' })
     }, 800)
   } catch (e: any) {
     errorMsg.value = e?.message || t('submit.submitFailed')
@@ -405,8 +254,22 @@ async function submit() {
   color: #333;
 }
 
-.nav-placeholder {
-  width: 40rpx;
+.nav-link {
+  font-size: 24rpx;
+  color: #854f00;
+}
+.field-textarea {
+  width: 100%;
+  min-height: 132rpx;
+  box-sizing: border-box;
+  padding: 14rpx 16rpx;
+  background: #f7f7f7;
+  border-radius: 12rpx;
+  font-size: 27rpx;
+}
+.source-label {
+  display: block;
+  margin: 20rpx 0 10rpx;
 }
 
 .scroll-body {
@@ -493,88 +356,6 @@ async function submit() {
   margin-top: 16rpx;
   font-size: 24rpx;
   color: #f36c6c;
-}
-
-/* ─── 我的上报 ─── */
-.state {
-  text-align: center;
-  color: #aaa;
-  font-size: 26rpx;
-  padding: 40rpx 0;
-}
-.mine-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20rpx 0;
-  border-top: 1rpx solid #f2f2f2;
-}
-.mine-item:first-child {
-  border-top: none;
-}
-.mine-left {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  flex: 1;
-  min-width: 0;
-}
-.mine-thumb {
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 10rpx;
-  background: #f5f5f5;
-  flex-shrink: 0;
-}
-.mine-info {
-  flex: 1;
-  min-width: 0;
-}
-.mine-title {
-  display: block;
-  font-size: 26rpx;
-  color: #333;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mine-date {
-  display: block;
-  font-size: 22rpx;
-  color: #aaa;
-  margin-top: 6rpx;
-}
-.mine-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6rpx;
-  max-width: 200rpx;
-}
-.mine-status {
-  font-size: 22rpx;
-  font-weight: 600;
-}
-.mine-status--pending {
-  color: #fea500;
-}
-.mine-status--converted {
-  color: #34c759;
-}
-.mine-status--rejected {
-  color: #bbb;
-}
-.mine-note {
-  font-size: 20rpx;
-  color: #aaa;
-  text-align: right;
-  line-height: 1.4;
-}
-.mine-withdraw {
-  font-size: 21rpx;
-  color: #bbb;
-  text-align: right;
-  text-decoration: underline;
 }
 
 .bottom-spacer {

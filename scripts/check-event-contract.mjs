@@ -30,11 +30,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const APP_META = path.join(root, 'src/constants/eventMeta.ts')
 const APP_SUBMISSION_META = path.join(root, 'src/constants/submissionMeta.ts')
 const ADMIN_CONSTANTS = path.resolve(root, '../idoltrail-admin-web/src/constants/index.ts')
-const SERVER_ENUM = path.resolve(root, '../idoltrail-server-main/internal/pkg/enum/enum.go')
-const SERVER_BUCKETS = path.resolve(root, '../idoltrail-server-main/internal/repository/event_status.go')
+// ⚠️ 目录名是 idoltrail-server（**不是** idoltrail-server-main）。
+//    历史上这里写错过，后果是跨仓校验全部被 existsSync 静默跳过 ——
+//    「可修正字段白名单」那道安全边界等于没有任何机器保障。
+//    服务端仓改名时**必须**同步这里（否则又会静默失效）。
+const SERVER_ENUM = path.resolve(root, '../idoltrail-server/internal/pkg/enum/enum.go')
+const SERVER_BUCKETS = path.resolve(root, '../idoltrail-server/internal/repository/event_status.go')
 const SERVER_SUBMISSION_FIELDS = path.resolve(
   root,
-  '../idoltrail-server-main/internal/pkg/enum/submission_fields.go',
+  '../idoltrail-server/internal/pkg/enum/submission_fields.go',
 )
 
 const problems = []
@@ -161,7 +165,7 @@ if (existsSync(SERVER_ENUM)) {
   expectEqualSet('server enum.EventSessionStatus', extractGoStringSlice(enumSrc, 'EventSessionStatus'), SESSION_CODES)
   expectEqualSet('server enum.ManualEventSessionStatuses', extractGoStringSlice(enumSrc, 'ManualEventSessionStatuses'), MANUAL_SESSION_CODES)
 } else {
-  console.log('[skip] ../idoltrail-server-main 不存在，跳过服务端取值域校验')
+  console.log('[skip] ../idoltrail-server 不存在，跳过服务端取值域校验')
 }
 
 if (existsSync(SERVER_BUCKETS)) {
@@ -169,7 +173,7 @@ if (existsSync(SERVER_BUCKETS)) {
   const goConsts = [...bucketSrc.matchAll(/Bucket\w+\s*=\s*"([^"]+)"/g)].map(x => x[1])
   expectEqualSet('server repository buckets', goConsts, BUCKETS)
 } else {
-  console.log('[skip] ../idoltrail-server-main 不存在，跳过服务端桶名校验')
+  console.log('[skip] ../idoltrail-server 不存在，跳过服务端桶名校验')
 }
 
 /* ── 4. Admin-web 常量 ───────────────────────────────────────────── */
@@ -364,11 +368,19 @@ function extractGoScopeLabelsFlat(src, varName) {
 if (existsSync(APP_SUBMISSION_META)) {
   const appSub = read(APP_SUBMISSION_META)
   // target_type 取值域（服务端 enum.go 权威）
-  expectEqualSet(
-    'app SUBMISSION_TARGET_TYPES',
-    extractTsStringArray(appSub, 'SUBMISSION_TARGET_TYPES'),
-    extractGoStringSlice(read(SERVER_ENUM), 'SubmissionTargetType') || [],
-  )
+  //
+  // ⚠️ 这里原来直接 read(SERVER_ENUM)，**没有** existsSync 保护：
+  //    服务端仓不在同级目录时，脚本不是「跳过」而是**崩溃**（ENOENT），
+  //    连带把下面更重要的「可修正字段白名单」校验一起拖掉。
+  if (existsSync(SERVER_ENUM)) {
+    expectEqualSet(
+      'app SUBMISSION_TARGET_TYPES',
+      extractTsStringArray(appSub, 'SUBMISSION_TARGET_TYPES'),
+      extractGoStringSlice(read(SERVER_ENUM), 'SubmissionTargetType') || [],
+    )
+  } else {
+    console.log('[skip] ../idoltrail-server 不存在，跳过 target_type 取值域校验')
+  }
 
   // 可修正字段白名单（服务端 submission_fields.go 权威）
   if (existsSync(SERVER_SUBMISSION_FIELDS)) {

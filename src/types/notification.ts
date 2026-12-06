@@ -6,6 +6,7 @@ export interface Notification {
   content: string
   relatedType: string
   relatedId: string
+  changeId?: string
   isRead: boolean
   createdAt: string
   /**

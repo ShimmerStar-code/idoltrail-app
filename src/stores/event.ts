@@ -6,6 +6,16 @@ import type { Event, EventDetail } from '@/types/event'
 import type { PageResult } from '@/types'
 import { GENERIC_AUDIENCE_NOTICE } from '@/constants/eventMeta'
 
+const DEFAULT_AUDIENCE_NOTICE = [
+  GENERIC_AUDIENCE_NOTICE,
+  '• 交通与天气\n开演前和散场后，场馆周边容易拥堵。建议优先乘坐公共交通，提前查好返程末班车。出发前查看场馆所在地的天气预报，户外演出留意临时调整。',
+].join('\n')
+
+const CONCERT_AUDIENCE_NOTICE = DEFAULT_AUDIENCE_NOTICE.replace(
+  /^• 演出时长\n[^\n]*/,
+  '• 演出时长\n演唱会通常约 2 小时，实际时长以现场安排为准。',
+)
+
 const EMPTY_PAGE: PageResult<Event> = { total: 0, page: 1, page_size: 20, list: [] }
 
 /**
@@ -233,9 +243,10 @@ export const useEventStore = defineStore('event', () => {
             // 恒给空数组而不是留 undefined：详情页直接遍历它，
             // 旧缓存对象（3 分钟 TTL 内）可能压根没这个键
             contributors: res.contributors ?? [],
-            // 后台没配 notice 时给通用观演提示；详情页会比对
-            // GENERIC_AUDIENCE_NOTICE 来标注「通用提示」来源，避免被误当成主办方公告
-            notice: res.notice ?? GENERIC_AUDIENCE_NOTICE,
+            // 未配置专属须知的活动使用默认观演须知。
+            notice: res.notice ?? (res.type?.toUpperCase() === 'CONCERT'
+              ? CONCERT_AUDIENCE_NOTICE
+              : DEFAULT_AUDIENCE_NOTICE),
           }
           detail.value = data
           putBounded(_detailCache, id, { data, ts: Date.now() }, DETAIL_CACHE_MAX)

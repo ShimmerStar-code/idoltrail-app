@@ -4,6 +4,8 @@
 //   - 首次启动生成 UUID 落 storage，之后不再变
 //   - 清缓存 / 换机后会重新生成，属于预期行为（后端按 device_id 建 user_devices 记录）
 
+import { APP_VERSION_NAME } from '@/constants/appInfo'
+import { DEBUG_BUILD } from '@/utils/env'
 import type { DeviceType } from '@/types/auth'
 import type { PushVendor } from '@/types/push'
 
@@ -146,43 +148,22 @@ export function getPushVendor(): PushVendor {
   return normalizePushVendor(raw)
 }
 
-/**
- * App 版本号（取自 manifest versionName）。
- *
- * ⚠️ 三个平台的取值路径不同（2026-11-20 统一）：
- *   · 安卓 / iOS：`plus.runtime.version` 最准。
- *   · 鸿蒙：**没有 plus 运行时**，且鸿蒙 `uni.getSystemInfoSync()` 的
- *     `version` 字段取不到（运行时内部只暴露 platform/pixelRatio/windowWidth），
- *     ⇒ 版本号会恒为空，「关于我们」页显示不出版本。
- *     正确路径是 `uni.getAppBaseInfo().version`（鸿蒙侧 ArkTS 已返回该字段，
- *     同结构里还有 appVersion / appVersionCode）。
- *   · 兜底：`uni.getSystemInfoSync().appVersion`。
- */
+/** 业务 App 的版本名，用于更新比较。标准调试基座的版本属于宿主。 */
 export function getAppVersion(): string {
-  // #ifdef APP-PLUS
+  if (DEBUG_BUILD) return APP_VERSION_NAME
   try {
-    const v = plus.runtime.version
-    if (v) return v as string
+    const version = uni.getAppBaseInfo?.()?.appVersion
+    if (version) return String(version)
   } catch {
-    /* 落到下面的兜底 */
-  }
-  // #endif
-
-  // 鸿蒙 / 通用兜底：getAppBaseInfo 在三个平台都可用，version 即 App 版本号
-  try {
-    const base = uni.getAppBaseInfo?.() as any
-    if (base?.version) return String(base.version)
-    if (base?.appVersion) return String(base.appVersion)
-  } catch {
-    /* 落到下面的兜底 */
+    // 某些运行时只支持 getSystemInfoSync。
   }
   try {
-    const sys = uni.getSystemInfoSync?.() as any
-    if (sys?.appVersion) return String(sys.appVersion)
+    const version = uni.getSystemInfoSync?.()?.appVersion
+    if (version) return String(version)
   } catch {
-    /* ignore */
+    // 包内版本随构建更新。
   }
-  return ''
+  return APP_VERSION_NAME
 }
 
 /**

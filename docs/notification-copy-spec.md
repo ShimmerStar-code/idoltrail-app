@@ -14,7 +14,7 @@
 >   `notification_pending.go`（缓冲聚合）、`notification_xiaomi.go` / `notification_oppo.go` /
 >   `notification_vivo.go`（厂商模板）、`internal/handler/admin_event.go`（触发点与缓冲草稿）；
 > - App 端 `src/api/notification.ts`、`src/pages/profile/messages.vue`、`src/components/NotificationPanel/index.vue`；
-> - 快照 `idoltrail-server-main/internal/service/testdata/push-preview.md`（由 `notification_preview_test.go`
+> - 快照 `idoltrail-server/internal/service/testdata/push-preview.md`（由 `notification_preview_test.go`
 >   生成，**代码真实渲染**，本文档 §4/§5 的「现状」列全部来自它）。
 
 ---
@@ -463,12 +463,12 @@ OPPO/vivo：T2（信息变更），`label=场地变更`、`event=活动名`、`d
 4. ~~服务端：`time_change` 时间格式化（D6）~~ ✅ 已完成；
 5. ~~同步 `notification_pending_test.go` 断言 + 重生成快照~~ ✅ 已完成；
 6. ~~App 端：去彩色标签（D7）+ 正文截断（D8）~~ ✅ 已完成；
-7. ~~同步文档：`idoltrail-app/docs/push-preview.md`（服务端快照副本）+ 本文档定稿~~ ✅ 已完成。
+7. ~~同步服务端快照 `../idoltrail-server/internal/service/testdata/push-preview.md` + 本文档定稿~~ ✅ 已完成（App 仓曾有一份副本，已删除：真源在服务端，会随代码漂移）。
 
 **验证**
 
 ```bash
-wsl.exe -e bash -lc "cd '/mnt/c/Users/trunk/Desktop/shimmer-star/idoltrail/idoltrail-server-main' \
+wsl.exe -e bash -lc "cd '/mnt/c/Users/trunk/Desktop/shimmer-star/idoltrail/idoltrail-server' \
   && export GOPROXY=https://goproxy.cn,direct GOTOOLCHAIN=auto \
   && gofmt -l ./cmd ./config ./internal ./pkg \
   && go vet ./... \
@@ -539,13 +539,13 @@ SELECT COUNT(*) FROM notifications WHERE content REGEXP '《[[:space:]]';
 
 | 用途 | 路径 |
 |------|------|
-| 文案渲染 | `idoltrail-server-main/internal/service/notification_notice.go` |
-| 分发 | `idoltrail-server-main/internal/service/notification.go` |
-| 缓冲聚合（合并根因） | `idoltrail-server-main/internal/service/notification_pending.go` |
-| 厂商模板 | `idoltrail-server-main/internal/service/notification_xiaomi.go` / `notification_oppo.go` / `notification_vivo.go` |
-| 触发点 / 草稿 | `idoltrail-server-main/internal/handler/admin_event.go` |
-| 代码真实渲染快照 | `idoltrail-server-main/internal/service/testdata/push-preview.md` |
-| 快照生成器 | `idoltrail-server-main/internal/service/notification_preview_test.go` |
+| 文案渲染 | `idoltrail-server/internal/service/notification_notice.go` |
+| 分发 | `idoltrail-server/internal/service/notification.go` |
+| 缓冲聚合（合并根因） | `idoltrail-server/internal/service/notification_pending.go` |
+| 厂商模板 | `idoltrail-server/internal/service/notification_xiaomi.go` / `notification_oppo.go` / `notification_vivo.go` |
+| 触发点 / 草稿 | `idoltrail-server/internal/handler/admin_event.go` |
+| 代码真实渲染快照 | `idoltrail-server/internal/service/testdata/push-preview.md` |
+| 快照生成器 | `idoltrail-server/internal/service/notification_preview_test.go` |
 | App 端类型标签 / 跳转 | `idoltrail-app/src/api/notification.ts` |
 | App 端消息页 / 面板 | `idoltrail-app/src/pages/profile/messages.vue`、`idoltrail-app/src/components/NotificationPanel/index.vue` |
 | 模板申请清单 | `idoltrail-app/docs/push-template-apply.md` |

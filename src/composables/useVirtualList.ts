@@ -9,8 +9,7 @@
 // 只适用于 **scroll-view** 容器（需要自己掌控滚动位置与占位高度）。
 // 用原生页面滚动（onReachBottom / onPageScroll）的列表不能用，
 // 因为往视口上方插入/移除占位节点无法避免滚动跳变，uni-app 也不提供页面级 scrollTop 回写。
-// 本项目 pages/artist/by-country.vue 属于后者；
-// pages/event/list.vue 已改为固定高度 scroll-view，可以使用。
+// 活动首页、活动列表和偶像目录都使用固定高度的 scroll-view。
 //
 // ── 防滚动跳变的关键不变量 ──────────────────────────────────
 // 「位于 start 之前（即视口上方）的项，高度一定是实测值而非估算值」。
@@ -22,6 +21,12 @@
 // 若图片高宽未知，加载完成前后高度会变，修正点就会落到视口内导致跳动。
 
 import { computed, getCurrentInstance, nextTick, onUnmounted, ref, watch, type Ref } from "vue";
+import { onHide, onReady, onShow } from "@dcloudio/uni-app";
+
+function getTopPage() {
+  const pages = getCurrentPages();
+  return pages[pages.length - 1];
+}
 
 export interface VirtualListOptions<T> {
   /** 列表数据源 */
@@ -59,7 +64,7 @@ function logMeasureCrash(e: unknown) {
   try {
     const pages = (getCurrentPages?.() ?? []) as Array<{ route?: string }>;
     const top = pages.length ? pages[pages.length - 1] : null;
-    console.error(
+    console.warn(
       "[useVirtualList] 节点测量被框架拒绝（已兜底），诊断:",
       String(e),
       "| pages=",
@@ -68,7 +73,7 @@ function logMeasureCrash(e: unknown) {
       top?.route ?? null,
     );
   } catch {
-    console.error("[useVirtualList] 节点测量被框架拒绝（已兜底）", String(e));
+    console.warn("[useVirtualList] 节点测量被框架拒绝（已兜底）", String(e));
   }
 }
 
@@ -82,6 +87,27 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
   } = options;
 
   const instance = getCurrentInstance();
+  // App 的页面查询在 onReady 前可能尚未完成原生页面注册。
+  let ownerPage: ReturnType<typeof getTopPage>;
+  let ready = false;
+  let visible = true;
+
+  onReady(() => {
+    ownerPage = getTopPage();
+    ready = true;
+    scheduleMeasure();
+  });
+  onShow(() => {
+    visible = true;
+    scheduleMeasure();
+  });
+  onHide(() => {
+    visible = false;
+  });
+
+  function canMeasure() {
+    return !disposed && ready && visible && ownerPage && getTopPage() === ownerPage;
+  }
 
   const scrollTop = ref(0);
   const viewport = ref(
@@ -242,14 +268,14 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
       pendingMeasure = true;
       return;
     }
-    if (disposed) return;
+    if (!canMeasure() || measureTimer) return;
     void nextTick().then(() => {
       // ⚠️ nextTick 之后组件可能已经卸载 ⇒ 必须再判一次，
       //   否则会对已销毁的 proxy 执行 createSelectorQuery().in(instance.proxy)。
-      if (disposed) return;
+      if (!canMeasure() || measureTimer) return;
       measureTimer = setTimeout(() => {
         measureTimer = null;
-        if (disposed) return;
+        if (!canMeasure()) return;
         measureNow();
       }, 0);
     });
@@ -276,7 +302,7 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
     const applyRects = (rects: unknown) => {
       const list = rects as Array<{ height?: number }> | null;
       // 数量对不上说明本次查询跨越了一次数据变更，丢弃这批结果
-      if (Array.isArray(list) && list.length === items.length) {
+      if (canMeasure() && Array.isArray(list) && list.length === items.length) {
         let changed = false;
         for (let i = 0; i < list.length; i++) {
           const h = list[i]?.height;
@@ -297,30 +323,20 @@ export function useVirtualList<T>(options: VirtualListOptions<T>) {
       }
     };
 
-    // ⚠️ App 端真机实测（2026-12-02，Redmi K40 / HBuilder 调试基座）：
-    // 首屏数据到达后的第一次测量会撞框架崩溃 —— exec 同步抛
-    // TypeError: Cannot read property 'meta' of undefined
-    // （框架 Nn 里读 ft(page).meta，页面 proxy 的 $page 尚未挂上）。
-    // 崩溃沿原生定时器回调击穿到 __WEEX_CALL_JAVASCRIPT__（reportJSException），
-    // 且 measuring 永久卡 true → 后续测量全灭、每次启动必崩一次。
-    // ⇒ 包 try：带 .in() 的查询崩了就退化为「按当前页查」（首页场景等价），
-    //   仍崩则记一次诊断日志放弃本轮，列表退回估算高度，不影响渲染。
-    //   诊断日志用于确认 $page 挂接窗口的真实状态，确认后可移除兜底。
-    const run = (scoped: boolean) => {
-      let query = uni.createSelectorQuery();
-      if (scoped) query = query.in(instance.proxy);
-      query.selectAll(itemSelector).boundingClientRect(applyRects).exec();
-    };
     try {
-      run(true);
+      let query = uni.createSelectorQuery();
+      // App 端以当前前台页面为查询范围。对 Vue 页面 proxy 调 .in()
+      // 会经过基座的组件作用域桥接，页面注册期间可能读取不到 meta。
+      // #ifndef APP
+      if (instance.proxy) query = query.in(instance.proxy);
+      // #endif
+      query.selectAll(itemSelector).boundingClientRect(applyRects).exec();
     } catch (e) {
-      try {
-        run(false);
-      } catch (e2) {
-        measuring = false;
-        logMeasureCrash(e2);
-        return;
-      }
+      // 基座拒绝查询时保留估算高度，后续滚动仍可再次测量。
+      measuring = false;
+      pendingMeasure = false;
+      passes = 0;
+      lastMeasuredTop = -1;
       logMeasureCrash(e);
     }
   }

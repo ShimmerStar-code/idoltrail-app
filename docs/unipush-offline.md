@@ -409,7 +409,7 @@ from user_devices order by id desc limit 5;
 > 统计故障时**不阻断下发**（宁可多推一条，也不要因为计数失败把推送全停了）。
 >
 > **计数口径与并发**（服务端实现，详见
-> `idoltrail-server-main/internal/service/push_quota.go`）：
+> `idoltrail-server/internal/service/push_quota.go`）：
 >
 > | 项 | 取值 |
 > |----|------|
@@ -735,4 +735,4 @@ adb shell appops set com.idoltrail.app RUN_ANY_IN_BACKGROUND allow
 - 用户协议 v1.1.0 新增「二、消息推送服务」
 
 协议正文与后端 `GET /api/v1/public/agreements` 必须同源：
-改完执行 `npm run export:agreements`（写入 `../idoltrail-server-main/internal/agreements/content.json`）。
+改完执行 `npm run export:agreements`（写入 `../idoltrail-server/internal/agreements/content.json`）。

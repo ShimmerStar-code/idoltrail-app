@@ -85,6 +85,11 @@ export default {
     famousFirst: '有名都市優先',
   },
   artists: {
+    catalog: 'アーティスト一覧',
+    noActiveArtists: '開催予定のイベントがあるアーティストはいません',
+    previousPage: '前へ',
+    nextPage: '次へ',
+    loadFailed: '読み込めませんでした',
     searchPlaceholder: 'アイドル名を検索',
     viewAll: 'すべて見る',
     subscribe: 'フォロー',

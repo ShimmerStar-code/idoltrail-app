@@ -28,4 +28,10 @@ export const regionApi = {
       '/regions',
       { method: 'GET', data: { type: 'City', page, page_size } },
     ),
+  /** 拉国家列表，用 ISO 两位代码作为表单值 */
+  listCountries: (page = 1, page_size = 100) =>
+    request<{ list: RegionItem[]; total: number; page: number; page_size: number }>(
+      '/regions',
+      { method: 'GET', data: { type: 'Country', page, page_size } },
+    ),
 }

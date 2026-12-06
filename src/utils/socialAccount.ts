@@ -52,6 +52,14 @@ export function parseSocialAccount(platform: SocialPlatform, url: string): strin
       }
       return host
     }
+    case 'x': {
+      const handle = segs[0]
+      const isXHost = host === 'x.com' || host.endsWith('.x.com')
+        || host === 'twitter.com' || host.endsWith('.twitter.com')
+      return isXHost && handle && /^[a-z0-9_]+$/i.test(handle) && handle !== 'i'
+        ? `@${handle}`
+        : host
+    }
     case 'xiaohongshu': {
       // www.xiaohongshu.com/user/profile/xxx
       if (host.includes('xiaohongshu')) {

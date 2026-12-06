@@ -110,7 +110,7 @@
               :max="MAX_IMAGES"
               immediate
               :title="t('correction.evidenceTitle')"
-              :hint="t('correction.evidenceHint')"
+              :hint="t(isEventCorrection ? 'correction.eventEvidenceHint' : 'correction.evidenceHint')"
               @error="onEvidenceError"
             />
             <text v-if="errors.images" class="field-error">{{ errors.images }}</text>
@@ -248,6 +248,8 @@ const scopeLabel = computed(() => {
   return recordType.value === 'event_session' ? `${base}` : base
 })
 
+const isEventCorrection = computed(() => recordType.value === 'event' || recordType.value === 'event_session')
+
 const enabledCount = computed(() => Object.keys(enabled).filter((k) => enabled[k]).length)
 
 /**
@@ -291,6 +293,7 @@ async function loadRecord() {
       set('description', d.description || '')
       set('organizer', d.organizer || '')
       set('official_url', d.official_url || '')
+      set('source_url', d.source_url || '')
       set('poster_url', d.poster_url || '')
     } else if (recordType.value === 'event_session') {
       const d = await eventApi.detail(Number(eventId.value || recordId.value))
@@ -300,6 +303,8 @@ async function loadRecord() {
         loadError.value = t('correction.sessionNotFound')
         return
       }
+      const sessionLabel = sess.session_name || sess.city || sess.place_name
+      if (sessionLabel) recordTitle.value = `${d.title} · ${sessionLabel}`
       fillSession(sess)
     } else if (recordType.value === 'artist') {
       const d = await artistApi.detail(recordId.value)
@@ -525,8 +530,10 @@ async function submit() {
     errors.step = errors.reason
     return
   }
-  if (!images.value.length) {
-    errors.images = t('correction.needEvidence')
+  const newSource = changed.some((f) => f.field === 'source_url') ? String(values.source_url ?? '').trim() : ''
+  const evidenceURL = sourceUrl.value.trim() || newSource
+  if (!images.value.length && !(isEventCorrection.value && evidenceURL)) {
+    errors.images = t(isEventCorrection.value ? 'correction.needEventEvidence' : 'correction.needEvidence')
     errors.step = errors.images
     return
   }
@@ -548,7 +555,7 @@ async function submit() {
         })),
       },
       note: reason.value.trim(),
-      source_url: sourceUrl.value.trim(),
+      source_url: evidenceURL,
     }
 
     await submissionApi.create({
@@ -562,7 +569,10 @@ async function submit() {
 
     uni.showToast({ title: t('correction.submitSuccess'), icon: 'success' })
     setTimeout(() => {
-      goBackOrTab('/pages/profile/submissions')
+      // ⚠️ 必须 redirectTo 到回执页，**不能**用 goBackOrTab：它的语义是
+      //    「页面栈 >1 就 navigateBack」，而用户总是从活动 / 偶像 / 场馆详情页
+      //    navigateTo 进来的（栈 ≥2）⇒ 提交后只会退回详情页，永远看不到回执。
+      uni.redirectTo({ url: '/pages/profile/submissions' })
     }, 800)
   } catch (e: any) {
     errors.step = e?.message || t('submit.submitFailed')

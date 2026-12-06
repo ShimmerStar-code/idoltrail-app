@@ -369,7 +369,7 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 
   **正文可以修订，版本号不动。** 要改版本 = 显式声明「协议版本变更」，必须同时改
   `src/constants/agreements.ts` 的 `PRIVACY_VERSION` / `AGREEMENT_VERSION`、
-  `src/androidPrivacy.json` 的 `version`、后端 `internal/agreements/content_test.go`
+  `src/androidPrivacy.json` 的 `version`、后端 `../idoltrail-server/internal/agreements/content_test.go`
   的 `lockedVersion`，并重跑导出。
 - **版本号是唯一的刷新判据**：`src/utils/agreementContent.ts` 的 `compareVersion()`，
   只有服务端版本**严格高于**当前生效版本才替换正文；相同或更低一律忽略（防回滚）。
@@ -383,7 +383,7 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 - 协议详情页、隐私弹窗、登录弹窗上报给后端的版本号都取生效版本，
   后端据此判断 `missing_agreements`（用户协议补签走这条既有链路）。
 - **改了 `src/constants/agreements.ts` 必须跑 `npm run export:agreements`**，
-  把正文同步到 `../idoltrail-server-main/internal/agreements/content.json`；
+  把正文同步到 `../idoltrail-server/internal/agreements/content.json`；
   后端 `go:embed` 编译进镜像，**不导出 + 不重新部署后端，线上正文不会变**。
 - **`npm run check:agreements` 是版本锁 + 三处同源的守卫**（CI 已接入）：
   版本号必须是 `v1.0.0`；包内 `src/static/*.html`（原生弹窗落地页）必须与正文同源；
@@ -405,7 +405,7 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 | 快照 | 载体 | 什么时候生成 | 改正文后如何生效 |
 |------|------|------------|----------------|
 | App 包内 | `src/constants/agreements.ts` + `src/static/*.html` | `npm run build:app` | 重新打包 App（已上架则需重新提审） |
-| 服务端 | `../idoltrail-server-main/internal/agreements/content.json`（`go:embed`） | `npm run export:agreements` + 重新构建镜像 | 部署后端：`release-v2.yml` → 只重建 `api2` 容器 |
+| 服务端 | `../idoltrail-server/internal/agreements/content.json`（`go:embed`） | `npm run export:agreements` + 重新构建镜像 | 部署后端：`release-v2.yml` → 只重建 `api2` 容器 |
 | 生产官网 | `www.idoltrail.com/privacy` | 官网 `npm run build`（从 App 仓真源导出） | 部署官网：`idoltrail-web/scripts/install-prod-site.sh` |
 | 运营后台 | `admin.idoltrail.com/privacy` | 运行时读 v2 API | 跟随 v2 API 发布 |
 
@@ -539,6 +539,7 @@ admin-web 用 Element Plus 等价实现（数据仍落 Go 后端 `app_versions`�
   构建前校验 manifest 四处 + appInfo.ts 全部一致、且 versionCode 等于推导公式的结果，
   任何一处漂移就 fail build（已串进全部 `build:*` 脚本）。
   「关于我们」页显示的是**运行时**版本（`getAppVersion()`），不是包内常量 ——
+  常量是发版快照，会与实际安装版本脱节。
 - **版本渠道标签（正式版 / 测试版）是运行期判定的，不是编译期常量**：
   - 实现见 `src/utils/versionChannel.ts` 的 `getVersionLabel()`，
     依据 `src/utils/apiBase.ts` 的 `isProductionApiBase()`：
@@ -555,7 +556,6 @@ admin-web 用 Element Plus 等价实现（数据仍落 Go 后端 `app_versions`�
     `apiBase.ts` 里用正则手写。
   - 与服务端 `app_versions.channel` 是**两回事**：那个是分发渠道（华为/小米/官网…），
     由运营在后台录入；这里是环境标识，描述「这个包连的是哪套数据」。
-  常量是发版快照，会与实际安装版本脱节。
 - **插件的 TS 源码不参与本项目的类型检查**（它是按 uni-app x + 条件编译写的，
   自身在传统 uni-app 的 TS 环境里就编译不过）。做法见 `tsconfig.json`：
   `exclude` 排掉 `src/uni_modules` + `paths` 把插件的两个模块指向
@@ -729,9 +729,9 @@ Android 启动图是**原生层**资源（Activity 的 `windowBackground`），�
     产物已入库，正常开发不需要跑。
 - **新页面必须用 `<PageLayout>` 包裹**。`LoginModal` / `PrivacyPopup` 由 `PageLayout` 挂载，不在 `App.vue` 的 template 里。
 - 分包：`pages/event`、`pages/place`、`pages/search`、`pages/agreement`。
-- 情报上报有两个页面（同在 `pages/event` 分包）：
-  `submit`（快速上报）与 `submit-detail`（结构化上报向导），详见
-  「用户情报上传（快速上报 + 结构化上报）」一节。
+- 情报上报有三个页面：`submit`（快速上报）与 `submit-detail`（结构化上报向导）
+  同在 `pages/event` 分包；`correction`（信息修正）在 `pages/correction` 分包。
+  详见「用户情报上传」一节。
 
 ### 样式红线
 
@@ -838,10 +838,10 @@ Vite 也会加载该文件，但只取 `VITE_` 前缀，而这些变量没有该
 | 页面 | `src/pages/debug/index.vue` | 地址切换（始终显示）+ 连通性测试 / 构建信息 / 清登录态（`#ifdef DEBUG` 整段剔除） |
 | 隐藏入口 | `src/pages/profile/about.vue` 的 `onVersionTap()` | 「关于我们」页**连点 5 次版本号**（2 秒内），调试版与发布版都可用 |
 | 运行期地址 | `src/utils/apiBase.ts` | `getApiBaseUrl()` 每次请求读一次；覆盖值存在 `fans:debug:api_base_url`（**所有构建都生效**） |
+| 探测接口 | `src/api/debug.ts` | `probeApi()` 向**任意**地址发一个 `GET /events/cities`（公开只读） |
 | 环境标签 | `src/utils/versionChannel.ts` | 按当前地址判定「正式版 / 测试版」，「关于我们」页显示 |
 
 ### 为什么要分两层（地址切换 vs 深度调试区块）
-| 探测接口 | `src/api/debug.ts` | `probeApi()` 向**任意**地址发一个 `GET /events/cities`（公开只读） |
 
 - **地址切换**是**功能**：用户/测试者要能自己把 App 指向测试服。
   它对所有构建一视同仁，所以路由常驻、覆盖值常驻、入口常驻。
@@ -907,13 +907,13 @@ ALLOW_DEBUG_IN_RELEASE=1 cli pack --project . --platform android ...  # 云打�
   会显示「**测试版**」（`utils/versionChannel.ts`），一眼能看出连的是哪套数据。
 - 换服务器后旧 token 不被认可 ⇒ 调试面板提供「清除登录态」（调试版才有）。
 - 切到 `http://103.24.218.69:8081/api/v1` 是**明文 HTTP**，依赖 DCloud 打包模板
+  默认放开明文（与现有 `.env.dev` 打 69 的联调方式一致）。
 - ⚠️ **误触风险**（已知取舍）：连点 5 次版本号即可切到任意地址，
   正式用户也能做到。上架前评估是否要再加一道二次确认。
-  默认放开明文（与现有 `.env.dev` 打 69 的联调方式一致）。
 
 ## 后端
 
-Go 服务在 `../idoltrail-server-main`，当前对接的测试服务器为 `103.24.218.69`（香港，**Docker Compose 单容器**，无 systemd 单元、无裸二进制部署）。部署一律走 `deploy/test-server.sh` 或打 tag 触发 GitHub Actions；服务器信息、部署方式、回滚步骤见 `../idoltrail-server-main/DEPLOY.md`；业务与 API 规范见同目录 `CLAUDE.md`。
+Go 服务在 `../idoltrail-server`，当前对接的测试服务器为 `103.24.218.69`（香港，**Docker Compose 单容器**，无 systemd 单元、无裸二进制部署）。部署一律走 `../idoltrail-server/deploy/test-server.sh` 或打 tag 触发 GitHub Actions；服务器信息、部署方式、回滚步骤见 `../idoltrail-server/DEPLOY.md`；业务与 API 规范见同目录 `CLAUDE.md`。
 
 一键登录的手机号换出链路横跨两端（App → 本服务 → uniCloud 云函数），改任一侧都要同步另一侧，密钥必须三处一致。
 
@@ -928,7 +928,7 @@ Go 服务在 `../idoltrail-server-main`，当前对接的测试服务器为 `103
 
 `47.94.165.221` 同时是 `idoltrail.com` / `apitest.idoltrail.com` / `admintest.idoltrail.com` 的解析目标，承载生产流量与生产数据库。
 
-**禁止对该主机的任何写操作**：部署、发布、`docker compose up/down/restart`、`docker build/load`、改 `/home/dev/**` 下任何文件、改或重载 Nginx/容器/systemd、执行 `../idoltrail-server-main/scripts/` 下的任何脚本（**它们全部以 221 为目标**）。
+**禁止对该主机的任何写操作**：部署、发布、`docker compose up/down/restart`、`docker build/load`、改 `/home/dev/**` 下任何文件、改或重载 Nginx/容器/systemd、执行 `../idoltrail-server/scripts/` 下的任何脚本（**它们全部以 221 为目标**）。
 
 > 例外：`api.idoltrail.com` / `admin.idoltrail.com` 是该主机上的 **v2 隔离栈**独立 vhost
 > （`/api/` → `idoltrail-backend-api2`，`/` → `idoltrail-admin-v2`），
@@ -941,7 +941,7 @@ Go 服务在 `../idoltrail-server-main`，当前对接的测试服务器为 `103
 
 **未经用户逐次明确授权，不得以任何理由写入该主机。** 若误改，立即停止、用备份回滚并知会负责人。
 
-> 已发生过一次误部署：admin-web 曾按 `scripts/upload-and-deploy.sh` 里的 `SERVER="47.94.165.221"` 被部署到正式机（该脚本会清空并覆盖 `/home/dev/idoltrail-admin`），已从备份 `/home/dev/idoltrail-admin.bak.<ts>` 回滚。**不要照搬脚本里的主机常量，先确认该主机定位。**
+> 已发生过一次误部署：admin-web 曾按 `../idoltrail-admin-web/scripts/upload-and-deploy.sh` 里的 `SERVER="47.94.165.221"` 被部署到正式机（该脚本会清空并覆盖 `/home/dev/idoltrail-admin`），已从备份 `/home/dev/idoltrail-admin.bak.<ts>` 回滚。**不要照搬脚本里的主机常量，先确认该主机定位。**
 
 测试前端 admin-web 部署在 **`103.24.218.69`** 的 Nginx（`http://103.24.218.69/`，站点配置 `/etc/nginx/sites-available/idoltrail-admin`，站点文件 `/home/dev/idoltrail-admin`，`/api/` 反代 `127.0.0.1:8081`），连的是 69 的后端。
 
@@ -951,9 +951,9 @@ v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltr
 
 - `manifest.json` 勾选 `Push` 模块 + `sdkConfigs.push.unipush{version:"2",offline:true}` 即完成集成，**不需要把 uni-push 放进 `src/uni_modules`**，HBuilderX 构建时内置 SDK 会带上。
 - 取 cid 走 `uni.getPushClientId()`，拿到后经 `/api/v1/user/devices/push-token` 上报后端。
-- **服务端下发必须经 uniCloud 云函数**（官方只有 `uni-cloud-push` 扩展库），自建 Go 服务无法直连，也**不存在 AppKey**。详见 `../idoltrail-server-main/CLAUDE.md` 的 uni-push 章节。
+- **服务端下发必须经 uniCloud 云函数**（官方只有 `uni-cloud-push` 扩展库），自建 Go 服务无法直连，也**不存在 AppKey**。详见 `../idoltrail-server/CLAUDE.md` 的 uni-push 章节。
 - **云函数源码以本仓库 `uniCloud-alipay/cloudfunctions/` 为准**（关联支付宝云服务空间
-  `idoltrail`，HBuilderX 上传部署的就是这份）；`idoltrail-server-main/unicloud/cloudfunctions/`
+  `idoltrail`，HBuilderX 上传部署的就是这份）；`idoltrail-server/unicloud/cloudfunctions/`
   里那份是**随服务端仓库存档的副本**，只用于阅读/评审。
   ⚠️ 改云函数只改本仓库这份，或改完立即同步两边；**只改服务端仓库的副本不会被部署**
   （2026-11-26 踩坑实录：华为安卓 category 支持改了服务端仓库副本，
@@ -1058,7 +1058,7 @@ v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltr
   `UNIPUSH_XM_TEMPLATE_PARAM` **不该配**，同理
   `UNIPUSH_XM_TEMPLATE_ARTIST/VENUE/CANCEL/UPDATE/SUMMARY/HOT/AUDIT_*` 也不用配。
   原因：**服务端已经按模板形状自动生成配套参数**
-  （`internal/service/notification_xiaomi.go` 的 `resolveXMTemplateVars` /
+  （`../idoltrail-server/internal/service/notification_xiaomi.go` 的 `resolveXMTemplateVars` /
   `BuildXMTemplateVars`）：M 开头模板用 `{$keywords1$}{$keywords2$}`，
   P 开头用 `{$name$}{$date$}` / `{$msg$}{$reason$}` 等**具名**形状，
   模板 id 本身也有内置默认（`xmTemplateID(envValue, fallback)`，
@@ -1153,16 +1153,17 @@ uni build -p app-harmony --mode=prod
   **后端没部署前该按钮会失败并回滚**（不会丢数据）。发布顺序见
   **[`docs/message-push.md`](docs/message-push.md)**。
 
-## 用户情报上传（快速上报 + 结构化上报）
+## 用户情报上传（快速上报 / 结构化上报 / 信息修正）
 
-用户上报演出线索有**两条通道**，并存：
+用户上报演出线索有**三条通道**，并存：
 
 | 通道 | 页面 | 载荷 | 审核落地 |
 |---|---|---|---|
 | **快速上报**（老通道，给赶时间的用户） | `/pages/event/submit` | ≤3 张海报图 + 标题(选填) + 说明(≤500 字) | 运营点「转为活动草稿」→ 建 `events` 草稿 → 运营补齐场次与偶像后发布 |
 | **结构化上报**（分步向导） | `/pages/event/submit-detail` | 偶像 / 场馆 / 场次等结构化字段 | 运营点「通过并入库」→ **按类型**落到对应业务表 |
+| **信息修正**（字段级 diff） | `/pages/correction/index` | 勾选要改的字段 + 新值 + 原因 + 证据 | 运营在审核台逐项勾选采纳 → 写回被修正记录 + 记变更历史 |
 
-**四种情报对象类型**（`target_type`）：
+**五种情报对象类型**（`target_type`）：
 
 | 值 | 含义 | 审核通过后 |
 |---|---|---|
@@ -1171,14 +1172,44 @@ uni build -p app-harmony --mode=prod
 | `event_session` | 给**已有活动**加场次 | 挂到目标活动上，**立即生效** + 通知订阅者 |
 | `artist` | 新建偶像 | 建 `artists` + `artist_detail`，立即可见 |
 | `venue` | 新建场馆 | 建 `places`，立即可见 |
+| `correction` | 改一条**已有记录**的字段（活动 / 场次 / 偶像 / 场馆） | 按 `record_type` 写回对应表 + 通知订阅者 |
+
+### 信息修正的字段白名单是安全边界
+
+- 权威在**服务端** `../idoltrail-server/internal/pkg/enum/submission_fields.go`；App 侧副本是
+  `src/constants/submissionMeta.ts` 的 `CORRECTION_FIELDS`；admin-web 只维护字段**中文标签**
+  （`constants/index.ts` 的 `CORRECTION_FIELD_LABELS`）。
+- 白名单**刻意不含** `events.status`（发布是运营红线）、各表主键、`sort_score`、
+  参演偶像列表（列表型改动要走「新建活动 / 加场次」）。
+- 三份必须一致，由 `npm run check:event-contract` 逐字段机器校验。
+  ⚠️ 该脚本的跨仓路径必须指向 `../idoltrail-server`：写错（历史上写成 `-main`）会被
+  `existsSync` **静默跳过**，白名单那道安全边界等于从未校验过（2026-12 修复）。
+
+### 审核结果回执（App ↔ 运营后台闭环）
+
+- 运营三条动作（`convert` / `apply` / `reject`）**都会通知投稿人**（站内 + 系统推送），
+  驳回必带原因；小米走独立「情报进度提醒」channel `167030` + 审核进度模板 `M12854`/`M12855`。
+- 通知 `relatedType="submission"` ⇒ App 跳「我的情报」回执页。
+  ⚠️ 服务端 `noticePagePath` 会下发 `payload.url=pages/profile/submissions`，而客户端
+  `resolvePushUrl` **优先用 `payload.url`** ⇒ 只改客户端的 `relatedType` 分支不生效，
+  两端必须一起改。
+- `GET /submissions/mine` 对**场次级修正**会反查 `event_sessions.event_id` 下发 `event_id`
+  ⇒ App「查看这条记录」必须读 `event_id`，**不能**拿 `target_id`（那是场次 id）当活动 id。
 
 - **可见性红线**：未审核前用户数据只进服务端 `event_submissions` 表，
   **不进** `events` / `artists` / `places` ⇒ 其他用户看不到。审核通过才写正式表。
 - **入口**（2026-12 收敛）：
   - **所有「上传情报」入口统一进 `/pages/event/submit-detail` 的「类型选择页」**
-    （个人中心「我的上报」、贡献榜、友人帐主页都改指这里）；
+    （个人中心「上传情报」、贡献榜、友人帐主页都改指这里）；
     那页第一屏就是「新建活动 / 给已有活动加场次 / 新建偶像 / 新建场馆」四个入口，
-    底部一张「快速上报」卡才进 `submit.vue`（拍海报那条路）。
+    外加一张「快速上报」卡（进 `submit.vue`，拍海报那条路）与一张「我的情报」卡。
+  - **「我的情报」（回执列表 `/pages/profile/submissions`）的入口只在上传情报链路里**
+    （两个上传页的导航栏 + 类型选择页首屏卡片）。个人中心一级菜单**刻意不放** ——
+    那里只留高频操作，避免把「上传情报」这类转化入口挤下去；
+    代价是用户必须先点「上传情报」才看得到自己的历史情报。
+  - **提交成功后一律 `uni.redirectTo` 到「我的情报」**（三条通道一致）。
+    ⛔ 不能用 `goBackOrTab`：它是「页面栈 >1 就 `navigateBack`」，而用户几乎总是
+    从别的页面 navigateTo 进来的（栈 ≥2）⇒ 提交后只会退回上一页，永远看不到回执。
   - ⚠️ **`submit.vue` 顶部不再有「想填得更详细？」的入口卡**：
     两页互相指向、职责重叠，用户要绕一圈才知道该填哪种；现在改成单向
     （类型选择页 → 快速上报）。
@@ -1237,9 +1268,9 @@ uni build -p app-harmony --mode=prod
 场馆名写在 `places` 表里，`event_sessions.place_name` 只是冗余列；
 把场馆名放在场次里会出现「两个场次填了同一个新场馆 → 建两次 → 撞唯一键」。
 
-- **服务端**：`internal/model/submission_payload.go`（载荷结构）、
-  `internal/repository/submission_apply.go`（单事务落地）、
-  `internal/service/submission_apply.go`（缓存/索引/通知副作用）、
+- **服务端**：`../idoltrail-server/internal/model/submission_payload.go`（载荷结构）、
+  `../idoltrail-server/internal/repository/submission_apply.go`（单事务落地）、
+  `../idoltrail-server/internal/service/submission_apply.go`（缓存/索引/通知副作用）、
   migration `0106_add_submission_structured_payload`（`target_type` / `target_id` / `payload` 等 7 列）。
   审核入口：`POST /api/v1/admin/submissions/:id/apply`（admin-web「投稿审核」页 `/crawler`）。
 - **App 端**：
@@ -1302,7 +1333,7 @@ uni build -p app-harmony --mode=prod
 | 约束 | 原因 |
 |------|------|
 | **同意前不落盘、不上报** | 同意前只允许 `app_launch` / `privacy_consent` 暂存在**内存**，其余事件直接丢弃 |
-| **事件名白名单双写** | App 端 `src/constants/analytics.ts` 与后端 `internal/model/analytics_event.go` 的 `AnalyticsEventTypes` 必须一一对应；后端是权威，不在白名单的事件被静默丢弃 |
+| **事件名白名单双写** | App 端 `src/constants/analytics.ts` 与后端 `../idoltrail-server/internal/model/analytics_event.go` 的 `AnalyticsEventTypes` 必须一一对应；后端是权威，不在白名单的事件被静默丢弃 |
 | **props 只放业务 id 与枚举** | 禁止放手机号、昵称、坐标、完整 IP、画像标签；搜索词只记长度与命中数，不记原文 |
 | **上报走统一请求层** | 必须带 `silent: true` + `skipAuthRedirect: true`：埋点失败不弹 toast，token 失效也**不能**弹强制登录框（未登录是常态） |
 | **禁止 `await import()`** | App 平台打包要求单文件（`output.format = iife`），动态 import 会触发代码分割，构建直接失败：`UMD and IIFE output formats are not supported for code-splitting builds` |
@@ -1461,16 +1492,22 @@ python ..\serena\serena_mcp.py find \
   用它查本仓库文件时相对路径要带 `idoltrail-app/` 前缀；
   直连客户端默认按 cwd 自动探测仓根，路径不用加前缀。
 - 完整说明见 `../serena/README.md`（含各仓语言服务器对照表与故障排查表）；
-  server 仓另有一份早期副本 `../idoltrail-server-main/scripts/tools/serena_mcp.py`，
+  server 仓另有一份早期副本 `../idoltrail-server/scripts/tools/serena_mcp.py`，
   缺 `--agent-interface tools`，在 serena 2.x 下会报 `Unknown tool`，统一以 `../serena/` 为准。
 
-### Go 后端改动的验证走 WSL
+### Go 后端改动的验证
 
-本机（Windows）**没有 Go、没有 Docker**。改到 `../idoltrail-server-main`（Go 后端）后，
-编译 / vet / test / gofmt 验证一律走 WSL（Ubuntu-24.04，自带 gcc，`-race` 可用）：
+**macOS / Linux 直接用本机 Go**（已验证 go1.26.3 darwin/arm64，`-race` 可用）：
 
 ```bash
-wsl.exe -e bash -lc "cd '/mnt/c/Users/trunk/Desktop/shimmer-star/idoltrail/idoltrail-server-main' \
+export GOPROXY=https://goproxy.cn,direct GOTOOLCHAIN=auto
+gofmt -l ./cmd ./config ./internal ./pkg && go vet ./... && go test ./... && go build ./...
+```
+
+**Windows 开发机没有 Go、没有 Docker** ⇒ 走 WSL（Ubuntu-24.04，自带 gcc，`-race` 可用）：
+
+```bash
+wsl.exe -e bash -lc "cd '/mnt/c/Users/trunk/Desktop/shimmer-star/idoltrail/idoltrail-server' \
   && export GOPROXY=https://goproxy.cn,direct GOTOOLCHAIN=auto \
   && gofmt -l ./cmd ./config ./internal ./pkg \
   && go vet ./... \
@@ -1523,6 +1560,8 @@ CI 与发版流程见 **[DEPLOY.md](./DEPLOY.md)**：普通推送只构建与测
 ## 上线前必做
 
 1. `src/manifest.json` 的 `appid` 已是真实 DCloud AppID `__UNI__F1F9279`（已与 DCloud 后台核对），**不要再改成占位符**。
+   ⚠️ 同一文件里有 Android 签名配置（`storeFile` / `storePassword` / `keyPassword`）——
+   它是**本机打包的必要输入**，但提交前要确认这些值是否该入库（别无脑 `git commit -a`）。
 2. 管理页面、路由和管理 token 均已从 App 删除，运营统一使用独立 admin-web。
 3. 隐私政策正文已与 App 实际采集数据对齐（不再声明微信 openid / unionid），上架前仍需人工复核一遍 `privacyDescription` 与实际 SDK 采集行为是否一致。
 4. Android 微信 App 支付的客户端与服务端链路已实现（`POST /donations` 使用 `channel=wx_app`，

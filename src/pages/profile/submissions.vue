@@ -1,5 +1,5 @@
 <!--
-  pages/profile/submissions  我的上报（情报列表）
+  pages/profile/submissions  我的情报（情报列表）
   ─────────────────────────────────────────────
   所有情报通道的**统一回执入口**：
     · 快速上报（submit.vue）
@@ -9,8 +9,11 @@
   为什么独立成页而不是挂在 submit.vue 里：
     1. 上报完的用户（尤其走结构化向导的）落点是**这个列表**，
        不是个人中心 —— 不然用户提交完石沉大海，第二次就不想再报了；
-    2. 提交失败 / 成功后的「我的上报」入口在个人中心要能直达；
+    2. 提交成功后会 redirectTo 到这里（回执页）；
     3. submit.vue 是「上传表单」，把「历史列表」塞进去会让那页承担两个职责。
+
+  ⚠️ 入口只在**上传情报链路**里（两个上传页的导航栏 + 类型选择页首屏卡片），
+     个人中心一级菜单刻意不放 —— 那里只留高频操作，避免把「上传情报」挤下去。
 
   列表展示：
     · 类型标签（快速上报 / 新建活动 / 加场次 / 新建偶像 / 新建场馆 / 信息修正）
@@ -27,16 +30,24 @@
         <view class="nav-placeholder" />
       </view>
 
-      <scroll-view scroll-y class="scroll-body">
+      <scroll-view scroll-y class="scroll-body" @scrolltolower="loadMore">
         <!-- 说明 -->
         <view class="intro">
           <text class="intro-text">{{ t('submissions.emptyHint') }}</text>
         </view>
 
-        <view class="card">
+        <!--
+          未登录：这一页是「回执」，拉接口必然 401。
+          ⚠️ 不能落到「还没有上报过」那个空态 —— 那会让用户以为自己的情报丢了。
+        -->
+        <view v-if="!loggedIn" class="card">
+          <view class="state">{{ t('submissions.needLogin') }}</view>
+        </view>
+
+        <view v-else class="card">
           <view class="card-head">
             <text class="card-title">{{ t('submissions.title') }}</text>
-            <text class="card-tip" @click="load">{{ loading ? t('submissions.loading') : t('submissions.refresh') }}</text>
+            <text class="card-tip" @click="refresh">{{ loading ? t('submissions.loading') : t('submissions.refresh') }}</text>
           </view>
 
           <view v-if="loading && !list.length" class="state">{{ t('submissions.loading') }}</view>
@@ -77,6 +88,17 @@
 
             <text v-if="s.review_note" class="item-review">{{ s.review_note }}</text>
           </view>
+
+          <!--
+            分页：服务端按 page / page_size 返回，total 是总数。
+            触底自动加载（scroll-view 的 scrolltolower），也可点这一行手动加载。
+          -->
+          <view v-if="list.length && list.length < total" class="state state--more" @click="loadMore">
+            {{ loadingMore ? t('submissions.loading') : t('submissions.loadMore') }}
+          </view>
+          <view v-else-if="list.length && list.length >= total" class="state state--more">
+            {{ t('submissions.noMore') }}
+          </view>
         </view>
 
         <view class="btn btn--primary btn--block" @click="goSubmit">
@@ -90,11 +112,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onShow } from '@dcloudio/uni-app'
 import PageLayout from '@/components/PageLayout/index.vue'
 import { submissionApi } from '@/api/submission'
+import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
 import { goBackOrTab } from '@/utils/pages'
 import { SUBMISSION_TARGET_LABEL } from '@/constants/submissionMeta'
@@ -103,24 +126,85 @@ import type { Submission } from '@/types/submission'
 const { t } = useI18n()
 const { statusBarHeight } = getNavBarMetrics()
 
+const userStore = useUserStore()
+const loggedIn = computed(() => userStore.isLoggedIn)
+
+const PAGE_SIZE = 20
 const list = ref<Submission[]>([])
+const total = ref(0)
+const page = ref(1)
 const loading = ref(false)
+const loadingMore = ref(false)
 
 onShow(() => {
+  if (!loggedIn.value) {
+    // 未登录不要去打接口（必然 401），清空列表让模板走「登录后查看」分支
+    list.value = []
+    total.value = 0
+    page.value = 1
+    return
+  }
   void load()
 })
 
+// 页面内弹 LoginModal 登录成功后自动拉列表：
+// ⚠️ onShow 不会因为登录弹窗而重新触发，而未登录分支的卡片里没有「刷新」按钮
+//    ⇒ 不加这个 watch，用户登录完会一直卡在「登录后查看你的情报记录」。
+watch(loggedIn, (v) => {
+  if (v) {
+    void load()
+  } else {
+    list.value = []
+    total.value = 0
+    page.value = 1
+  }
+})
+
+/** 重新拉第一页（进页面 / 点「刷新」） */
 async function load() {
   if (loading.value) return
   loading.value = true
   try {
-    const r = await submissionApi.mine()
+    const r = await submissionApi.mine(1, PAGE_SIZE)
     list.value = r?.list || []
+    total.value = r?.total ?? list.value.length
+    page.value = 1
   } catch (e) {
     // 列表失败不打扰用户：这一页是「回执」，拉不到就展示空态
     list.value = []
+    total.value = 0
   } finally {
     loading.value = false
+  }
+}
+
+function refresh() {
+  void load()
+}
+
+/**
+ * 加载下一页。
+ *
+ * ⚠️ 早期这里只调一次 `mine()`（默认第一页 20 条）⇒ 提交超过 20 条情报的用户
+ * 永远看不到更早的记录，也没有「加载更多」可点。
+ */
+async function loadMore() {
+  if (loading.value || loadingMore.value) return
+  if (list.value.length >= total.value) return
+  loadingMore.value = true
+  try {
+    const next = page.value + 1
+    const r = await submissionApi.mine(next, PAGE_SIZE)
+    const more = r?.list || []
+    if (more.length) {
+      list.value = [...list.value, ...more]
+      page.value = next
+    }
+    total.value = r?.total ?? total.value
+  } catch (e) {
+    // 加载更多失败**不清空**已加载的列表：用户可以再点一次
+  } finally {
+    loadingMore.value = false
   }
 }
 
@@ -134,7 +218,10 @@ function statusLabel(status: string) {
   if (status === 'CONVERTED') return t('submissions.converted')
   // ⚠️ 用户撤回 ≠ 运营驳回：文案必须分开
   if (status === 'CANCELLED') return t('submissions.withdrawn')
-  return t('submissions.rejected')
+  if (status === 'REJECTED') return t('submissions.rejected')
+  // ⚠️ 未知状态不能兜底成「未采用」：服务端新增状态（例如处理中）时，
+  //    那句文案会把「还在处理」误报成「被运营拒了」。
+  return t('submissions.unknown')
 }
 
 /** 撤回一条待核实的情报（提错了 / 不想让运营看到） */
@@ -179,8 +266,15 @@ function targetUrl(s: Submission): string {
   }
   if (tt === 'correction' && s.target_id) {
     const rt = s.target_record_type || ''
-    if (rt === 'event' || rt === 'event_session') {
+    if (rt === 'event') {
       return `/pages/event/detail?id=${encodeURIComponent(s.target_id)}`
+    }
+    if (rt === 'event_session') {
+      // ⚠️ 场次修正的 target_id 是**场次 id**，不是活动 id
+      //    （correction 页把活动 id 放在单独的 eventId 参数里，见该页 onLoad 注释）。
+      //    直接拿它跳活动详情 ⇒ 打开「id 恰好撞上的另一个活动」或 404。
+      //    只有服务端在 mine 里下发了 event_id 时才给链接，否则不给死链。
+      return s.event_id ? `/pages/event/detail?id=${encodeURIComponent(s.event_id)}` : ''
     }
     if (rt === 'artist') return `/pages/artist/detail?id=${encodeURIComponent(s.target_id)}`
     if (rt === 'place') return `/pages/place/detail?id=${encodeURIComponent(s.target_id)}`
@@ -308,6 +402,12 @@ function goBack() {
   padding: 40rpx 0;
 }
 
+/* 分页提示行（加载更多 / 没有更多了） */
+.state--more {
+  padding: 24rpx 0 8rpx;
+  font-size: 24rpx;
+}
+
 .item {
   padding: 22rpx 0;
   border-top: 1rpx solid #f2f2f2;
@@ -345,6 +445,12 @@ function goBack() {
 }
 
 .item-status--rejected {
+  color: #bbb;
+}
+
+/* ⚠️ 撤回后的状态文字原本没有配色（只有 pending / converted / rejected 三个类），
+   「已撤回」会回落成默认黑色，与「未采用」的灰色不一致 */
+.item-status--cancelled {
   color: #bbb;
 }
 

@@ -15,7 +15,7 @@
 // ⇒ 三份必须**完全一致**，由 `npm run check:event-contract` 机器校验。
 //
 // ⚠️ 改这里必须同步：
-//	· idoltrail-server-main/internal/pkg/enum/submission_fields.go
+//	· idoltrail-server/internal/pkg/enum/submission_fields.go
 //	· idoltrail-admin-web/src/constants/index.ts
 //	· 本文件
 
@@ -154,6 +154,7 @@ export const CORRECTION_FIELDS: Record<CorrectionScope, CorrectionFieldDef[]> = 
     { field: 'description', kind: 'textarea', maxLength: 2000 },
     { field: 'organizer', kind: 'text', maxLength: 128 },
     { field: 'official_url', kind: 'text', maxLength: 255 },
+    { field: 'source_url', kind: 'text', maxLength: 500 },
     { field: 'poster_url', kind: 'image' },
   ],
   event_session: [

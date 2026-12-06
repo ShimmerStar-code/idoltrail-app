@@ -15,7 +15,7 @@
 | -------- | ------------------------------------------------------------------------ | --------------------------------------------- |
 | App 原生 | `src/uni_modules/uts-xiaomi-subscribe/`                                  | 调小米原生 `requestSubscribeChannel` 弹授权窗 |
 | App 业务 | `src/utils/xiaomiSubscribe.ts` ＋ `src/components/XiaomiSubscribeEntry/` | 能力探测、频控、状态持久化与补报、UI          |
-| 服务端   | `../idoltrail-server-main`                                               | 选择模板、生成参数 ＋「未订阅不推」过滤       |
+| 服务端   | `../idoltrail-server`                                               | 选择模板、生成参数 ＋「未订阅不推」过滤       |
 | 云函数   | `uniCloud-alipay/cloudfunctions/unipush-send/index.js`                   | 签名参数透传 ＋ 模板参数净化                  |
 
 ## 一、当前接入值

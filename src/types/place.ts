@@ -4,6 +4,7 @@ export interface Place {
   country: string
   type: string
   address: string
+  official_url?: string
   latitude: number
   longitude: number
   aliases: { name: string; locale: string }[]

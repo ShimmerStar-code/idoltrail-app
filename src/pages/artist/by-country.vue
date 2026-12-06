@@ -39,7 +39,7 @@
         </view>
 
         <!-- 排序胶囊 -->
-        <view class="sort-bar">
+        <view v-if="!catalogMode" class="sort-bar">
           <view
             v-for="opt in sortOptions"
             :key="opt.value"
@@ -110,12 +110,12 @@
                 </view>
                 <text class="artist-name">{{ item.name }}</text>
                 <!-- 活动量排序：显示活动场次 + 订阅人数（两行，便于观察订阅操作效果） -->
-                <template v-if="sort === 'event_count'">
+                <template v-if="!catalogMode && sort === 'event_count'">
                   <text v-if="item.event_count != null" class="event-count">({{ item.event_count }}场)</text>
                   <text class="event-count">({{ item.subscriber_count ?? 0 }}人订阅)</text>
                 </template>
                 <!-- 订阅量排序：只显示订阅人数 -->
-                <text v-else class="event-count">({{ item.subscriber_count ?? 0 }}人订阅)</text>
+                <text v-else-if="!catalogMode" class="event-count">({{ item.subscriber_count ?? 0 }}人订阅)</text>
                 <view
                   class="subscribe-btn"
                   :class="{
@@ -138,11 +138,15 @@
 
             <view v-if="!list.length" class="empty">
               <text class="empty-icon">⏳</text>
-              <text class="empty-text">暂无该地区偶像</text>
-              <text class="empty-hint">试试切换排序或返回上一页</text>
+              <text class="empty-text">{{ catalogMode ? t("artists.empty") : "暂无该地区偶像" }}</text>
+              <text v-if="!catalogMode" class="empty-hint">试试切换排序或返回上一页</text>
             </view>
 
-            <view v-if="list.length > 0" class="list-footer">
+            <view v-if="catalogMode && list.length" class="catalog-pagination">
+              <button size="mini" :disabled="loading || catalogPage === 0" @click="loadCatalogPage(catalogPage - 1)">{{ t("artists.previousPage") }}</button>
+              <button size="mini" :disabled="loading || !catalogNext" @click="loadCatalogPage(catalogPage + 1)">{{ t("artists.nextPage") }}</button>
+            </view>
+            <view v-else-if="!catalogMode && list.length > 0" class="list-footer">
               <text class="list-footer-text">
                 {{ loading ? "加载中…" : noMore ? `共 ${total} 位` : `${list.length} / ${total} 位` }}
               </text>
@@ -171,6 +175,13 @@ import { goBackOrTab } from "@/utils/pages";
 import { onLoad } from "@dcloudio/uni-app";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useVirtualList } from "@/composables/useVirtualList";
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
+const catalogMode = ref(false);
+const catalogPage = ref(0);
+const catalogNext = ref("");
+const catalogCursors = [""];
 const subscribeStore = useSubscribeStore();
 const userStore = useUserStore();
 const statusBarHeight = ref(20);
@@ -310,6 +321,7 @@ function scrollToTop() {
  * artistGroupLabel 本身就把 SG/MY/TH 折叠成同一个分组名，取第一个即可。
  */
 const title = computed(() => {
+  if (catalogMode.value) return t("artists.catalog");
   const codes = countryCodes.value;
   if (!codes.length) return "偶像";
   const label = artistGroupLabel(codes[0]);
@@ -325,6 +337,7 @@ onLoad(async (options) => {
   const metrics = getNavBarMetrics();
   statusBarHeight.value = metrics.statusBarHeight;
   navRightPadding.value = metrics.navRightPadding;
+  catalogMode.value = options?.catalog === "1";
   country.value = String(options?.country || "");
   countryCodes.value = country.value
     .split(",")
@@ -338,9 +351,32 @@ onLoad(async (options) => {
     });
   }
 
+  if (catalogMode.value) {
+    await loadCatalogPage(0);
+    return;
+  }
   await loadList(true);
   void fillViewportIfShort();
 });
+
+async function loadCatalogPage(index: number) {
+  const cursor = index === catalogPage.value + 1 ? catalogNext.value : catalogCursors[index];
+  if (loading.value || cursor === undefined) return;
+  loading.value = true;
+  try {
+    const result = await artistApi.catalog(cursor);
+    catalogCursors[index] = cursor;
+    catalogPage.value = index;
+    catalogNext.value = result.next_cursor;
+    list.value = result.list;
+    resetVirtual();
+    scrollToTop();
+  } catch (e: any) {
+    uni.showToast({ title: e?.message || t("artists.loadFailed"), icon: "none" });
+  } finally {
+    loading.value = false;
+  }
+}
 
 /**
  * 拉取列表。
@@ -412,6 +448,7 @@ function onSortClick(value: ArtistSort) {
  * 两条路径共用下面这一套并发守卫，不会重复发请求。
  */
 async function handleLoadMore() {
+  if (catalogMode.value) return;
   if (loading.value || noMore.value) return;
   if (list.value.length >= LIST_MAX) {
     noMore.value = true;
@@ -497,7 +534,8 @@ async function onRefresh() {
   }
   refreshing.value = true;
   try {
-    await loadList(true);
+    if (catalogMode.value) await loadCatalogPage(0);
+    else await loadList(true);
     void fillViewportIfShort();
   } finally {
     refreshing.value = false;
@@ -793,6 +831,12 @@ function toggleSubscribe(id: string) {
 }
 
 /* ── 底部统计 ── */
+.catalog-pagination {
+  display: flex;
+  justify-content: center;
+  padding: 28rpx 0;
+}
+
 .list-footer {
   text-align: center;
   padding: 40rpx 0 20rpx;

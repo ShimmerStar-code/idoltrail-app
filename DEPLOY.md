@@ -209,7 +209,7 @@ CI 还会自动补齐这几项，不用再回后台手工填：
 App 的生产包指向 `https://api.idoltrail.com/api/v1`（v2 隔离栈，`/api/` 反代到 v2 API 容器）。
 该域名与 `admin.idoltrail.com`（后台）同在 `47.94.165.221`，但走独立 vhost 与独立库（`idoltrail`），与生产业务库无交集。
 
-后端部署、导入与回滚见 `../idoltrail-server-main/DEPLOY.md` 与
+后端部署、导入与回滚见 `../idoltrail-server/DEPLOY.md` 与
 服务器上的 `/home/dev/idoltrail-backend-v2/README-DEPLOY.md`。
 
 ---

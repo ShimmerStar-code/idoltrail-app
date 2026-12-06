@@ -21,10 +21,11 @@
     <view class="page">
       <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
         <uni-icons type="left" size="large" color="#333" @click="goBack" />
-        <text class="nav-title">{{ isMe ? '我的主页' : 'TA 的主页' }}</text>
-        <view class="nav-action" @click="onShare">
+        <text class="nav-title">{{ isPlatformPublisher ? '官方主页' : isMe ? '我的主页' : 'TA 的主页' }}</text>
+        <view v-if="!isPlatformPublisher" class="nav-action" @click="onShare">
           <uni-icons type="paperplane" size="18" color="#8A8F99" />
         </view>
+        <view v-else class="nav-action" />
       </view>
 
       <scroll-view scroll-y class="scroll-body">
@@ -39,39 +40,47 @@
           <text class="state__retry" @click="load">重新加载</text>
         </view>
 
-        <template v-else-if="profile">
-          <!-- 资料卡 -->
-          <view class="profile-card">
-            <image class="avatar" :src="avatarSrc" mode="aspectFill" />
-            <view class="profile-main">
-              <view class="name-row">
-                <text class="name">{{ profile.user.nickname || '未设置昵称' }}</text>
-                <image
-                  v-if="genderIcon"
-                  class="gender-icon"
-                  :src="genderIcon"
-                  mode="aspectFit"
-                />
+        <view v-else-if="profileIntro" class="profile-card">
+          <image class="avatar" :src="avatarSrc" mode="aspectFill" />
+          <view class="profile-main">
+            <view class="name-row">
+              <text class="name">{{ profileIntro.nickname || '未设置昵称' }}</text>
+              <image v-if="genderIcon" class="gender-icon" :src="genderIcon" mode="aspectFit" />
+            </view>
+            <text v-if="profileIntro.bio" class="bio">{{ profileIntro.bio }}</text>
+            <view v-if="profileTags.length" class="tag-list">
+              <view
+                v-for="tag in profileTags"
+                :key="tag.code"
+                class="tag"
+                :style="{ background: tag.color + '1A', borderColor: tag.color }"
+              >
+                <text class="tag__text" :style="{ color: tag.color }">{{ tag.label }}</text>
               </view>
-              <text v-if="profile.user.bio" class="bio">{{ profile.user.bio }}</text>
-              <view v-if="profileTags.length" class="tag-list">
-                <view
-                  v-for="tag in profileTags"
-                  :key="tag.code"
-                  class="tag"
-                  :style="{ background: tag.color + '1A', borderColor: tag.color }"
-                >
-                  <text class="tag__text" :style="{ color: tag.color }">{{ tag.label }}</text>
-                </view>
-              </view>
+            </view>
+            <template v-if="profile">
               <text class="joined">加入于 {{ profile.user.register_at || '—' }}</text>
               <view class="coins">
                 <image class="coin-icon" src="/static/icons/star_coin.svg" mode="aspectFit" />
                 <text class="coins__num">{{ profile.stats.star_coins }}</text>
               </view>
+            </template>
+          </view>
+        </view>
+
+        <view v-if="isPlatformPublisher" class="section">
+          <view class="chip-list">
+            <view class="chip" @click="openLink(APP_WEBSITE_URL, '官方网站')">
+              <view class="chip__head">
+                <text class="chip__text">官方网站</text>
+                <uni-icons type="right" size="10" color="#8A8F99" />
+              </view>
+              <text class="chip__account">{{ APP_WEBSITE_URL.replace('https://', '') }}</text>
             </view>
           </view>
+        </view>
 
+        <template v-if="profile">
           <!-- 成绩 -->
           <view class="stats-card">
             <view class="stat">
@@ -287,6 +296,7 @@ import {
   socialPlatformMeta,
 } from '@/constants/social'
 import { interestTags } from '@/constants/interests'
+import { APP_WEBSITE_URL, PLATFORM_PUBLISHER_ID, PLATFORM_PUBLISHER_NAME } from '@/constants/appInfo'
 import { socialAccountText } from '@/utils/socialAccount'
 import type { SocialPlatform } from '@/constants/social'
 import type { PublicUserProfile, SocialLink } from '@/types/social'
@@ -314,16 +324,27 @@ const formIndex = ref(0)
 const form = ref({ title: '', url: '' })
 const formError = ref('')
 
+const isPlatformPublisher = computed(() => uid.value === PLATFORM_PUBLISHER_ID)
 const isMe = computed(() => !!profile.value && profile.value.user.id === userStore.user?.id)
 
-const avatarSrc = computed(() =>
-  profile.value
+// 官方主页使用随 App 发布的资料，旧版服务端也能打开。
+const profileIntro = computed(() => isPlatformPublisher.value
+  ? {
+      nickname: PLATFORM_PUBLISHER_NAME,
+      bio: 'idoltrail 官方账号。运营团队核实并发布全球偶像活动行程，也会审核粉丝分享的活动线索。',
+    }
+  : profile.value?.user,
+)
+
+const avatarSrc = computed(() => {
+  if (isPlatformPublisher.value) return '/static/logo.png'
+  return profile.value
     ? getUserAvatarSrc({
         avatar_url: profile.value.user.avatar_url,
         gender: profile.value.user.gender,
       })
-    : '',
-)
+    : ''
+})
 
 const genderIcon = computed(() => {
   const g = profile.value?.user.gender
@@ -383,7 +404,7 @@ function dateOf(c: { start_date: string | null; reviewed_at: string }): string {
 
 // ─── 数据 ───
 async function load() {
-  if (!uid.value) return
+  if (!uid.value || isPlatformPublisher.value) return
   loading.value = true
   loadError.value = ''
   try {

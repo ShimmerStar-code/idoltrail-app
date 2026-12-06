@@ -3,7 +3,7 @@
 > ✅ **本目录是真源与唯一编辑入口。**
 >
 > 本目录关联支付宝云服务空间 `idoltrail`，HBuilderX「上传部署」的就是这份代码。
-> 服务端仓库 `idoltrail-server-main/unicloud/cloudfunctions/unipush-send/` 里那份
+> 服务端仓库 `idoltrail-server/unicloud/cloudfunctions/unipush-send/` 里那份
 > 是**随服务端仓库存档的副本**，只用于阅读/评审——改那边不会被部署
 > （2026-11-26 踩坑实录：华为安卓 category 支持改了服务端副本，
 > 连续上传 3 次本目录旧代码，线上一直是旧版）。
@@ -14,7 +14,7 @@
 > 2026-11 起签名口径是**条件扩展**：请求带任意 op_* key ⇒ 8+6 个 key，
 > 再带任意 vv_* key ⇒ 8+6+2 个 key，否则按旧的 8 个 key（兼容未升级的 Go 端）。
 
-uni-push 2.0 消息下发中转。URL 化后供 `idoltrail-server-main` 的
+uni-push 2.0 消息下发中转。URL 化后供 `idoltrail-server` 的
 `internal/pkg/push/unipush.go` 调用。
 
 ## 为什么需要这个云函数

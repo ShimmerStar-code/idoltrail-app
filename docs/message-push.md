@@ -1,6 +1,6 @@
 # 消息推送逻辑
 
-> 适用范围：App 端（`idoltrail-app`）+ Go 后端（`../idoltrail-server-main`）。
+> 适用范围：App 端（`idoltrail-app`）+ Go 后端（`../idoltrail-server`）。
 > 站内消息（消息中心）与系统推送（uni-push）**共用一张 `notifications` 表**，但口径与限流完全不同，
 > 这份文档把两者的边界写清楚，避免再出现「一条运营批量操作给用户刷 1000 条」的事故。
 

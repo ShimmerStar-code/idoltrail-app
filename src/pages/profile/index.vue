@@ -274,7 +274,9 @@ const menuItems = computed(() => [
   // 是「引流工具」的落点 —— 粉丝可以在这里找到 TA 的小红书 / 微博 / B站。
   {
     label: t("profile.menuHomepage"),
-    icon: "/static/icons/rank_icon.svg",
+    // ⚠️ 原先与「友人帐」共用 rank_icon.svg（奖杯）⇒ 一级菜单出现两个一模一样的图标。
+    //    换成个人资料卡图标（account_icon.svg，此前未被任何页面引用，语义=个人主页）。
+    icon: "/static/icons/account_icon.svg",
     iconBg: "rgba(0,0,0,0.0)",
     iconColor: "#fff",
     action: () => guardedNav("/pages/profile/homepage"),

@@ -13,6 +13,10 @@ export const APP_COMPANY = '六等星夜（北京）科技有限责任公司'
 /** 对外联系邮箱，隐私政策与用户协议的投诉举报入口 */
 export const CONTACT_EMAIL = 'idoltrail@shimmer-star.com'
 
+export const PLATFORM_PUBLISHER_ID = 'idoltrail'
+export const PLATFORM_PUBLISHER_NAME = 'idoltrail'
+export const APP_WEBSITE_URL = 'https://www.idoltrail.com'
+
 /** 运营主体所在地（用于争议解决条款） */
 export const APP_REGION = '北京市'
 
@@ -40,7 +44,7 @@ export const ICP_FILING_NO = '京ICP备2024102003号-2A'
  * `npm run check:version` 会在构建期断言两侧一致（打 tag 发版时
  * 由 `scripts/ci/set-release-version.mjs` 统一改写，不必手动）。
  */
-export const APP_VERSION_NAME = '0.1.5'
+export const APP_VERSION_NAME = '0.1.6'
 
 // ⚠️ 这里**不要**再加「版本渠道标签」之类的编译期常量。
 //
