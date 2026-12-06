@@ -136,28 +136,32 @@ function resolveDebugBuild(env: ConfigEnv): boolean {
 }
 
 /**
- * 发布构建守卫：发布包里不允许出现调试页。
+ * 发布构建守卫：发布包里不允许显示**调试信息区块**。
  *
- * 调试页能改后端地址 —— 把它带进发布包，等于把「一键切到测试环境」的能力
- * 发给所有用户。所以这里在构建期直接 fail，而不是靠人记得改 .env.prod。
+ * ⚠️ 口径在 2026-12 改过一次：
+ *   「切换后端地址」的能力现在**调试版与发布版都带**（调试页路由始终注册，
+ *   见 src/pages.json），所以这个守卫拦的**不是**调试页本身，
+ *   而是 VITE_DEBUG_ENABLED=true 时调试面板上会显示的那几块内部信息
+ *   （构建模式 / 系统信息 / 当前登录账号）——
+ *   那些是内部信息，不该出现在上架包里。
  *
  * 逃生口：`ALLOW_DEBUG_IN_RELEASE=1`（**构建机环境变量**，不入库、不是 VITE_ 变量）
- * 可以显式放行，用于「就是要出一个带调试页的 prod 模式内部测试包」这种场景。
- * 发布流水线永远不会设它 ⇒ 上架包不可能带上调试页。
+ * 可以显式放行，用于「就是要出一个带调试信息区块的 prod 模式内部测试包」这种场景。
  */
 function checkDebugGate(mode: string, debugEnabled: boolean) {
   if (!debugEnabled) return;
   if (!isReleaseMode(mode)) return;
   if (process.env.ALLOW_DEBUG_IN_RELEASE === "1") {
     console.warn(
-      "[build] 已通过 ALLOW_DEBUG_IN_RELEASE=1 放行：本次发布构建**包含调试页**，" +
+      "[build] 已通过 ALLOW_DEBUG_IN_RELEASE=1 放行：本次发布构建会显示**调试信息区块**，" +
         "仅可用于内部测试包，切勿上传应用商店。"
     );
     return;
   }
   throw new Error(
-    `[build] 发布构建（--mode=prod）不允许包含调试页：VITE_DEBUG_ENABLED=true。\n` +
-      "  调试页能切换后端地址，带进发布包等于把测试环境入口发给所有用户。\n" +
+    `[build] 发布构建（--mode=prod）不允许显示调试信息区块：VITE_DEBUG_ENABLED=true。\n` +
+      "  调试面板本身（切换后端地址）在发布版里是允许的，本守卫拦的是它上面的\n" +
+      "  构建模式 / 系统信息 / 登录账号等内部信息。\n" +
       "  测试包请用 `npm run build:app:debug`（--mode=dev，读 .env.dev）；\n" +
       "  确实需要 prod 模式的内部测试包时，显式设置 ALLOW_DEBUG_IN_RELEASE=1 再构建。"
   );
@@ -169,8 +173,15 @@ function checkDebugGate(mode: string, debugEnabled: boolean) {
  * ## 为什么需要自定义宏
  *
  * 官方条件编译宏只有**平台**维度（APP-PLUS / APP / H5 / MP-WEIXIN …），
- * 没有「开发构建 / 发布构建」这一维。本项目要「调试页只在测试版本存在」，
- * 需要一个与平台无关、与构建模式相关的开关。
+ * 没有「开发构建 / 发布构建」这一维。将来要「某段页面/组件只在测试版本存在」
+ * 就需要一个与平台无关、与构建模式相关的开关。
+ *
+ * ## 当前状态（2026-12）
+ *
+ * 「切换后端地址」的能力改成**调试版与发布版都带**之后，
+ * src/pages.json 里已经没有 `#ifdef DEBUG` 了（调试页路由始终注册）。
+ * 这个宏机制保留着：将来要按构建模式条件编译页面/区块时直接可用，
+ * 不用重新研究一遍 uni 的条件编译上下文怎么构造。
  *
  * ## 原理
  *
@@ -178,8 +189,8 @@ function checkDebugGate(mode: string, debugEnabled: boolean) {
  * 其中 userPreContext 取自环境变量 `UNI_CUSTOM_CONTEXT`（JSON），
  * 里面的 key 会作为**额外宏**注入（uni-cli-shared/dist/preprocess/context.js）。
  * 而 pages.json 走 `parseJson → preJson`，**同样会被条件编译预处理**，
- * 所以 `// #ifdef DEBUG` 能把调试页的路由整段从 pages.json 里剔掉 ——
- * 这才是「发布版本不生成该页面」的字面意思（路由不存在 ⇒ 页面组件不编译 ⇒ 不进包）。
+ * 所以 `// #ifdef DEBUG` 能把路由整段从 pages.json 里剔掉 ——
+ * 这才是「该版本不生成该页面」的字面意思（路由不存在 ⇒ 页面组件不编译 ⇒ 不进包）。
  *
  * ## 为什么必须自己再调一次 initPreContext
  *
@@ -195,7 +206,7 @@ function applyDebugPreContext(debugEnabled: boolean) {
     // 拿不到平台就不注入：宁可这次构建没有调试页，
     // 也不能用错的平台宏污染整个工程（会把 APP 段的代码整段剔掉）。
     console.warn(
-      "[build] 未取到 UNI_PLATFORM，跳过 DEBUG 条件编译注入（本次构建不含调试页）"
+      "[build] 未取到 UNI_PLATFORM，跳过 DEBUG 条件编译注入（本次构建不含 DEBUG 宏）"
     );
     return;
   }

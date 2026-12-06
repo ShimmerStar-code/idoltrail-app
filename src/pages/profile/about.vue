@@ -36,7 +36,7 @@
           </text>
           <view class="version-row">
             <text class="section-extra" @tap="onVersionTap">当前版本：v{{ currentVersion || APP_VERSION_NAME }}</text>
-            <text class="version-tag">{{ APP_VERSION_LABEL }}</text>
+            <text class="version-tag" :class="isRelease ? 'version-tag--release' : 'version-tag--test'">{{ versionLabel }}</text>
           </view>
           <view class="check-update-row">
             <text class="check-update-btn" :class="{ 'is-busy': checking }" @tap="checkUpdate">
@@ -96,18 +96,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import PageLayout from "@/components/PageLayout/index.vue";
 import { getStatusBarHeight } from "@/utils/system";
-import { APP_COMPANY, APP_VERSION_LABEL, APP_VERSION_NAME, CONTACT_EMAIL, ICP_FILING_NO } from "@/constants/appInfo";
+import { APP_COMPANY, APP_VERSION_NAME, CONTACT_EMAIL, ICP_FILING_NO } from "@/constants/appInfo";
 import { DISCLAIMER_FULL, REPORT_EMAIL } from "@/constants/disclaimer";
 import { getEffectiveVersion } from "@/utils/agreementContent";
 import { checkAppUpdate } from "@/utils/appUpdate";
 import { ossResize } from "@/utils/image";
 import { getAppVersion } from "@/utils/device";
 import { goBackOrTab } from "@/utils/pages";
-import { DEBUG_BUILD } from "@/utils/env";
+import { ensureApiBaseReady } from "@/utils/apiBase";
+import { getVersionLabel, VERSION_LABEL_RELEASE } from "@/utils/versionChannel";
 
 // 协议版本取**当前生效版本**（服务端版本比包内新时以服务端为准），
 // 不用包内常量 —— 否则 App 已经拉到新政策，这里还显示旧版本号。
@@ -126,16 +127,41 @@ const contactLogoSrc = ref(ossResize(CONTACT_LOGO_RAW, 120, 120));
 function onContactLogoError() {
   contactLogoSrc.value = "";
 }
+/**
+ * 版本渠道标签：按**当前生效的接口地址**判定
+ * （指向正式环境 idoltrail.com ⇒ 正式版，其余 ⇒ 测试版）。
+ *
+ * 为什么不能写死成编译期常量：那样每次云打包发版，标签都还是旧值
+ * （原来的 APP_VERSION_LABEL = '内部测试版' 就是这么错的 ——
+ *  字符串在打包那一刻就烧进包里了，改标签要重新发版）。
+ * 现在调试包里连点版本号切到测试服，标签会自己跟着变。
+ *
+ * ensureApiBaseReady：调试包的地址覆盖值是**异步**从 storage 读的
+ * （同步读 storage 会让 App 崩溃，见 utils/apiBase.ts 的红线二），
+ * 首次进页面时可能还没读到 ⇒ 等它读完再判定。
+ */
+const versionLabel = ref(getVersionLabel());
+const isRelease = computed(() => versionLabel.value === VERSION_LABEL_RELEASE);
+
+function refreshVersionLabel() {
+  void ensureApiBaseReady().then(() => {
+    versionLabel.value = getVersionLabel();
+  });
+}
+
 
 onMounted(() => {
   statusBarHeight.value = getStatusBarHeight();
   // 运行时版本（plus.runtime.version），比包内常量准：
   // 包内常量是**发版那一刻**的快照，用户装的包可能比它新或旧。
+  refreshVersionLabel();
   currentVersion.value = getAppVersion();
 });
 
 onShow(() => {
   privacyVersion.value = getEffectiveVersion("privacy_policy");
+  // 从调试页切完地址返回时，标签要跟着变（正式版 ⇄ 测试版）
+  refreshVersionLabel();
   agreementVersion.value = getEffectiveVersion("user_agreement");
 });
 
@@ -222,12 +248,13 @@ async function checkUpdate() {
 /**
  * 隐藏入口：连点 5 次版本号 → 打开调试面板。
  *
- * 调试面板只在**测试/开发构建**里存在（DEBUG_BUILD 由 .env.dev/.env.prod 的
- * VITE_DEBUG_ENABLED 决定）。发布构建里这个函数是空操作 —— 页面、路由、代码
- * 都不在包里（路由见 src/pages.json 的 `#ifdef DEBUG`）。
+ * ⚠️ **调试版与发布版都能进**（路由在 src/pages.json 里始终注册）：
+ *    「切换后端地址」的能力不依赖构建模式 —— 调试版与发布版
+ *    都可以切环境，入口也就不能按构建模式关掉。
  *
- * 为什么要藏起来：调试面板能切换后端地址，属于内部能力，
- * 不该出现在面向真实用户的界面里。
+ * 为什么要藏起来：它是内部能力，不该出现在面向真实用户的显眼位置。
+ * 面板里那些深度调试区块（连通性测试 / 构建信息 / 清登录态）
+ * 由 VITE_DEBUG_ENABLED 控制，发布版不显示。
  */
 const DEBUG_ENTRY_TAP_TIMES = 5;
 /** 两次点击间隔超过这个时间就重新计数 */
@@ -236,7 +263,6 @@ let debugTapCount = 0;
 let debugTapTimer: ReturnType<typeof setTimeout> | null = null;
 
 function onVersionTap() {
-  if (!DEBUG_BUILD) return;
   debugTapCount += 1;
   if (debugTapTimer) clearTimeout(debugTapTimer);
   debugTapTimer = setTimeout(() => {
@@ -383,6 +409,14 @@ function sendFeedback() {
   padding: 2rpx 12rpx;
   border-radius: 100rpx;
   font-size: 20rpx;
+}
+/* 正式版：当前接口指向正式环境 */
+.version-tag--release {
+  color: #2e7d32;
+  background: rgba(76, 175, 80, 0.15);
+}
+/* 测试版：当前接口指向测试服/其它非正式环境 */
+.version-tag--test {
   line-height: 1.6;
   color: #b8860b;
   background: rgba(255, 214, 102, 0.2);

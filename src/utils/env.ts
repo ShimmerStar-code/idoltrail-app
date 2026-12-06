@@ -40,11 +40,15 @@ export const API_BASE_URL: string = (rawBaseUrl || FALLBACK_BASE_URL).replace(/\
  * true  ⇔ 测试/开发构建（.env.dev 的 VITE_DEBUG_ENABLED=true）
  * false ⇔ 发布构建（.env.prod 的 VITE_DEBUG_ENABLED=false）
  *
- * 用途有三处：
- *   1. 调试页的路由注册（src/pages.json 用条件编译宏 DEBUG 剔除，
- *      那个宏由 vite.config.ts 注入，与本常量同源）；
- *   2. 运行期「切换后端地址」的覆盖只在调试构建生效（见 utils/apiBase.ts）；
- *   3. 「关于我们」页连点版本号进调试页的隐藏入口（发布包里是空操作）。
+ * ⚠️ 语义在 2026-12 改过一次：它**不再**决定「调试页是否进包」。
+ *   「切换后端地址」的能力不依赖构建模式 —— 调试版与发布版都带，
+ *   调试页的路由在 src/pages.json 里始终注册，
+ *   「关于我们」页连点 5 次版本号的入口也始终可用。
+ *
+ * 现在它只管**调试面板里的深度调试区块**（连通性测试 / 构建信息 / 登录态清除）
+ * 是否显示：
+ *   · 调试/开发构建 ⇒ 全部显示（.env.dev=true）
+ *   · 发布构建 ⇒ 只显示「后端地址」区块（.env.prod=false）
  *
  * ⚠️ Vite 会把 `import.meta.env.VITE_DEBUG_ENABLED` 内联成字面量，
  *    所以发布包里它恒为 false，相关分支会被 terser 整段剔除。

@@ -3,18 +3,20 @@
     <view class="page">
       <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
         <uni-icons type="left" size="large" color="#333" @click="goBack" />
-        <text class="nav-title">调试面板</text>
+        <text class="nav-title">{{ DEBUG_BUILD ? '调试面板' : '环境切换' }}</text>
       </view>
 
       <scroll-view scroll-y class="scroll-body">
-        <!-- 后端地址 -->
+        <!-- 后端地址（始终显示：调试版与发布版都能切环境） -->
         <view class="section-card">
           <text class="section-title">后端地址</text>
           <text class="label">当前生效</text>
           <text class="value">{{ currentBaseUrl }}</text>
           <text class="label">构建默认值</text>
           <text class="value value--muted">{{ defaultBaseUrl }}</text>
-          <text v-if="isOverridden" class="warn">已覆盖为调试地址（仅调试构建生效）</text>
+          <text class="label">环境</text>
+          <text class="value">{{ versionLabel }}</text>
+          <text v-if="isOverridden" class="warn">已切换到自定义地址（重启 App 后仍然生效）</text>
 
           <view class="chip-row">
             <text class="chip" @tap="applyPreset(PRESET_PRODUCTION)">生产 v2</text>
@@ -34,6 +36,11 @@
           </text>
         </view>
 
+        <!-- 以下是深度调试区块：只在调试/开发构建里存在。
+             用条件编译（DEBUG 宏，由 vite.config.ts 按 VITE_DEBUG_ENABLED 注入）
+             而不是运行时 v-if —— 后者会把「构建信息 / 登录态」这些模板文本
+             也打进发布包。DEBUG 宏在 .env.prod=false 时不存在，整段不进包。 -->
+        <!-- #ifdef DEBUG -->
         <!-- 连通性 -->
         <view class="section-card">
           <text class="section-title">连通性测试</text>
@@ -52,10 +59,6 @@
           <view class="kv-row">
             <text class="kv-label">App 版本</text>
             <text class="kv-value">{{ appVersion || APP_VERSION_NAME }}</text>
-          </view>
-          <view class="kv-row">
-            <text class="kv-label">渠道</text>
-            <text class="kv-value">{{ APP_VERSION_LABEL }}</text>
           </view>
           <view class="kv-row">
             <text class="kv-label">构建模式</text>
@@ -81,6 +84,7 @@
           <text class="action-btn" @tap="clearLoginState">清除登录态</text>
           <text class="hint">切到另一台服务器后，旧 token 不被认可，建议先清再登录。</text>
         </view>
+        <!-- #endif -->
       </scroll-view>
     </view>
   </PageLayout>
@@ -92,7 +96,7 @@ import PageLayout from '@/components/PageLayout/index.vue'
 import { getStatusBarHeight } from '@/utils/system'
 import { getAppVersion, safeGetSystemInfo } from '@/utils/device'
 import { goBackOrTab } from '@/utils/pages'
-import { APP_VERSION_LABEL, APP_VERSION_NAME } from '@/constants/appInfo'
+import { APP_VERSION_NAME } from '@/constants/appInfo'
 import { DEBUG_BUILD } from '@/utils/env'
 import {
   clearApiBaseUrl,
@@ -101,16 +105,20 @@ import {
   getDefaultApiBaseUrl,
   setApiBaseUrl,
 } from '@/utils/apiBase'
+import { getVersionLabel } from '@/utils/versionChannel'
 import { probeApi } from '@/api/debug'
 import { useUserStore } from '@/stores/user'
 
 /**
- * 调试页只在**测试/开发构建**里存在。
+ * 调试页（现在叫「环境切换」也行）在**所有构建**里都存在。
  *
- * 路由注册在 src/pages.json，用条件编译宏 DEBUG 包着；
- * 该宏由 vite.config.ts 按 VITE_DEBUG_ENABLED 注入
- * （.env.dev=true / .env.prod=false），
- * 所以发布构建里 pages.json 根本没有这条路由 ⇒ 页面组件不编译 ⇒ 不进包。
+ * 路由在 src/pages.json 里始终注册 —— 「切换后端地址」的能力
+ * 不依赖构建模式，调试版与发布版都能连点版本号进来切环境。
+ *
+ * 页面里分两层：
+ *   · 「后端地址」区块 —— 始终显示（切换环境是核心能力）；
+ *   · 「连通性测试 / 构建信息 / 登录态」区块 —— 只在调试/开发构建里显示
+ *     （VITE_DEBUG_ENABLED，.env.dev=true / .env.prod=false）。
  */
 
 /** 预设地址：生产 v2 隔离栈 / 测试服务器（香港） */
@@ -125,6 +133,8 @@ const userStore = useUserStore()
 
 /** 当前生效的接口地址（覆盖优先） */
 const currentBaseUrl = ref(getApiBaseUrl())
+/** 环境标签（正式版 / 测试版）：跟着当前地址实时变化 */
+const versionLabel = ref(getVersionLabel())
 /** 构建期写入的默认地址 */
 const defaultBaseUrl = getDefaultApiBaseUrl()
 /** 是否处于「覆盖」状态（用 ref 而非 computed：覆盖值存在 storage 里，不是响应式数据） */
@@ -158,6 +168,8 @@ function refreshBaseUrl() {
   currentBaseUrl.value = getApiBaseUrl()
   isOverridden.value = !!getApiBaseUrlOverride()
   customUrl.value = ''
+  // 环境标签跟着地址走：切到测试服 → 测试版，切回正式 → 正式版
+  versionLabel.value = getVersionLabel()
 }
 
 function applyPreset(url: string) {

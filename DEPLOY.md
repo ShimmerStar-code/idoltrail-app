@@ -50,23 +50,28 @@ npm run build:app     # 产物：dist/build/app
 
 产物目录 `dist/build/app` 就是 HBuilderX「发行 → 原生 App-云打包」时可导入的资源包。
 
-### 3.1 测试构建（带隐调试页）
+### 3.1 测试构建（带深度调试区块）
 
 ```bash
 npm run build:app:debug   # --mode=dev，产物同样在 dist/build/app
 ```
 
-测试构建额外包含**隐调试页**（入口：「关于我们」页连点 5 次版本号），
-可在真机上把接口地址切到测试服务器 `103.24.218.69`。
-发布构建（`npm run build:app` / `--mode=prod`）**不生成**该页面 ——
-路由在 `src/pages.json` 里被条件编译（`#ifdef DEBUG`）整段剔除，
-页面组件不编译 ⇒ 不进包。细节见 CLAUDE.md「隐调试页」章节。
+**「切换后端地址」的能力调试版与发布版都有**（入口：「关于我们」页连点 5 次版本号），
+真机上可把接口地址切到测试服务器 `103.24.218.69`。
+两种构建的差别只在**深度调试区块**（连通性测试 / 构建信息 / 清登录态）：
+
+| 构建 | 调试面板内容 |
+|---|---|
+| `--mode=dev`（`.env.dev`，`VITE_DEBUG_ENABLED=true`） | 全部区块 |
+| `--mode=prod`（`.env.prod`，`VITE_DEBUG_ENABLED=false`） | 只有「后端地址」区块；其余用条件编译（`#ifdef DEBUG`）整段剔除，不进包 |
+
+细节见 CLAUDE.md「隐调试页」章节。
 
 > ⚠️ **`dist/build/app` 会被后一次构建覆盖**：跑完 `build:app:debug` 后若要云打包上架包，
 > 必须重新跑 `npm run build:app`（或直接走发布流水线，它自己会重新编译）。
 > `vite.config.ts` 的 `checkDebugGate()` 会在 `--mode=prod` 且调试开关为 true 时直接 fail build，
-> 防止调试页被误带进上架包；确实要出「prod 模式的内部测试包」时显式设置
-> `ALLOW_DEBUG_IN_RELEASE=1`。
+> 防止**内部调试信息**（构建模式 / 系统信息 / 登录账号）被误带进上架包；
+> 确实要出「prod 模式的内部测试包」时显式设置 `ALLOW_DEBUG_IN_RELEASE=1`。
 
 > 依赖版本是锁死的：`vue` 与 `@vue/runtime-core` 锁 `3.5.14`，`pinia` 锁 `2.2.8`，
 > 并用 `package.json` 的 `overrides` 把所有 `@vue/*` 一起钉到 `3.5.14`。

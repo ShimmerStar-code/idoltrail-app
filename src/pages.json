@@ -139,13 +139,15 @@
            "navigationStyle": "custom"
          }
       },
-      // #ifdef DEBUG
       // 调试面板（隐调试页）：入口是「关于我们」页连点 5 次版本号。
       //
-      // ⚠️ DEBUG 是本工程自定义的条件编译宏，由 vite.config.ts 按
-      //    VITE_DEBUG_ENABLED 注入（.env.dev=true / .env.prod=false）。
-      //    发布构建（--mode=prod）里整段被剔除 ⇒ 路由不存在 ⇒
-      //    页面组件不编译 ⇒ 调试页与它的代码都不进包。
+      // ⚠️ 路由**始终注册**（调试版与发布版都带）：
+      //    「切换后端地址」的能力不依赖构建模式 —— 调试版与发布版
+      //    都能连点版本号进来切环境，所以这条路由不能被条件编译剔除。
+      //
+      // 面板里「连通性测试 / 构建信息 / 登录态清除」这些深度调试区块
+      // 由 VITE_DEBUG_ENABLED 控制（.env.prod=false ⇒ 发布版只显示地址切换），
+      // 那是页面内的 v-if，不是路由级的条件编译。
       {
          "path": "pages/debug/index",
          "style": {
@@ -153,7 +155,6 @@
             "navigationStyle": "custom"
          }
       },
-      // #endif
       {
          "path": "uni_modules/uni-upgrade-center-app/pages/upgrade-popup",
          "style": {

@@ -539,6 +539,22 @@ admin-web 用 Element Plus 等价实现（数据仍落 Go 后端 `app_versions`�
   构建前校验 manifest 四处 + appInfo.ts 全部一致、且 versionCode 等于推导公式的结果，
   任何一处漂移就 fail build（已串进全部 `build:*` 脚本）。
   「关于我们」页显示的是**运行时**版本（`getAppVersion()`），不是包内常量 ——
+- **版本渠道标签（正式版 / 测试版）是运行期判定的，不是编译期常量**：
+  - 实现见 `src/utils/versionChannel.ts` 的 `getVersionLabel()`，
+    依据 `src/utils/apiBase.ts` 的 `isProductionApiBase()`：
+    **当前生效的接口地址**指向正式环境（host 属于 `idoltrail.com`）⇒ 正式版；
+    其余（测试服 `103.24.218.69`、本机、其它自建域名）⇒ 测试版。
+  - ⚠️ **不要再往 `src/constants/appInfo.ts` 里加标签常量**：
+    曾经有过 `APP_VERSION_LABEL = '内部测试版'`，是编译期硬编码 ⇒
+    字符串在打包那一刻就烧进包里 ⇒ **每次云打包发版，页面标签都还是「内部测试版」**，
+    改一次标签要重新发一次版。
+  - 运行期判定的好处：调试包里连点版本号切到测试服，标签会自己变成「测试版」，
+    切回正式环境又变回「正式版」，不用改代码、不用发版。
+  - ⚠️ 取 host **不能用 URL 构造器**（鸿蒙逻辑层没有全局 URL，且
+    `vite.config.ts` 的 `verifyHarmonyOutputPlugin()` 会因此 fail build）⇒
+    `apiBase.ts` 里用正则手写。
+  - 与服务端 `app_versions.channel` 是**两回事**：那个是分发渠道（华为/小米/官网…），
+    由运营在后台录入；这里是环境标识，描述「这个包连的是哪套数据」。
   常量是发版快照，会与实际安装版本脱节。
 - **插件的 TS 源码不参与本项目的类型检查**（它是按 uni-app x + 条件编译写的，
   自身在传统 uni-app 的 TS 环境里就编译不过）。做法见 `tsconfig.json`：
@@ -805,35 +821,47 @@ Vite 也会加载该文件，但只取 `VITE_` 前缀，而这些变量没有该
 
 ## 隐调试页（调试面板）
 
-真机联调时需要把 App 指向**测试服务器**（`103.24.218.69`），
-但发布包不能带这个能力 ⇒ 做成一个**隐藏的调试页**，只在测试/开发构建里存在。
+真机联调时需要把 App 指向**测试服务器**（`103.24.218.69`）。
+入口是隐藏的（「关于我们」页连点 5 次版本号）。
+
+> ⚠️ **2026-12 口径变更**：「切换后端地址」的能力**不再区分构建模式** ——
+> 调试版与发布版**都带**（路由始终注册、覆盖值始终生效、隐藏入口始终可用）。
+> 原红线「发布包不能带切后端地址的能力」已被推翻。
+> 保留的门禁只有一条：**深度调试区块**（构建模式 / 系统信息 / 登录账号）
+> 不进发布包。
 
 | 层 | 位置 | 作用 |
 |----|------|------|
-| 构建开关 | `.env.dev` / `.env.prod` 的 `VITE_DEBUG_ENABLED` | dev=`true`（带）／prod=`false`（不带） |
-| 条件编译宏 | `vite.config.ts` 的 `applyDebugPreContext()` | 把自定义宏 `DEBUG` 注入 uni 的条件编译上下文 |
-| 路由 | `src/pages.json` 的 `// #ifdef DEBUG` 块 | **发布构建里整段路由不存在** ⇒ 页面组件不编译 ⇒ 不进包 |
-| 页面 | `src/pages/debug/index.vue` | 地址切换 / 连通性测试 / 构建信息 / 清登录态 |
-| 隐藏入口 | `src/pages/profile/about.vue` 的 `onVersionTap()` | 「关于我们」页**连点 5 次版本号**（2 秒内），发布构建里是空操作 |
-| 运行期地址 | `src/utils/apiBase.ts` | `getApiBaseUrl()` 每次请求读一次；调试覆盖存在 `fans:debug:api_base_url` |
+| 构建开关 | `.env.dev` / `.env.prod` 的 `VITE_DEBUG_ENABLED` | **只控制深度调试区块的显示**：dev=`true`（全显示）／prod=`false`（只显示地址切换） |
+| 条件编译宏 | `vite.config.ts` 的 `applyDebugPreContext()` | 把自定义宏 `DEBUG` 注入 uni 的条件编译上下文（用于剔除深度调试区块） |
+| 路由 | `src/pages.json` | **始终注册**（不再被 `#ifdef DEBUG` 剔除） |
+| 页面 | `src/pages/debug/index.vue` | 地址切换（始终显示）+ 连通性测试 / 构建信息 / 清登录态（`#ifdef DEBUG` 整段剔除） |
+| 隐藏入口 | `src/pages/profile/about.vue` 的 `onVersionTap()` | 「关于我们」页**连点 5 次版本号**（2 秒内），调试版与发布版都可用 |
+| 运行期地址 | `src/utils/apiBase.ts` | `getApiBaseUrl()` 每次请求读一次；覆盖值存在 `fans:debug:api_base_url`（**所有构建都生效**） |
+| 环境标签 | `src/utils/versionChannel.ts` | 按当前地址判定「正式版 / 测试版」，「关于我们」页显示 |
+
+### 为什么要分两层（地址切换 vs 深度调试区块）
 | 探测接口 | `src/api/debug.ts` | `probeApi()` 向**任意**地址发一个 `GET /events/cities`（公开只读） |
 
-### 为什么要「路由也不存在」，而不是只藏入口
+- **地址切换**是**功能**：用户/测试者要能自己把 App 指向测试服。
+  它对所有构建一视同仁，所以路由常驻、覆盖值常驻、入口常驻。
+- **深度调试区块**是**内部信息**（构建模式、系统机型、当前登录账号）：
+  只对开发/测试有意义，上架包里不该出现 ⇒ 用条件编译 `<!-- #ifdef DEBUG -->`
+  整段剔除（**不是**运行时 `v-if` —— 那样模板文本仍会打进包）。
 
-只藏入口不够：路由还在 ⇒ 页面组件会被编译进包（体积 + 被人找到）。
-所以发布构建里 `pages.json` 根本没有这条路由，页面代码与调试文案**一个字节都不进包**。
 验证方式（别只看代码，要看产物）：
 
 ```bash
 npm run build:app          # 发布构建
-# 期望：以下全部 0 命中
-grep -c "pages/debug/index"      dist/build/app/app-service.js
-grep -c "fans:debug:api_base_url" dist/build/app/app-service.js
-grep -c "调试面板"                dist/build/app/app-service.js
-# 并且 dist/build/app/pages/ 下没有 debug 目录
+# 期望：路由在、切换能力在、深度调试区块 0 命中
+grep -c "pages/debug/index"    dist/build/app/app-config-service.js   # >0
+grep -c "测试服 69"             dist/build/app/app-service.js          # >0
+grep -c "连通性测试"            dist/build/app/app-service.js          # 0
+grep -c "清除登录态"            dist/build/app/app-service.js          # 0
+grep -c "构建模式"              dist/build/app/app-service.js          # 0
 
 npm run build:app:debug    # 测试构建（--mode=dev）
-# 期望：以上都能命中，dist/build/app/pages/debug 存在
+# 期望：以上「0 命中」的三项都能命中
 ```
 
 ### 自定义条件编译宏 `DEBUG` 是怎么来的
@@ -841,8 +869,8 @@ npm run build:app:debug    # 测试构建（--mode=dev）
 官方宏只有平台维度（`APP-PLUS` / `APP` / `H5` …），没有「开发 vs 发布」这一维。
 uni 的条件编译上下文由 `initPreContext(platform, userPreContext, …)` 构造，
 `userPreContext` 取自环境变量 `UNI_CUSTOM_CONTEXT`（JSON），里面的 key 就是额外宏。
-而 `pages.json` 走 `parseJson → preJson`，**同样会被条件编译预处理** ⇒
-`// #ifdef DEBUG` 能把路由整段剔掉。
+`pages.json` 走 `parseJson → preJson`，`.vue` 模板走预处理器 —— **两者都会被条件编译预处理**
+⇒ `// #ifdef DEBUG`（pages.json）与 `<!-- #ifdef DEBUG -->`（模板）都能剔掉整段。
 
 ⚠️ `initEnv()`（uni CLI 入口）会**先于** vite.config 调一次 `initPreContext`，
 那时 `UNI_CUSTOM_CONTEXT` 还没设 ⇒ 必须在 `vite.config.ts` 里**再初始化一次**，
@@ -852,9 +880,11 @@ uni 的条件编译上下文由 `initPreContext(platform, userPreContext, …)` 
 ### 发布构建守卫
 
 `vite.config.ts` 的 `checkDebugGate()`：`--mode=prod` 且 `VITE_DEBUG_ENABLED=true`
-⇒ **直接 fail build**（调试页能切后端地址，带进发布包等于把测试环境入口发给所有用户）。
+⇒ **直接 fail build**（那会让上架包显示构建模式 / 系统信息 / 登录账号等内部信息）。
 
-需要「prod 模式的内部测试包」时，显式放行（构建机环境变量，不入库）：
+⚠️ 它**不再**拦「调试页进包」—— 那是允许的（切换环境是功能）。
+需要「prod 模式下也显示深度调试区块的内部测试包」时，显式放行
+（构建机环境变量，不入库）：
 
 ```bash
 ALLOW_DEBUG_IN_RELEASE=1 npm run build:app   # 构建资源
@@ -863,19 +893,22 @@ ALLOW_DEBUG_IN_RELEASE=1 cli pack --project . --platform android ...  # 云打�
 
 ⚠️ **HBuilderX GUI 与 `cli pack` 都会自己重新编译**（production 模式 ⇒ 读 `.env.prod`），
 所以「本地 `npm run build:app:debug` 的产物」不会被云打包直接使用 ——
-带调试页的云打包包必须靠上面的环境变量让**云打包那一次编译**也带上。
-发布流水线（`release.yml`）不会设这个变量 ⇒ 上架包不可能带调试页。
+需要带深度调试区块的云打包包，必须靠上面的环境变量让**云打包那一次编译**也带上。
+发布流水线（`release.yml`）不会设这个变量 ⇒ 上架包不会显示深度调试区块。
 
 ### 运行期切换地址的坑
 
 - `request.ts` 早期是 `const BASE_URL = API_BASE_URL`（模块加载时捕获一次）⇒ 运行期改不动。
   现在改成每次请求调 `getApiBaseUrl()`（`src/utils/apiBase.ts`）。
   `api/user.ts`（头像上传）、`api/submission.ts`（投稿上传）同理。
-- ⚠️ **覆盖值只对调试构建生效**：调试包与发布包是同一个 appid ⇒ storage 不会在升级时清空。
-  发布构建里 `DEBUG_BUILD=false` ⇒ 完全无视覆盖（否则「装过调试包的用户」升级后
-  会被静默指到测试服务器，表现为「数据都是测试数据」且极难联想到本地残留）。
-- 换服务器后旧 token 不被认可 ⇒ 调试页提供「清除登录态」。
+- ⚠️ **覆盖值在所有构建里都生效**（调试包与发布包同一个 appid ⇒ storage 共享，
+  升级后仍保留上次选择）。这不是 bug —— 是「用户自己选的服务器」。
+  且**不会静默**：当前地址指向非正式环境时，「关于我们」页的版本标签
+  会显示「**测试版**」（`utils/versionChannel.ts`），一眼能看出连的是哪套数据。
+- 换服务器后旧 token 不被认可 ⇒ 调试面板提供「清除登录态」（调试版才有）。
 - 切到 `http://103.24.218.69:8081/api/v1` 是**明文 HTTP**，依赖 DCloud 打包模板
+- ⚠️ **误触风险**（已知取舍）：连点 5 次版本号即可切到任意地址，
+  正式用户也能做到。上架前评估是否要再加一道二次确认。
   默认放开明文（与现有 `.env.dev` 打 69 的联调方式一致）。
 
 ## 后端
