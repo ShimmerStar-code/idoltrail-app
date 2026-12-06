@@ -5,7 +5,7 @@
 ----
 Android 启动图是原生层资源（Activity 的 windowBackground），普通 PNG 会被系统按 fill
 铺满窗口，比例不一致必然拉伸变形（Redmi K40 / 1080x2460 上旧整屏图被纵向拉伸 1.307 倍）。
-现在用 .9.png：固定区 = 品牌锁定图（1:1 不缩放不重采样），四周为可拉伸渐变底。
+现在用 .9.png：固定区 = 中央插画与标语（等比缩放到 300dp × 372dp），四周为可拉伸渐变底。
 
 aapt2 的九宫格边框语义（**踩过坑，别改错**）
 --------------------------------------------
@@ -20,17 +20,16 @@ aapt2 的九宫格边框语义（**踩过坑，别改错**）
     error: too many padding sections on bottom border.
     error: file failed to compile.
 
-品牌图在正中，左右两侧的渐变底可水平拉伸、上下两侧可垂直拉伸，
+中央插画在正中，左右两侧的渐变底可水平拉伸、上下两侧可垂直拉伸，
 因此上边/左边各有两段黑（品牌列/行区间之外），这是合法的。
 
 用法
 ----
-    python scripts/build-splash-9patch.py --design "<交付素材根目录>"
-    python scripts/build-splash-9patch.py --design "<...>" --out app-icons/splash-9patch
+    python scripts/build-splash-9patch.py
+    python scripts/build-splash-9patch.py --art app-icons/splash-art-generated.png
+    python scripts/build-splash-9patch.py --art <透明插画.png> --out app-icons/splash-9patch
 
-素材目录结构（只读）：
-    <design>/android/app/src/main/res/drawable-{hdpi,xhdpi,xxhdpi}/splash_brand.png
-品牌锁定图按密度分档，各档为 200dp 宽的原件，**不缩放不重采样**。
+插画按密度等比缩放并居中放在固定区，固定区以外只延展渐变底。
 """
 import argparse
 import hashlib
@@ -46,11 +45,11 @@ CENTER = (0xFC, 0xA8, 0xB3)
 # AOSP GradientDrawable 停靠点 = mCenterX != 0.5 ? mCenterX : mCenterY = 0.30
 CENTER_POS = 0.30
 
-# bucket -> (内容宽, 内容高, 素材 drawable 目录名)
+# bucket -> (内容宽, 内容高, density scale)
 BUCKETS = {
-    'hdpi': (480, 800, 'hdpi'),
-    'xhdpi': (720, 1440, 'xhdpi'),
-    'xxhdpi': (1080, 2400, 'xxhdpi'),
+    'hdpi': (480, 800, 1.5),
+    'xhdpi': (720, 1440, 2),
+    'xxhdpi': (1080, 2400, 3),
 }
 
 
@@ -149,21 +148,23 @@ def check_aapt2_rules(nine, fx0, fx1, fy0, fy1):
     return problems
 
 
-def build_bucket(design, out_root, bucket):
-    W, H, ddir = BUCKETS[bucket]
-    brand_path = os.path.join(design, 'android', 'app', 'src', 'main', 'res',
-                              'drawable-%s' % ddir, 'splash_brand.png')
-    if not os.path.exists(brand_path):
-        raise SystemExit('缺少品牌锁定图：%s' % brand_path)
-
-    brand = Image.open(brand_path).convert('RGBA')
+def build_bucket(art_path, out_root, bucket):
+    W, H, scale = BUCKETS[bucket]
+    brand = Image.open(art_path).convert('RGBA')
+    fixed_w, fixed_h = 300 * scale, 372 * scale
+    brand.thumbnail((fixed_w, fixed_h), Image.Resampling.LANCZOS)
+    fitted = Image.new('RGBA', (fixed_w, fixed_h), (0, 0, 0, 0))
+    fitted.alpha_composite(brand, ((fixed_w - brand.width) // 2, (fixed_h - brand.height) // 2))
     bg = render_gradient(W, H).convert('RGBA')
-    bw, bh = brand.size
-    fx0 = (W - bw) // 2
-    fx1 = fx0 + bw
-    fy0 = (H - bh) // 2
-    fy1 = fy0 + bh
-    bg.paste(brand, (fx0, fy0), brand)
+    fx0 = (W - fixed_w) // 2
+    fx1 = fx0 + fixed_w
+    fy0 = (H - fixed_h) // 2
+    fy1 = fy0 + fixed_h
+    bg.alpha_composite(fitted, (fx0, fy0))
+
+    # Cloud-packaged native launch windows flip this bitmap vertically. Compensate on Y only,
+    # so text is not mirrored horizontally; the centered stretch geometry stays symmetric.
+    bg = bg.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
 
     nine = make_ninepatch(bg, fx0, fx1, fy0, fy1)
     problems = check_aapt2_rules(nine, fx0, fx1, fy0, fy1)
@@ -176,25 +177,25 @@ def build_bucket(design, out_root, bucket):
     nine.save(dest)
 
     buf = open(dest, 'rb').read()
-    print('[OK] %-7s %s  %dx%d  品牌区 x[%d,%d) y[%d,%d)  品牌原件 %dx%d  md5=%s'
+    print('[OK] %-7s %s  %dx%d  固定区 x[%d,%d) y[%d,%d)  插画缩放后 %dx%d  md5=%s'
           % (bucket, os.path.relpath(dest, os.getcwd()), nine.size[0], nine.size[1],
-             fx0, fx1, fy0, fy1, bw, bh, hashlib.md5(buf).hexdigest()))
+             fx0, fx1, fy0, fy1, brand.width, brand.height, hashlib.md5(buf).hexdigest()))
     return dest
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--design', required=True,
-                    help='交付素材根目录（含 android/app/src/main/res/drawable-*）')
+    ap.add_argument('--art', default=os.path.join('app-icons', 'splash-art-generated.png'),
+                    help='透明插画素材（默认 app-icons/splash-art-generated.png）')
     ap.add_argument('--out', default=os.path.join('app-icons', 'splash-9patch'),
                     help='输出根目录（默认 app-icons/splash-9patch）')
     args = ap.parse_args()
 
-    design = os.path.abspath(args.design)
-    if not os.path.isdir(design):
-        raise SystemExit('素材目录不存在：%s' % design)
+    art_path = os.path.abspath(args.art)
+    if not os.path.isfile(art_path):
+        raise SystemExit('插画文件不存在：%s' % art_path)
     for bucket in BUCKETS:
-        build_bucket(design, os.path.abspath(args.out), bucket)
+        build_bucket(art_path, os.path.abspath(args.out), bucket)
     print('\n提示：生成后请更新 scripts/check-splash.mjs 里的 EXPECTED md5，并跑 npm run check:splash')
 
 

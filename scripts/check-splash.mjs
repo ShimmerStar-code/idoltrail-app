@@ -5,7 +5,7 @@
  * ----
  * 启动图是原生层资源（Activity 的 windowBackground），普通 PNG 会被系统按 fill 铺满窗口，
  * 图与屏比例不一致就必然拉伸变形（Redmi K40 / 1080x2460 上旧整屏图被纵向拉伸 1.307 倍）。
- * 现在用的是 **.9.png（九宫格）**：固定区 = 品牌锁定图（1:1 不变形），四周为可拉伸渐变底，
+ * 现在用的是 **.9.png（九宫格）**：固定区 = 中央插画与标语（1:1 不变形），四周为可拉伸渐变底，
  * 官方明确支持（https://uniapp.dcloud.net.cn/tutorial/app-splashscreen.html）。
  *
  * 校验项
@@ -33,30 +33,30 @@ import { inflateSync } from 'node:zlib'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
- * 期望的启动图。品牌锁定图按 res/drawable-{桶}/splash_brand.png 原件居中：
- *   hdpi   300x380  -> 内容 480x800
- *   xhdpi  400x506  -> 内容 720x1440
- *   xxhdpi 600x759  -> 内容 1080x2400
- * brand 字段 = 内容坐标系里的品牌固定区 [x0,x1) x [y0,y1)，该区不可拉伸。
+ * 期望的启动图。中央插画固定区在各密度下统一为 300dp × 372dp：
+ *   hdpi   450x558  -> 内容 480x800
+ *   xhdpi  600x744  -> 内容 720x1440
+ *   xxhdpi 900x1116 -> 内容 1080x2400
+ * brand 字段 = 内容坐标系里的插画固定区 [x0,x1) x [y0,y1)，该区不可拉伸。
  */
 const EXPECTED = {
   'app-icons/splash-9patch/hdpi/splash.9.png': {
-    md5: '2f06bd1d80c280b193bea368df9db372',
+    md5: '6e6254a265b01c7b7ba953e4fd16762b',
     contentWidth: 480,
     contentHeight: 800,
-    brand: { x0: 90, x1: 390, y0: 210, y1: 590 },
+    brand: { x0: 15, x1: 465, y0: 121, y1: 679 },
   },
   'app-icons/splash-9patch/xhdpi/splash.9.png': {
-    md5: '6142ee671c292047e148f4ff535ffe7b',
+    md5: 'aa0142bdd8ee8ab48fd11e4b8a58f9cf',
     contentWidth: 720,
     contentHeight: 1440,
-    brand: { x0: 160, x1: 560, y0: 467, y1: 973 },
+    brand: { x0: 60, x1: 660, y0: 348, y1: 1092 },
   },
   'app-icons/splash-9patch/xxhdpi/splash.9.png': {
-    md5: '828d45347d6f48190345f0d3a0dc2723',
+    md5: '9b46c94c2c768aee089ff584fd5c021c',
     contentWidth: 1080,
     contentHeight: 2400,
-    brand: { x0: 240, x1: 840, y0: 820, y1: 1579 },
+    brand: { x0: 90, x1: 990, y0: 642, y1: 1758 },
   },
 }
 
@@ -364,6 +364,44 @@ if (!existsSync(manifestPath)) {
         `[OK] ${bucket.padEnd(6)} ${basename(rel)} ${size.width}x${size.height} ` +
           `md5=${actual} 固定区=${expect.brand.x1 - expect.brand.x0}x${expect.brand.y1 - expect.brand.y0}`,
       )
+    }
+
+    const harmonyIcon = manifest?.['app-harmony']?.distribute?.splashScreens?.startWindowIcon
+    if (harmonyIcon !== 'app-icons/splash-harmony.png') {
+      fail(`鸿蒙启动图必须使用与 Android 同一插画：${JSON.stringify(harmonyIcon)}`)
+    } else {
+      const harmonyPath = resolve(ROOT, harmonyIcon)
+      if (!existsSync(harmonyPath)) {
+        fail(`鸿蒙启动图文件不存在：${harmonyIcon}`)
+      } else {
+        const harmonySize = readPngSize(readFileSync(harmonyPath))
+        if (!harmonySize || harmonySize.width !== 1024 || harmonySize.height !== 1024) {
+          fail(`鸿蒙启动图需为 1024x1024 方形 PNG：${harmonyIcon}`)
+        } else {
+          console.log('[OK] Harmony fallback startWindowIcon exists (1024x1024)')
+        }
+      }
+    }
+
+    const harmonyModulePath = resolve(ROOT, 'harmony-configs/entry/src/main/module.json5')
+    const harmonyProfilePath = resolve(ROOT, 'harmony-configs/entry/src/main/resources/base/profile/start_window.json')
+    const harmonyBackgroundPath = resolve(ROOT, 'harmony-configs/entry/src/main/resources/base/media/splash_fullscreen.png')
+    const androidPreviewPath = resolve(ROOT, 'app-icons/splash-preview.png')
+    if (![harmonyModulePath, harmonyProfilePath, harmonyBackgroundPath, androidPreviewPath].every(existsSync)) {
+      fail('Harmony enhanced splash resources are incomplete')
+    } else {
+      const harmonyModule = readFileSync(harmonyModulePath, 'utf8')
+      const harmonyProfile = readFileSync(harmonyProfilePath, 'utf8')
+      const sameArtwork = readFileSync(harmonyBackgroundPath).equals(readFileSync(androidPreviewPath))
+      if (!/"startWindow"\s*:\s*"\$profile:start_window"/.test(harmonyModule)) {
+        fail('Harmony module.json5 does not enable the enhanced start window')
+      } else if (!/"startWindowBackgroundImage"\s*:\s*"\$media:splash_fullscreen"/.test(harmonyProfile)) {
+        fail('Harmony start window profile does not reference the shared full-screen art')
+      } else if (!sameArtwork) {
+        fail('Harmony full-screen artwork differs from the Android preview')
+      } else {
+        console.log('[OK] Harmony enhanced splash uses the same full-screen artwork as Android')
+      }
     }
 
     const style = splashscreen?.androidStyle

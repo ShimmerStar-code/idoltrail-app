@@ -262,8 +262,8 @@
                （标志区纵横比形变 23.5%）。
 
                九宫格的做法（与设计交付包 res/ 的原生方案等价）：
-                 · 固定区 = 品牌锁定图 splash_brand.png（原件，200dp，不缩放不重采样）
-                 · 可拉伸区 = 四周渐变底（品牌区之外），多余空间由可拉伸区按比例瓜分
+                 · 固定区 = 中央插画与「全力奔赴向热爱」标语（300dp × 372dp，保持原比例）
+                 · 可拉伸区 = 固定区四周的渐变底，只延展底色，不拉伸插画和文字
                    ⇒ 品牌在**任何**机型上都 1:1 不变形、且始终居中
                渐变底按 AOSP GradientDrawable 语义从 res/drawable/splash_background.xml 渲染：
                  angle=315 → Orientation.TL_BR（对角线），centerColor 停靠点 = centerY=0.30
@@ -352,7 +352,9 @@
                 "foreground" : "app-icons/1024x1024.png"
             },
             "splashScreens" : {
-                "startWindowIcon" : "app-icons/1024x1024.png"
+                /* 鸿蒙原生启动窗显示居中图标，使用与 Android 相同的插画与标语；
+                   背景由 HarmonyOS 管理，因此底色和排布仍遵循鸿蒙原生规则。 */
+                "startWindowIcon" : "app-icons/splash-harmony.png"
             }
         }
     },
