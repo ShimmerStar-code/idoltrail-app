@@ -651,7 +651,7 @@ import {
   isTimeRowExpired,
 } from "@/utils/sessionStatus";
 import { onLoad, onShow, onUnload } from "@dcloudio/uni-app";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 
 const store = useEventStore();
 const subscribeStore = useSubscribeStore();

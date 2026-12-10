@@ -733,6 +733,39 @@ Android 启动图是**原生层**资源（Activity 的 `windowBackground`），�
   同在 `pages/event` 分包；`correction`（信息修正）在 `pages/correction` 分包。
   详见「用户情报上传」一节。
 
+### 国际化（vue-i18n + 原生 tabBar 文案）
+
+- **两套 i18n，各管各的**：
+  - `src/locale/index.ts`（vue-i18n，`.ts` 文件）管**页面正文**；
+  - `src/locale/*.json`（uni 内置 i18n，编译进 `__uniConfig.locales`）管
+    **pages.json 里 `%key%` 形式的原生 tabBar 文案**。
+  - `src/utils/locale.ts` 是两者的粘合层：`detectSystemLocale()` / `applyLocale()` /
+    `syncTabBarText()`；语言偏好存 storage `fans:language_pref`（`system` / `zh-Hans` / `en`）。
+  - ja / ko 语言包**已就位但暂不开放**（`src/locale/index.ts` 有说明），
+    `detectSystemLocale()` 对日/韩系统语言一律回落英文。
+- ⚠️ **鸿蒙上 `getSystemInfoSync().language` 不是系统语言，是「应用首选语言」**
+  （运行时 `uni-getSystemInfo` 模块写死 `language: appLanguage`，
+  `appLanguage = I18n.System.getAppPreferredLanguage()`）。
+  HarmonyOS 的优先级是「应用语言设置 > 系统语言 > 应用默认语言」，
+  应用没匹配到系统语言的语言资源时回落 **en-US**
+  ⇒ 明明系统是中文，却被判成英文（**正文 + 原生 tabBar 全变英文**，Android 正常）。
+  - 真·系统语言要读 `osLanguage` / `hostLanguage`（= `I18n.System.getSystemLanguage()`）。
+  - `detectSystemLocale()` 因此**同时**取「应用首选语言」与「系统语言」两路候选，
+    任一路判定为中文即用中文（`src/utils/locale.ts`）。
+- ⚠️ **原生 tabBar 的 `%key%` 解析在原生层做，解析不到就回落英文**
+  （构建产物 `__uniConfig` 里**没有** `fallbackLocale`，默认兜底就是 `en`）。
+  ⇒ 兜底手段有两层：
+  1. `src/locale/` 里除 `zh-Hans.json` 外，另有 **`zh-CN.json` / `zh-Hans-CN.json` /
+     `zh.json`** 三个**内容完全相同**的别名文件 —— 覆盖 HarmonyOS 可能报出的
+     `zh-CN` / `zh-Hans-CN` / `zh` 三种标签，让原生层的语言键查找能命中。
+     （改中文文案时这四个文件要**一起改**。）
+  2. `syncTabBarText()` 用 `uni.setTabBarItem` **显式下发**一次文案：
+     启动时（`applyLocale`）、首页 `onShow`、`switchTabPage()` 切 tab 时各下发一次。
+- 排查手法：鸿蒙真机日志 `hdc shell hilog -x | grep JSAPP` 看 `[locale] diagnostics`
+  （打印 language / appLanguage / osLanguage / hostLanguage / uni.getLocale() / 判定结果）。
+  ⚠️ 生产构建开了 `drop_console`，这段日志在正式包里会被摇掉
+  ⇒ 要看日志得用 `VITE_KEEP_CONSOLE=true` 的构建。
+
 ### 样式红线
 
 - **`input` / `textarea` 禁止设置 `box-sizing: border-box`**（H5 端会导致无法聚焦、无法输入）。
@@ -916,6 +949,20 @@ ALLOW_DEBUG_IN_RELEASE=1 cli pack --project . --platform android ...  # 云打�
 Go 服务在 `../idoltrail-server`，当前对接的测试服务器为 `103.24.218.69`（香港，**Docker Compose 单容器**，无 systemd 单元、无裸二进制部署）。部署一律走 `../idoltrail-server/deploy/test-server.sh` 或打 tag 触发 GitHub Actions；服务器信息、部署方式、回滚步骤见 `../idoltrail-server/DEPLOY.md`；业务与 API 规范见同目录 `CLAUDE.md`。
 
 一键登录的手机号换出链路横跨两端（App → 本服务 → uniCloud 云函数），改任一侧都要同步另一侧，密钥必须三处一致。
+
+### 详情页场次不是全量（服务端过滤，2026-12-07）
+
+`GET /api/v1/events/:id` 返回的 `sessions` **服务端已过滤**，客户端拿到的就是最终集合：
+
+- 结束超过 **1 周**的场次**不下发**（连 `times` 一起不下发）；
+- 「最近一周内结束」的场次最多保留 **10 条**（取结束时间最近的）；
+- 待定场次（一个具体时间都没有）一律保留。
+
+起因：巡演类活动动辄几十上百场（实测「周杰伦 Summer Tour 2026」**72 场**，全量下发时 payload 40KB+）。实现见服务端 `internal/service/event_detail_sessions.go`。
+
+⇒ **客户端不要自己再按日期裁剪场次**（App 端 `detail.vue` 的 `SESSIONS_MAX = 30` 是**展示**上限，与服务端的**下发**过滤是两件事）；也不要假设 `sessions` 里有"某场一定存在"（最近更新里的场次名走 `change.session_name` 兜底）。
+
+⚠️ 活动有效态 `effective_status` 仍按**全部**场次聚合（服务端算好），与下发的过滤集合无关 —— 客户端**只读**这个字段，不要自己从 `sessions` 推导。
 
 ## ⛔ 服务器红线：禁止修改 47.94.165.221
 
@@ -1182,8 +1229,8 @@ uni build -p app-harmony --mode=prod
 - 白名单**刻意不含** `events.status`（发布是运营红线）、各表主键、`sort_score`、
   参演偶像列表（列表型改动要走「新建活动 / 加场次」）。
 - 三份必须一致，由 `npm run check:event-contract` 逐字段机器校验。
-  ⚠️ 该脚本的跨仓路径必须指向 `../idoltrail-server`：写错（历史上写成 `-main`）会被
-  `existsSync` **静默跳过**，白名单那道安全边界等于从未校验过（2026-12 修复）。
+  脚本会依次探测 `../idoltrail-server` 与 `../idoltrail-server-main`；本机使用后者，
+  CI 只 checkout App 时会明确提示跨仓检查跳过。
 
 ### 审核结果回执（App ↔ 运营后台闭环）
 

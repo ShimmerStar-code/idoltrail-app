@@ -72,6 +72,7 @@
             <text class="report-hint">复制</text>
           </view>
           <text class="section-extra">活动信息部分来自网络与用户投稿，请以主办方官方公告为准。</text>
+          <text class="section-extra">部分地名数据来源 / Place name data: GeoNames (CC BY) · https://www.geonames.org/</text>
         </view>
 
         <view class="divider" />

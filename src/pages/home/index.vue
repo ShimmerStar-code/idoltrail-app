@@ -293,6 +293,7 @@ import { locateCity, type LocatedCity } from "@/utils/location";
 import { cityQueryValue, resolveCityInfo } from "@/utils/cityFilter";
 import { countryTabLabel } from "@/constants/countries";
 import { switchTabPage } from "@/utils/pages";
+import { syncTabBarText } from "@/utils/locale";
 import { useVirtualList } from "@/composables/useVirtualList";
 import { EVENT_SORT_OPTIONS, type EventSort } from "@/api/event";
 import { useI18n } from "vue-i18n";
@@ -1051,6 +1052,10 @@ onPageScroll(() => {
 onShow(() => {
   // 回到前台：解除「切走期间丢弃定位结果」的标记
   homeHidden = false;
+  // 原生 tabBar 文案兜底：pages.json 里写的是 `%tabBar.xxx%`，由原生层按运行时
+  // 语言查 __uniConfig.locales 解析；解析不到就回落英文（鸿蒙上就是这个坑）。
+  // 启动时 initLocale() 那次下发可能早于原生 tabBar 就绪，这里再补一次。
+  syncTabBarText();
   // 埋点：首页曝光（每次回到首页都记一次，反映真实的活跃频次）
   track(ANALYTICS_EVENTS.HOME_VIEW, {
     region: regionCode(activeRegion.value),

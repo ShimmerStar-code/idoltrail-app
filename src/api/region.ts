@@ -3,6 +3,9 @@
 // 用于订阅页「添加城市」流程：CityPicker 选中文名 → 调本接口按 name 模糊查 region.id。
 
 import { request } from '@/utils/request'
+import { i18n } from '@/locale'
+
+const localeParam = () => i18n.global.locale.value === 'zh-Hans' ? 'zh-Hans' : 'en-US'
 
 export interface RegionItem {
   id: string
@@ -13,6 +16,9 @@ export interface RegionItem {
   iso: string
   lon: number
   lat: number
+  name_en?: string
+  name_zh?: string
+  display_name?: string
 }
 
 export const regionApi = {
@@ -20,18 +26,18 @@ export const regionApi = {
   search: (name: string, page = 1, page_size = 5) =>
     request<{ list: RegionItem[]; total: number; page: number; page_size: number }>(
       '/regions',
-      { method: 'GET', data: { name, page, page_size } },
+      { method: 'GET', data: { name, page, page_size, locale: localeParam() } },
     ),
   /** 拉 City 类型 region（CityPicker 用，默认分页 50 条） */
   listCities: (page = 1, page_size = 50) =>
     request<{ list: RegionItem[]; total: number; page: number; page_size: number }>(
       '/regions',
-      { method: 'GET', data: { type: 'City', page, page_size } },
+      { method: 'GET', data: { type: 'City', page, page_size, locale: localeParam() } },
     ),
   /** 拉国家列表，用 ISO 两位代码作为表单值 */
   listCountries: (page = 1, page_size = 100) =>
     request<{ list: RegionItem[]; total: number; page: number; page_size: number }>(
       '/regions',
-      { method: 'GET', data: { type: 'Country', page, page_size } },
+      { method: 'GET', data: { type: 'Country', page, page_size, locale: localeParam() } },
     ),
 }

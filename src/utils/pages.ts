@@ -13,6 +13,8 @@
 //    （uni.runtime.esm.js: switchTab 不带参数,reLaunch 到 tabBar 页面强制刷新到当前tab）。
 //    所以本函数统一剥掉 query。
 
+import { syncTabBarText } from './locale'
+
 export const TAB_PAGES = [
   'pages/home/index',
   'pages/artist/list',
@@ -75,6 +77,9 @@ export function switchTabPage(url: string): void {
       uni.reLaunch({ url: target })
     },
   })
+  // 原生 tabBar 文案兜底：pages.json 的 `%tabBar.xxx%` 由原生层解析，
+  // 解析不到会回落英文（鸿蒙踩过）。切 tab 后原生可能重新渲染一遍文案 ⇒ 这里再下发一次。
+  syncTabBarText()
 }
 
 /**

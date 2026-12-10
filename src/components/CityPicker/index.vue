@@ -69,7 +69,7 @@
                 v-for="c in hotCities"
                 :key="c.id"
                 class="city-hot-item"
-                :class="{ 'city-hot-item--active': selectedCity === c.displayName }"
+                :class="{ 'city-hot-item--active': isSelected(c) }"
                 @click="pick(c)"
               >
                 <text class="city-hot-item-text">{{ c.displayName }}</text>
@@ -84,7 +84,7 @@
             v-for="c in displayList"
             :key="c.id"
             class="city-row"
-            :class="{ 'city-row--active': selectedCity === c.displayName }"
+            :class="{ 'city-row--active': isSelected(c) }"
             @click="pick(c)"
           >
             <view class="city-row-left">
@@ -116,7 +116,7 @@
 import { ref, computed, watch, onUnmounted } from "vue"
 import { useI18n } from 'vue-i18n'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 import { regionApi, type RegionItem } from "@/api/region"
 import { formatCity, ALL_CITIES_META, HOT_CITIES } from "@/constants/cities"
 import HighlightText from "@/components/SearchOverlay/HighlightText.vue"
@@ -126,7 +126,8 @@ import { isInsidePopup, preventOutsidePopup, stopPropagation } from "@/utils/eve
 
 interface CityOption {
   id: string        // 用于 isSubscribed 判断；动态模式下复用英文名
-  displayName: string  // 中文名，展示 + emit 给父组件
+  displayName: string  // 当前语言展示名
+  matchNames: string[] // 中文 / 英文等名称，只用于匹配，不用于展示
   region: string    // 省份 / 国家标签
   /**
    * 英文写法：筛活动时直接用它（或它的等价写法集合）当 /events?city= 的值。
@@ -189,7 +190,10 @@ const hotCities = computed<CityOption[]>(() => {
   if (configured.length) {
     return configured.map((c) => ({
       id: c.id,
-      displayName: c.displayName,
+      displayName: locale.value === 'zh-Hans'
+        ? c.displayName
+        : allCities.value.find((city) => city.id === c.id)?.displayName || c.displayName,
+      matchNames: [c.displayName, ...(allCities.value.find((city) => city.id === c.id)?.matchNames || [])],
       region: "",
       // 后台配置的热门城市只给了中文名与 region.id；
       // code 用中文名兜底（上层会走后端归一化换出真实写法）。
@@ -199,7 +203,7 @@ const hotCities = computed<CityOption[]>(() => {
   }
   const all = allCities.value
   if (!all.length) return []
-  return HOT_CITIES.map((zhName) => all.find((c) => c.displayName === zhName)).filter(Boolean) as CityOption[]
+  return HOT_CITIES.map((zhName) => all.find((c) => c.matchNames.includes(zhName))).filter(Boolean) as CityOption[]
 })
 
 // 键盘避让说明：之前用 @keyboardheightchange + adjust-position=false 手动上移
@@ -212,26 +216,32 @@ const hotCities = computed<CityOption[]>(() => {
 function enListToOptions(enList: string[]): CityOption[] {
   return enList.map((en) => {
     const zh = formatCity(en) || en
+    const displayName = locale.value === 'zh-Hans' ? zh : en
     // 从 ALL_CITIES_META 里找省份标签，找不到留空
     const meta = ALL_CITIES_META.find((m) => m.name === zh)
     // code 直接用 /events/cities 返回的原值：那就是库内真实写法，最准
     // ⚠️ iso 拿不到：这条数据源只有英文名，没有国家代码
-    return { id: en, displayName: zh, region: meta?.region ?? "", code: en, iso: '' }
+    return { id: en, displayName, matchNames: [en, zh], region: meta?.region ?? "", code: en, iso: '' }
   })
 }
 
 // ── 将 regions API 返回的列表转为 CityOption ──
 function regionListToOptions(list: RegionItem[]): CityOption[] {
-  return list.map((r) => ({
-    id: r.id,
-    // 优先从本地映射表取中文名，兜底用 regions.name（英文）
-    displayName: formatCity(r.name) || r.name,
-    region: r.iso || "",
-    // code 用 regions.name（英文），上层再走后端归一化换出全部等价写法
-    code: r.name,
-    // iso 用 regions.iso（国家两位代码）—— 上报流程据此自动填 country
-    iso: r.iso || '',
-  }))
+  return list.map((r) => {
+    const displayName = locale.value === 'zh-Hans'
+      ? (r.name_zh || formatCity(r.name) || r.display_name || r.name)
+      : (r.name_en || r.display_name || r.name)
+    return {
+      id: r.id,
+      displayName,
+      matchNames: [...new Set([r.name, r.name_en, r.name_zh, formatCity(r.name)].filter((name): name is string => Boolean(name)))],
+      region: r.iso || "",
+      // code 用 regions.name（英文），上层再走后端归一化换出全部等价写法
+      code: r.name,
+      // iso 用 regions.iso（国家两位代码）—— 上报流程据此自动填 country
+      iso: r.iso || '',
+    }
+  })
 }
 
 // ── 打开弹层：数据源优先级 availableCities > regions API ──
@@ -272,6 +282,18 @@ watch(() => props.visible, async (v) => {
 
 // ── availableCities 变化时清空缓存，下次打开重新计算 ──
 watch(() => props.availableCities, () => { allCities.value = []; currentPage.value = 1 })
+
+watch(locale, () => {
+  allCities.value = []
+  currentPage.value = 1
+  if (!props.visible) return
+  if (props.availableCities?.length) {
+    allCities.value = enListToOptions(props.availableCities)
+    displayList.value = applyKeyword(allCities.value, keyword.value)
+    return
+  }
+  void loadCitiesPage(1)
+})
 
 // ── 加载城市分页数据 ──
 /** 每页条数：50 条足够填满弹窗两三屏，再多只是白白拉大响应体 */
@@ -327,8 +349,12 @@ function applyKeyword(options: CityOption[], kw: string): CityOption[] {
   if (!kw.trim()) return options
   const lower = kw.toLowerCase()
   return options.filter(
-    (c) => c.displayName.includes(kw) || c.id.toLowerCase().includes(lower),
+    (c) => c.displayName.includes(kw) || c.matchNames.some((name) => name.includes(kw)) || c.id.toLowerCase().includes(lower),
   )
+}
+
+function isSelected(city: CityOption): boolean {
+  return city.displayName === props.selectedCity || city.matchNames.includes(props.selectedCity)
 }
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
@@ -488,7 +514,7 @@ async function reLocate() {
     locating.value = false
     // 在可选列表里找这个城市：找得到就直接选中，找不到如实告知。
     // 匹配用中文显示名（列表里展示的就是它）。
-    const cityOption = allCities.value.find((c) => c.displayName === located.name)
+    const cityOption = allCities.value.find((c) => c.displayName === located.name || c.matchNames.includes(located.name))
     if (cityOption) {
       // 定位成功后自动选择该城市
       pick(cityOption)

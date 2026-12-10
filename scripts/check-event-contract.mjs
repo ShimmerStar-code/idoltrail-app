@@ -30,16 +30,19 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const APP_META = path.join(root, 'src/constants/eventMeta.ts')
 const APP_SUBMISSION_META = path.join(root, 'src/constants/submissionMeta.ts')
 const ADMIN_CONSTANTS = path.resolve(root, '../idoltrail-admin-web/src/constants/index.ts')
-// ⚠️ 目录名是 idoltrail-server（**不是** idoltrail-server-main）。
-//    历史上这里写错过，后果是跨仓校验全部被 existsSync 静默跳过 ——
-//    「可修正字段白名单」那道安全边界等于没有任何机器保障。
-//    服务端仓改名时**必须**同步这里（否则又会静默失效）。
-const SERVER_ENUM = path.resolve(root, '../idoltrail-server/internal/pkg/enum/enum.go')
-const SERVER_BUCKETS = path.resolve(root, '../idoltrail-server/internal/repository/event_status.go')
-const SERVER_SUBMISSION_FIELDS = path.resolve(
-  root,
-  '../idoltrail-server/internal/pkg/enum/submission_fields.go',
+// ⚠️ 服务端仓目录名有两个历史叫法（idoltrail-server / idoltrail-server-main）。
+//    只写死一个的话，另一种布局下 existsSync 会**静默跳过**跨仓校验 ——
+//    「可修正字段白名单」那道安全边界等于没有任何机器保障（历史上就踩过一次）。
+//    这里两个名字都试，谁存在用谁；都不存在才跳过（CI 只 checkout App 时）。
+const SERVER_ROOTS = ['../idoltrail-server', '../idoltrail-server-main'].map((p) =>
+  path.resolve(root, p),
 )
+const serverRoot = SERVER_ROOTS.find((p) => existsSync(p))
+const SERVER_ENUM = serverRoot ? path.join(serverRoot, 'internal/pkg/enum/enum.go') : ''
+const SERVER_BUCKETS = serverRoot ? path.join(serverRoot, 'internal/repository/event_status.go') : ''
+const SERVER_SUBMISSION_FIELDS = serverRoot
+  ? path.join(serverRoot, 'internal/pkg/enum/submission_fields.go')
+  : ''
 
 const problems = []
 function fail(msg) { problems.push(msg) }
