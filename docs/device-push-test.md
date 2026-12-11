@@ -147,21 +147,24 @@
 
 ---
 
-## 2. 后端指向：`.env.dev` 实际连的是**生产 v2**，不是 69
+## 2. 后端指向：以**编译产物**为准，别靠记忆
 
-排查期最大的一个坑：`CLAUDE.md` 的环境变量表写着 `.env.dev` → `http://103.24.218.69:8081/api/v1`，
-但**仓库里 `.env.dev` 的实际值是 `https://api.idoltrail.com/api/v1`**（生产 v2 隔离栈）。
+排查期最大的一个坑：`CLAUDE.md` 的环境变量表写着 `.env.dev` → 某个地址，
+但**仓库里 `.env.dev` 的实际值是另一个**（当时是 `https://api.idoltrail.com/api/v1`
+生产 v2 隔离栈；2026-12-11 起改为测试环境 `https://api.idolact.cn/api/v1`）。
+文档与实际值脱节过一次，就足以让「查 69 得到零请求」的假象成立。
 
 用设备上的编译产物直接验：
 
 ```bash
 adb shell "grep -o -E 'https?://[a-zA-Z0-9.:/_-]*api[a-zA-Z0-9.:/_-]*' \
   /storage/emulated/0/Android/data/io.dcloud.HBuilder/apps/HBuilder/www/app-service.js | sort -u"
-# => http://localhost:8081/api/v1     ← env.ts 的 FALLBACK_BASE_URL（兜底，正常不生效）
-# => https://api.idoltrail.com/api/v1 ← .env.dev 的真实取值（生产 v2）
+# => http://localhost:8081/api/v1        ← env.ts 的 FALLBACK_BASE_URL（兜底，正常不生效）
+# => https://api.idolact.cn/api/v1       ← .env.dev 的真实取值（测试环境，DNS 指向 103.24.218.69）
 ```
 
-**后果**：设备上的 App 一律打**生产 v2**（221 的 `idoltrail-backend-api2` + `idoltrail-mysql2`）。
+**后果**：设备上的 App 打的是 `.env.dev` 指向的那一套数据。
+当年它打的是生产 v2（221 的 `idoltrail-backend-api2` + `idoltrail-mysql2`），
 查 69 会得到「零请求」的假象。判断依据别用「我记得 .env.dev 是 69」，**用编译产物和后端日志说话**。
 
 > `docs/unipush-offline.md` §2.3 那段「在 221 上执行」的自检脚本同理指向生产 v2。

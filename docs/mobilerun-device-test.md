@@ -189,11 +189,11 @@ $adb = "C:\Users\trunk\Downloads\HBuilder\HBuilderX\plugins\launcher-tools\tools
 实测输出（决定你能不能在服务端查到这次测试的数据）：
 
 ```
-http://103.24.218.69:8081/api/v1     ← 测试服（.env.dev / .env.dev.local）
-https://api.idoltrail.com/api/v1     ← 生产 v2 隔离栈（.env.prod）
+https://api.idolact.cn/api/v1     ← 测试环境（.env.dev / .env.dev.local，DNS 指向 103.24.218.69）
+https://api.idoltrail.com/api/v1  ← 生产 v2 隔离栈（.env.prod）
 ```
 
-要打测试服：改 `.env.dev.local` 的 `VITE_API_BASE_URL`，然后重走 §3.1。
+要打测试环境：改 `.env.dev.local` 的 `VITE_API_BASE_URL`，然后重走 §3.1。
 **别靠记忆判断，用上面这条命令看。**
 
 ### 3.4 起 App + 唤醒设备

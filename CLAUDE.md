@@ -454,7 +454,7 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 | 快照 | 载体 | 什么时候生成 | 改正文后如何生效 |
 |------|------|------------|----------------|
 | App 包内 | `src/constants/agreements.ts` + `src/static/*.html` | `npm run build:app` | 重新打包 App（已上架则需重新提审） |
-| 服务端 | `../idoltrail-server/internal/agreements/content.json`（`go:embed`） | `npm run export:agreements` + 重新构建镜像 | 部署后端：`release-v2.yml` → 只重建 `api2` 容器 |
+| 服务端 | `../idoltrail-server/internal/agreements/content.json`（`go:embed`） | `npm run export:agreements` + 重新构建镜像 | 部署后端：服务端仓打 `v*.*.*` 标签 → `deploy-prod.yml` → 只重建 `api2` 容器 |
 | 生产官网 | `www.idoltrail.com/privacy` | 官网 `npm run build`（从 App 仓真源导出） | 部署官网：`idoltrail-web/scripts/install-prod-site.sh` |
 | 运营后台 | `admin.idoltrail.com/privacy` | 运行时读 v2 API | 跟随 v2 API 发布 |
 
@@ -465,7 +465,8 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 3. `npm run check:agreements` → 版本锁 + 三处同源守卫
 4. **先提交 App 仓**：官网 CI 会 checkout App 仓 main 取正文，
    **App 仓不先提交，官网 CI 会构建出旧正文**（`source_hash` 断言仍会通过，因为它比的是自洽性）
-5. 提交服务端仓 → 触发 `release-v2.yml`（`ref` 指向含新 `content.json` 的提交）→ 只重建 `api2`
+5. 提交服务端仓 → 在含新 `content.json` 的提交上打 `v*.*.*` 标签 → 触发服务端仓的
+   `deploy-prod.yml` → 只重建 `api2`（部署只由标签触发，没有手动触发入口）
 6. 构建并部署生产官网 → 冒烟里「协议页与发布包逐字一致」通过才算完成
 7. 复验四处正文一致（发布日期 / 字节数 / 关键条款）
 
@@ -593,7 +594,7 @@ admin-web 用 Element Plus 等价实现（数据仍落 Go 后端 `app_versions`�
   - 实现见 `src/utils/versionChannel.ts` 的 `getVersionLabel()`，
     依据 `src/utils/apiBase.ts` 的 `isProductionApiBase()`：
     **当前生效的接口地址**指向正式环境（host 属于 `idoltrail.com`）⇒ 正式版；
-    其余（测试服 `103.24.218.69`、本机、其它自建域名）⇒ 测试版。
+    其余（测试环境 `api.idolact.cn`、本机、其它自建域名）⇒ 测试版。
   - ⚠️ **不要再往 `src/constants/appInfo.ts` 里加标签常量**：
     曾经有过 `APP_VERSION_LABEL = '内部测试版'`，是编译期硬编码 ⇒
     字符串在打包那一刻就烧进包里 ⇒ **每次云打包发版，页面标签都还是「内部测试版」**，
@@ -849,13 +850,18 @@ src/
 | `.env` | 否 | **不是给 Vite 用的**，是 uniCloud 云函数的环境变量（见下） |
 
 ```bash
-VITE_API_BASE_URL=https://api.idoltrail.com/api/v1   # .env.dev：当前**也指向生产 v2 隔离栈**（不是 69！）；必填，
+VITE_API_BASE_URL=https://api.idolact.cn/api/v1     # .env.dev：**测试环境**（DNS 指向 103.24.218.69，
+                                                #   Caddy 自动签发 Let's Encrypt 证书）；必填，
                                                 #   生产构建缺失或指向 localhost 会 fail build
-                                                # .env.prod：https://api.idoltrail.com/api/v1（v2 隔离栈，同上）
+VITE_API_BASE_URL=https://api.idoltrail.com/api/v1  # .env.prod：生产 v2 隔离栈
 ```
 
-> ⚠️ **`.env.dev` 与 `.env.prod` 现在指向同一个后端**（`https://api.idoltrail.com/api/v1`，生产 v2 隔离栈）。
-> 联调时想打 69，必须**手动把 `.env.dev` 改成 `http://103.24.218.69:8081/api/v1`**。
+> ⚠️ **`.env.dev` 指向测试环境、`.env.prod` 指向生产**（2026-12-11 起分开）。
+> 改造前 `.env.dev` 与 `.env.prod` 同指生产 v2（`api.idoltrail.com`），
+> 现在 dev 构建打**测试环境**，dev 包不会再误写生产库。
+> 联调想打别处，建 `.env.dev.local` 覆盖（优先级更高），不要改入库的 `.env.dev`。
+> ⚠️ 测试域名 `*.idolact.cn` 被 `vite.config.ts` 的 `checkApiBaseUrl()` 列入
+> **禁止进生产包**名单 —— 生产构建指向测试机 = 上架后全部请求打到测试服。
 > 排查「设备上的 App 到底连的哪个后端」别靠记忆，**看设备上的编译产物**：
 >
 > ```bash
@@ -903,7 +909,7 @@ Vite 也会加载该文件，但只取 `VITE_` 前缀，而这些变量没有该
 
 ## 隐调试页（调试面板）
 
-真机联调时需要把 App 指向**测试服务器**（`103.24.218.69`）。
+真机联调时需要把 App 指向**测试环境**（`https://api.idolact.cn`，DNS 指向 103.24.218.69）。
 入口是隐藏的（「关于我们」页连点 5 次版本号）。
 
 > ⚠️ **2026-12 口径变更**：「切换后端地址」的能力**不再区分构建模式** ——
@@ -988,14 +994,15 @@ ALLOW_DEBUG_IN_RELEASE=1 cli pack --project . --platform android ...  # 云打�
   且**不会静默**：当前地址指向非正式环境时，「关于我们」页的版本标签
   会显示「**测试版**」（`utils/versionChannel.ts`），一眼能看出连的是哪套数据。
 - 换服务器后旧 token 不被认可 ⇒ 调试面板提供「清除登录态」（调试版才有）。
-- 切到 `http://103.24.218.69:8081/api/v1` 是**明文 HTTP**，依赖 DCloud 打包模板
-  默认放开明文（与现有 `.env.dev` 打 69 的联调方式一致）。
+- 切到 `https://api.idolact.cn/api/v1`（测试环境域名，HTTPS + 自动续期证书）
+  是**默认路径**，不再依赖 DCloud 打包模板放开明文 HTTP。
+  真要填 `http://103.24.218.69:8081/api/v1` 这种明文 IP 地址才需要那项放开。
 - ⚠️ **误触风险**（已知取舍）：连点 5 次版本号即可切到任意地址，
   正式用户也能做到。上架前评估是否要再加一道二次确认。
 
 ## 后端
 
-Go 服务在 `../idoltrail-server`，当前对接的测试服务器为 `103.24.218.69`（香港，**Docker Compose 单容器**，无 systemd 单元、无裸二进制部署）。部署一律走 `../idoltrail-server/deploy/test-server.sh` 或打 tag 触发 GitHub Actions；服务器信息、部署方式、回滚步骤见 `../idoltrail-server/DEPLOY.md`；业务与 API 规范见同目录 `CLAUDE.md`。
+Go 服务在 `../idoltrail-server`，当前对接的测试环境为 `103.24.218.69`（香港，**全 Docker 化**，无 systemd 单元、无裸二进制部署），对外域名 `https://api.idolact.cn`（DNS 指向该机，TLS 由 Caddy 自动签发）。部署一律走 `../idoltrail-server/deploy/test-server.sh` 或打 `dev-v*.*.*` 标签触发 GitHub Actions；服务器信息、部署方式、回滚步骤见 `../idoltrail-server/DEPLOY.md`；业务与 API 规范见同目录 `CLAUDE.md`。
 
 一键登录的手机号换出链路横跨两端（App → 本服务 → uniCloud 云函数），改任一侧都要同步另一侧，密钥必须三处一致。
 
@@ -1019,7 +1026,7 @@ Go 服务在 `../idoltrail-server`，当前对接的测试服务器为 `103.24.2
 
 | 主机 | 定位 | 允许的操作 |
 |------|------|-----------|
-| `103.24.218.69`（香港） | **测试服务器** | 可部署、可改代码、可重启服务 |
+| `103.24.218.69`（香港） | **测试服务器**（对外域名 `api.idolact.cn` / `admin.idolact.cn`） | 可部署、可改代码、可重启服务 |
 | `47.94.165.221`（阿里云） | **线上正式服务器** | **仅只读排查** |
 
 `47.94.165.221` 同时是 `idoltrail.com` / `apitest.idoltrail.com` / `admintest.idoltrail.com` 的解析目标，承载生产流量与生产数据库。
@@ -1039,7 +1046,7 @@ Go 服务在 `../idoltrail-server`，当前对接的测试服务器为 `103.24.2
 
 > 已发生过一次误部署：admin-web 曾按 `../idoltrail-admin-web/scripts/upload-and-deploy.sh` 里的 `SERVER="47.94.165.221"` 被部署到正式机（该脚本会清空并覆盖 `/home/dev/idoltrail-admin`），已从备份 `/home/dev/idoltrail-admin.bak.<ts>` 回滚。**不要照搬脚本里的主机常量，先确认该主机定位。**
 
-测试前端 admin-web 部署在 **`103.24.218.69`** 的 Nginx（`http://103.24.218.69/`，站点配置 `/etc/nginx/sites-available/idoltrail-admin`，站点文件 `/home/dev/idoltrail-admin`，`/api/` 反代 `127.0.0.1:8081`），连的是 69 的后端。
+测试前端 admin-web 部署在 **`103.24.218.69`** 的容器 `idoltrail-admin`（nginx:alpine，站点文件 `/home/dev/idoltrail-admin`，`/api/`、`/static/` 反代 `idoltrail-backend-api:8081`），对外入口 **`https://admin.idolact.cn/`**（Caddy 按 Host 分流，TLS 自动签发），连的是 69 的后端。
 
 v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltrail.com/` 为后台主入口，`https://api.idoltrail.com/` 根路径也挂同一份，站点文件 `/home/dev/idoltrail-admin-v2/`，`/api/` 反代 `idoltrail-backend-api2`），连的是 v2 隔离库。
 

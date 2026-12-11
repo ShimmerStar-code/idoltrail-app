@@ -26,14 +26,14 @@ DCloud 返回的临时地址不能直接录入后台，APK 必须先转存为永
 
 | 文件 | 入库 | 说明 |
 |------|------|------|
-| `.env.dev` | 是 | `VITE_API_BASE_URL=http://103.24.218.69:8081/api/v1`（测试服） |
+| `.env.dev` | 是 | `VITE_API_BASE_URL=https://api.idolact.cn/api/v1`（**测试环境**域名，DNS 指向 103.24.218.69，TLS 由 Caddy 自动签发） |
 | `.env.prod` | 是 | `VITE_API_BASE_URL=https://api.idoltrail.com/api/v1`（v2 隔离栈） |
 | `.env.dev.local` / `.env.prod.local` | 否 | 个人覆盖，优先级高于同名文件 |
 | `.env` | 否 | **不是给 Vite 用的**，是 uniCloud 云函数的环境变量（`UNIVERIFY_SECRET` / `UNIPUSH_SECRET`） |
 
 - `.env.dev` 与 `.env.prod` 的**字段集合必须完全一致**（只有取值可以不同），由 `npm run check:env` 在构建期校验。
 - 根目录 `.env` 是 DCloud 的文件名约定，**不能改**：HBuilderX 本地运行 `univerify-exchange` / `unipush-send` 时会把它当云函数环境变量注入。
-- 生产构建有硬校验（`vite.config.ts` 的 `checkApiBaseUrl()`）：缺失、指向 localhost、指向测试服、不是 https，一律 **fail build**。
+- 生产构建有硬校验（`vite.config.ts` 的 `checkApiBaseUrl()`）：缺失、指向 localhost、**指向测试服或测试域名 `*.idolact.cn`**、不是 https，一律 **fail build**。
 - 判定「是否生产构建」用 `isProduction(mode)`，不要写 `mode === "production"`（HBuilderX GUI 与 CLI 的 mode 别名不同）。
 
 ---
@@ -57,7 +57,7 @@ npm run build:app:debug   # --mode=dev，产物同样在 dist/build/app
 ```
 
 **「切换后端地址」的能力调试版与发布版都有**（入口：「关于我们」页连点 5 次版本号），
-真机上可把接口地址切到测试服务器 `103.24.218.69`。
+真机上可把接口地址切到测试环境 `https://api.idolact.cn/api/v1`（预置项「测试环境」）。
 两种构建的差别只在**深度调试区块**（连通性测试 / 构建信息 / 清登录态）：
 
 | 构建 | 调试面板内容 |
