@@ -20,7 +20,7 @@
 
           <view class="chip-row">
             <text class="chip" @tap="applyPreset(PRESET_PRODUCTION)">生产 v2</text>
-            <text class="chip" @tap="applyPreset(PRESET_TEST)">测试服 69</text>
+            <text class="chip" @tap="applyPreset(PRESET_TEST)">测试环境</text>
             <text class="chip" @tap="resetToDefault">恢复默认</text>
           </view>
 
@@ -28,7 +28,7 @@
             v-model="customUrl"
             class="url-input"
             type="text"
-            placeholder="自定义地址，如 http://103.24.218.69:8081/api/v1"
+            placeholder="自定义地址，如 https://api.idolact.cn/api/v1"
           />
           <text class="action-btn" @tap="applyCustom">应用自定义地址</text>
           <text class="hint">
@@ -121,9 +121,9 @@ import { useUserStore } from '@/stores/user'
  *     （VITE_DEBUG_ENABLED，.env.dev=true / .env.prod=false）。
  */
 
-/** 预设地址：生产 v2 隔离栈 / 测试服务器（香港） */
+/** 预设地址：生产 v2 隔离栈 / 测试环境（香港，DNS 指向 103.24.218.69） */
 const PRESET_PRODUCTION = 'https://api.idoltrail.com/api/v1'
-const PRESET_TEST = 'http://103.24.218.69:8081/api/v1'
+const PRESET_TEST = 'https://api.idolact.cn/api/v1'
 
 /** 探测路径（与 api/debug.ts 保持一致，仅用于页面展示） */
 const PROBE_PATH = '/events/cities'

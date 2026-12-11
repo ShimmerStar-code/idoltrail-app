@@ -168,7 +168,7 @@ const PRODUCTION_DOMAIN = 'idoltrail.com'
  * 当前生效的接口地址是否指向**正式环境**。
  *
  * 判定：host 等于 idoltrail.com，或以 .idoltrail.com 结尾。
- * 其余一律视为非正式环境（测试服 103.24.218.69、本机 localhost、自建域名）。
+ * 其余一律视为非正式环境（测试环境 api.idolact.cn、本机 localhost、自建域名）。
  *
  * 用途：「关于我们」页的版本渠道标签（正式版 / 测试版），
  * 见 utils/versionChannel.ts。
