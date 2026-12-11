@@ -1,4 +1,5 @@
 import { i18n, type AppLocale } from '@/locale'
+import { applyRegionDictLocale } from '@/utils/regionDict'
 
 export type LanguagePref = 'system' | AppLocale
 
@@ -119,6 +120,10 @@ export function applyLocale(locale: AppLocale): void {
   } catch (e) {
     console.warn('[locale] uni.setLocale failed:', e)
   }
+  // 地区词典换一档（内存里换，不重新下载）。
+  // ⚠️ 必须在 i18n.locale 切换**之后**调用：词典按当前语言建表，
+  //    顺序反了会拿到上一档语言。
+  applyRegionDictLocale(locale)
   // App 端 tabBar 是原生控件，setLocale 不会即时刷新，需要手动更新
   syncTabBarText()
 }

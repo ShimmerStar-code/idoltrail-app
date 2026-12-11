@@ -1,6 +1,13 @@
 // 首页与活动列表共享的城市数据
 // 后端 event_sessions.city 字段存英文（无空格，驼峰/无分隔），前端用此文件做双向转换
 // 规则：英文 key 不含空格、不含撇号，使用驼峰（HongKong）或纯拼音（Xian）
+//
+// ⚠️ **本文件的展示职责已移交地区词典**（src/utils/regionDict.ts）：
+//    城市名的多语言展示改为「服务端下发词典 + App 本地建表」，
+//    本文件降级为**兜底**（词典不可用时用，只有中文）。
+//    保留 CITY_ZH_TO_EN 是因为它承担**请求参数**职责：
+//    把中文名反查成 /events?city= 的取值，与展示无关，不能删。
+import { regionName, dictRevision } from '@/utils/regionDict'
 
 /** 中文城市 → 英文（与 DB event_sessions.city 字段精确匹配） */
 export const CITY_ZH_TO_EN: Record<string, string> = {
@@ -300,10 +307,38 @@ const CITY_DISPLAY_ZH: Record<string, string> = {
   Yunnan: "云南",
 };
 
-/** 英文城市 → 中文，用于卡片/导航展示（找不到时回退原文） */
+/**
+ * 城市名 → 当前语言的展示名。
+ *
+ * ── 数据来源（两级） ────────────────────────────────────────────────────
+ *
+ * 1. **地区词典**（src/utils/regionDict.ts）：服务端下发的「库内写法 → 多语名」
+ *    映射表。词典覆盖线上全部城市写法（实测 917 个 distinct 命中 98.8%），
+ *    且四种语言齐全 ⇒ 英文/日文/韩文界面都能显示正确地名。
+ * 2. **包内静态表**（本文件）：词典不可用时的兜底（老版本服务端 / 网络失败）。
+ *    它只有中文 ⇒ 兜底路径下英文界面仍显示中文，与升级前行为一致。
+ *
+ * ⚠️ 词典未就绪时（首屏、或老版本服务端）走静态表 ⇒ 中文界面完全正常，
+ *    不存在「词典没到就显示英文」的退化。
+ *
+ * @param en 库内原始写法（"Xianggang" / "Xi'an" / "Beijing" …）
+ */
 export function formatCity(en: string): string {
   if (!en) return "";
   const key = en.trim();
+
+  // 1. 词典（按当前语言）
+  //
+  // ⚠️ 这里读一次 dictRevision.value 是**刻意的响应式依赖**：
+  //    词典加载完成 / 用户切语言时，regionDict 会自增这个计数器，
+  //    依赖它的模板表达式会自动重渲染 ⇒ 界面上的地名跟着更新。
+  //    不读它的话，formatCity 在模板里只会被求值一次，
+  //    首屏用的是原文（或旧语言），之后再也不变。
+  void dictRevision.value
+  const fromDict = regionName(key);
+  if (fromDict && fromDict !== key) return fromDict;
+
+  // 2. 兜底：包内静态表（中文）
   if (CITY_EN_TO_ZH[key]) return CITY_EN_TO_ZH[key];
   // DB 原始写法先归一到规范码
   const alias = CITY_ALIAS_TO_EN[key];

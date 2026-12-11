@@ -5,7 +5,14 @@
 import { request } from '@/utils/request'
 import { i18n } from '@/locale'
 
-const localeParam = () => i18n.global.locale.value === 'zh-Hans' ? 'zh-Hans' : 'en-US'
+const localeParam = () => {
+  switch (i18n.global.locale.value) {
+    case 'zh-Hans': return 'zh-Hans'
+    case 'ja': return 'ja-JP'
+    case 'ko': return 'ko-KR'
+    default: return 'en-US'
+  }
+}
 
 export interface RegionItem {
   id: string
@@ -18,6 +25,8 @@ export interface RegionItem {
   lat: number
   name_en?: string
   name_zh?: string
+  name_ja?: string
+  name_ko?: string
   display_name?: string
 }
 

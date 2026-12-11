@@ -87,8 +87,8 @@
               <view v-if="placeTypeText" class="chip chip--accent">{{
                 placeTypeText
               }}</view>
-              <view v-if="place.city" class="chip">{{ place.city }}</view>
-              <view v-if="place.country" class="chip">{{ place.country }}</view>
+              <view v-if="place.city" class="chip">{{ cityText }}</view>
+              <view v-if="place.country" class="chip">{{ countryText }}</view>
             </view>
 
             <!--
@@ -209,6 +209,8 @@ import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
 import type { Place } from "@/types/place";
 import type { Event } from "@/types/event";
+import { formatCity } from "@/constants/cities";
+import { formatCountry } from "@/constants/countries";
 
 const subscribeStore = useSubscribeStore();
 const userStore = useUserStore();
@@ -275,6 +277,15 @@ const placeTypeText = computed(() => {
     t
   );
 });
+
+/**
+ * 场馆所在城市 / 国家名。
+ *
+ * 后端 places.city 是 regions.name（英文主名，如 "Hong Kong"），
+ * 直接渲染会让中文用户看到英文地名 ⇒ 走地区词典按当前语言取名。
+ */
+const cityText = computed(() => formatCity(place.value?.city || ""));
+const countryText = computed(() => formatCountry(place.value?.country || ""));
 
 function openOfficialPage() {
   const url = place.value?.official_url?.trim();

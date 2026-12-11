@@ -14,11 +14,15 @@ const { locale } = useI18n()
 const props = withDefaults(defineProps<{ value: string; placeholder?: string }>(), { placeholder: '' })
 const emit = defineEmits<{ (e: 'update:value', value: string): void }>()
 const countries = ref<RegionItem[]>([])
-const displayCountry = (country: RegionItem) => locale.value === 'zh-Hans'
-  ? (country.name_zh || country.display_name || country.name)
-  : (country.name_en || country.display_name || country.name)
+const displayCountry = (country: RegionItem) => {
+  const localizedName = locale.value === 'zh-Hans' ? country.name_zh
+    : locale.value === 'ja' ? country.name_ja
+    : locale.value === 'ko' ? country.name_ko
+    : country.name_en
+  return localizedName || country.display_name || country.name_en || country.name
+}
 const sortedCountries = computed(() => [...countries.value].sort((a, b) =>
-  displayCountry(a).localeCompare(displayCountry(b), locale.value === 'zh-Hans' ? 'zh' : 'en')
+  displayCountry(a).localeCompare(displayCountry(b), locale.value === 'zh-Hans' ? 'zh' : locale.value)
 ))
 const countryLabels = computed(() => sortedCountries.value.map(displayCountry))
 const selectedIndex = computed(() => Math.max(0, sortedCountries.value.findIndex((country) => country.iso === props.value)))

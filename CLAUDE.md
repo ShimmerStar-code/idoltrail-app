@@ -293,7 +293,7 @@ uni-app 的 **JS 启动比原生晚**，三方 SDK（uni-push / 厂商通道 / W
 | 层 | 位置 | 职责 |
 |----|------|------|
 | IP 服务直连 | `src/api/ipGeo.ts` | 设备**直连** `ip.idolact.cn`。该服务只返回调用方自己的位置（传 `?ip=` 与各种 `X-Forwarded-For` / `CF-Connecting-IP` 实测全部无效），所以**不能由后端代理**（代理只能拿到服务器自己的位置）。必须走 HTTPS（Android 9+ 禁明文） |
-| 归一化 | `src/api/geo.ts` 的 `normalizeCity` | 问后端要「这个城市在库里有哪几种写法」。后端口径 = `regions` ∪ `region_aliases`（Meilisearch 别名搜索）→ 别名闭包 → `event_sessions.city` 里的真实写法集合 |
+| 归一化 | `src/api/geo.ts` 的 `normalizeCity` | 问后端要「这个城市在库里有哪几种写法」。后端口径 = `regions` ∪ `region_names`（Meilisearch 别名搜索）→ 别名闭包 → `event_sessions.city` 里的真实写法集合 |
 | 筛选参数 | `src/utils/cityFilter.ts` | `resolveCityCodes()` 取写法集合、`cityQueryValue()` 拼逗号分隔串。后端 `/events?city=` 支持逗号多值（单值退化为 `col = ?` 以保住函数索引 `idx_sessions_city_lower`） |
 | 定位主链路 | `src/utils/location.ts` | 返回**结构化**结果 `LocatedCity{ name, code, codes[], country, regionId }`；缓存 key `fans:locate:city:v3`（v2 是字符串结构、v1 曾缓存过「景山」这类街道名） |
 
@@ -307,6 +307,55 @@ uni-app 的 **JS 启动比原生晚**，三方 SDK（uni-push / 厂商通道 / W
   `id` 是 region.id（订阅用）、`code` 是英文写法（筛活动用）。
 - 城市未命中站内（`matched: false`）时按定位失败处理（首页回落全国视图），
   **不要**静默塞一个筛不出活动的假城市进缓存。
+
+### 地区多语言：地区词典（服务端下发 + App 本地建表）
+
+**展示名的唯一数据源是服务端下发的「地区词典」，不是包内静态表。**
+
+> ⚠️ **词典是数据库的直接投影，服务端不做任何名称加工。**
+> 译名一律取 `region_names` 的 display 行，**不许**在服务端做「州名 vs 市名谁优先」
+> 「大小写归一」「拼写纠错」之类的合并/改写 —— 那样词典就会和后台看到的数据对不上。
+> 同一个规范化 key 撞车时（州名与市名完全相同，如 New York / Akita，实测 76 组），
+> 以库里先出现的那个地区为准，**这就是数据库的实际显示**。
+> 要改显示，改库里的 `regions` / `region_names`，不要改代码。
+
+```
+服务端 regions + region_names ──► GET /dictionaries/region ──► App 落 storage
+                                     （names / countries，4 语）      │
+                                                                    ▼
+                                          App 内存建表（只留当前语言那一档）
+                                                                    │
+                              formatCity(city) / formatCountry(iso) ─┘
+```
+
+| 层 | 位置 | 职责 |
+|----|------|------|
+| 服务端词典 | `internal/service/region_dict.go` | 从 `regions` + `region_names` 产出 `{version, names{}, countries{}}`；主名 + **全部别名**都写进 `names`（库内写法 `Xianggang` 只有靠别名才查得到）；`version` = 内容哈希，支持 `If-None-Match` 条件请求 |
+| key 归一化 | 服务端 `internal/regionkey/key.go` ⇄ App `src/utils/regionDict.ts` | **两侧必须逐字一致**（小写 / 弯引号 / NFD 去组合音标 / NFC / 空白折叠）。不一致 ⇒ 查表**静默失配**（不报错、不白屏，界面退回原始写法） |
+| App 词典模块 | `src/utils/regionDict.ts` | 下载 → 落 storage（`fans:region:dict:v1`）→ 内存只解析**当前语言**那一档；切语言时从 storage 重新解析（**不重新下载**） |
+| App 查询出口 | `src/constants/cities.ts` 的 `formatCity()`、`src/constants/countries.ts` 的 `formatCountry()` | 词典优先 → 回落包内静态表（中文） |
+| 守卫 | `npm run check:region-dict` / `check:region-dict-coverage` | 跨端 key 契约 + 词典覆盖率（已接进全部 `build:*` 脚本） |
+
+**红线**：
+
+- **App 与服务端不可能同时升级**（项目已上线有用户）。因此：
+  - 新版 App + 老版本服务端 ⇒ 词典接口返回 400 ⇒ App **静默降级**到包内静态表
+    （界面行为与升级前完全一致：中文界面正常，英文界面仍是中文）。
+  - 老版本 App + 新版服务端 ⇒ 老 App 不调用词典接口 ⇒ 完全不受影响。
+  - ⇒ **服务端先上线、App 后上线，或反过来，都不会坏。**
+- 词典请求必须带 `silent: true`（老服务端返回 400 时不该弹 toast）。
+- `formatCity()` 里读 `dictRevision.value` 是**刻意的响应式依赖**：
+  词典加载完成 / 用户切语言时界面上的地名会自动重渲染。不读它的话，
+  模板里的 `formatCity(...)` 只会被求值一次，首屏用什么就永远是什么。
+- `formatCountry()` 里 **HK/MO/TW 折叠成「中国」是产品口径不是翻译问题** ⇒
+  折叠时仍走中文静态表，不查词典；需要区分港澳台的地方（首页「全国」tab）用 `countryTabLabel()`。
+- 内存占用实测（V8 堆增量）：不常驻 0 KB / 单语约 260 KB / 四语约 280 KB。
+  差值只有 20 KB，不值得为省它引入惰性补全的复杂度 ⇒ **只常驻当前语言那一档**。
+
+**已知缺口**（实测 2026-12-11，线上 917 个 distinct 写法命中 906 = 98.8%）：
+11 个写法查不到 —— 9 个是美国缩写写法（`Ft Lauderdale` / `St. Augustine` / `N Las Vegas` …），
+2 个是**场馆名误填成城市**（`Auburn University` / `Belmont Park`）。
+修复脚本见服务端 `scripts/fix-region-city-writings-20261211.sql`。
 
 ### 登录
 

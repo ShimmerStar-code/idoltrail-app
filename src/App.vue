@@ -21,6 +21,7 @@ import { useNotificationStore } from '@/stores/notification'
 import { scheduleStartupUpdateCheck } from '@/utils/appUpdate'
 import { syncXiaomiSubscribeState } from '@/utils/xiaomiSubscribe'
 import { initLocale } from '@/utils/locale'
+import { loadRegionDict } from '@/utils/regionDict'
 
 const userStore = useUserStore()
 const notifStore = useNotificationStore()
@@ -152,6 +153,14 @@ onLaunch(async () => {
   // -1) 语言偏好：异步读 storage（禁同步原生调用，见下方 meta 崩溃说明），
   //    不 await、不阻塞启动；应用 vue-i18n locale 并刷新原生 tabBar 文案。
   void initLocale()
+
+  // -0.5) 地区词典：城市/国家展示名的多语言数据源。
+  //
+  //    ⚠️ 不 await、不阻塞启动：词典只影响**地名展示**，
+  //    拿不到时降级到包内静态表（行为与升级前一致：中文界面正常）。
+  //    ⚠️ 必须在 initLocale 之后发起（词典按当前语言建表），
+  //    但它内部自己会等词典加载完再决定用哪一档 ⇒ 并发调用是安全的。
+  void loadRegionDict()
 
   // 0) 调试覆盖的接口地址（仅调试构建有效）：
   //    必须在**任何网络请求之前**把覆盖值读进内存，

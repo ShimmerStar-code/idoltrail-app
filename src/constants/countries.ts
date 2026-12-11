@@ -9,6 +9,7 @@
 //    港澳台折叠成「中国」以避免「香港.中国香港」重复。
 
 import { formatCity as formatCitySafe } from "./cities"
+import { countryName, dictRevision } from '@/utils/regionDict'
 
 /** ISO 3166-1 alpha-2 → 国家/地区中文名 */
 export const COUNTRY_NAMES: Record<string, string> = {
@@ -62,20 +63,38 @@ export const COUNTRY_NAMES: Record<string, string> = {
 }
 
 /**
- * ISO 国家码 → 中文国家名，用于展示。
+ * ISO 国家码 → 当前语言的国名，用于展示。
+ *
+ * 数据来源（两级）：
+ *  1. **地区词典**（src/utils/regionDict.ts）：服务端下发的多语国名；
+ *  2. **包内静态表**（本文件）：词典不可用时的兜底（只有中文）。
+ *
+ * ⚠️ **HK/MO/TW 折叠成「中国」是产品口径，不是翻译问题**：
+ *    「城市·国家」场景里港澳台与大陆城市并列，归到「中国」既简洁又与格式一致
+ *    （否则会出现「香港·中国香港」）。这个折叠与界面语言无关 ⇒
+ *    折叠发生时**仍走中文**，不查词典。
+ *    需要区分港澳台的地方（首页「全国」tab）用 countryTabLabel()。
+ *
  * 空值返回空串；未知码回退原文（与 cities.ts 的 formatCity 保持同一回退策略），
  * 避免管理端新增国家后前端直接显示空白。
  */
 export function formatCountry(code: string): string {
   if (!code) return ""
-  return COUNTRY_NAMES[code.toUpperCase()] || code
+  const key = code.toUpperCase()
+  // 港澳台折叠：走中文静态表，不查词典（见上方注释）
+  if (key === "HK" || key === "MO" || key === "TW") return COUNTRY_NAMES[key]
+  // ⚠️ 读 dictRevision 建立响应式依赖（词典换表/切语言时自动重渲染）
+  void dictRevision.value
+  const fromDict = countryName(key)
+  if (fromDict && fromDict !== key) return fromDict
+  return COUNTRY_NAMES[key] || key
 }
 
 /**
  * 「城市·国家」展示串，用于场次地点等需要同时交代两者的位置。
  * 分隔符统一用间隔号 U+00B7，中英文内容一律相同，不随文字语种切换。
- * - 城市走 cities.ts 的 formatCity（英文 → 中文，查不到回退原文）
- * - 国家走本文件的 formatCountry（ISO 码 → 中文）
+ * - 城市走 cities.ts 的 formatCity（按当前语言）
+ * - 国家走本文件的 formatCountry（ISO 码 → 当前语言）
  * - 任意一侧为空则只返回另一侧，都空返回空串（调用方决定兜底文案）
  */
 export function formatCityCountry(city: string, country: string): string {
@@ -112,9 +131,20 @@ const COUNTRY_TAB_EN: Record<string, string> = {
   CA: "Canada", AU: "Australia", NZ: "New Zealand", BR: "Brazil", IN: "India",
 }
 
-/** ISO 码 → tab 上的国家名（跟随当前界面语言）；未知码回退原文 */
+/**
+ * ISO 码 → tab 上的国家名（跟随当前界面语言）；未知码回退原文。
+ *
+ * 数据来源：地区词典优先（覆盖日/韩），静态表兜底。
+ *
+ * ⚠️ 与 formatCountry 的差别：这里**不折叠** HK/MO/TW（见上方注释），
+ *    所以可以直接查词典拿真实国名。
+ */
 export function countryTabLabel(code: string, en: boolean): string {
   const c = (code || "").toUpperCase()
   if (!c) return ""
+  // ⚠️ 读 dictRevision 建立响应式依赖（词典换表/切语言时自动重渲染）
+  void dictRevision.value
+  const fromDict = countryName(c)
+  if (fromDict && fromDict !== c) return fromDict
   return (en ? COUNTRY_TAB_EN[c] : COUNTRY_TAB_ZH[c]) || c
 }

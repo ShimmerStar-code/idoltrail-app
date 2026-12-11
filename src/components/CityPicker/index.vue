@@ -119,6 +119,7 @@ import { useI18n } from 'vue-i18n'
 const { t, locale } = useI18n()
 import { regionApi, type RegionItem } from "@/api/region"
 import { formatCity, ALL_CITIES_META, HOT_CITIES } from "@/constants/cities"
+import { regionName } from '@/utils/regionDict'
 import HighlightText from "@/components/SearchOverlay/HighlightText.vue"
 import { locateCity } from "@/utils/location"
 import { useHotStore } from "@/stores/hot"
@@ -213,10 +214,20 @@ const hotCities = computed<CityOption[]>(() => {
 // fixed 底部的弹层自动停在键盘上方，不需要手动算高度。
 
 // ── 将英文城市名数组转为 CityOption ──
+//
+// 数据源：/events/cities（当前筛选下真实有活动的城市），值是库内原始写法。
+//
+// ⚠️ 这条数据源**只有英文原值**，没有其它语言的译名 ⇒ 展示名只能来自词典。
+//    词典不可用时（老版本服务端）：中文界面回落到包内静态表，
+//    其它语言界面回落到英文原值（与升级前行为一致）。
 function enListToOptions(enList: string[]): CityOption[] {
   return enList.map((en) => {
+    const dictName = regionName(en)
+    const hasDict = !!dictName && dictName !== en
     const zh = formatCity(en) || en
-    const displayName = locale.value === 'zh-Hans' ? zh : en
+    const displayName = hasDict
+      ? dictName
+      : (locale.value === 'zh-Hans' ? zh : en)
     // 从 ALL_CITIES_META 里找省份标签，找不到留空
     const meta = ALL_CITIES_META.find((m) => m.name === zh)
     // code 直接用 /events/cities 返回的原值：那就是库内真实写法，最准
@@ -228,13 +239,20 @@ function enListToOptions(enList: string[]): CityOption[] {
 // ── 将 regions API 返回的列表转为 CityOption ──
 function regionListToOptions(list: RegionItem[]): CityOption[] {
   return list.map((r) => {
-    const displayName = locale.value === 'zh-Hans'
-      ? (r.name_zh || formatCity(r.name) || r.display_name || r.name)
-      : (r.name_en || r.display_name || r.name)
+    // 展示名：优先走地区词典（与服务端 /regions 的多语字段口径一致），
+    // 词典不可用时回落 /regions 返回的 name_zh/name_en 等字段。
+    const localizedName = locale.value === 'zh-Hans' ? r.name_zh
+      : locale.value === 'ja' ? r.name_ja
+      : locale.value === 'ko' ? r.name_ko
+      : r.name_en
+    const dictName = regionName(r.name)
+    const displayName = (dictName && dictName !== r.name)
+      ? dictName
+      : (localizedName || r.display_name || r.name_en || r.name)
     return {
       id: r.id,
       displayName,
-      matchNames: [...new Set([r.name, r.name_en, r.name_zh, formatCity(r.name)].filter((name): name is string => Boolean(name)))],
+      matchNames: [...new Set([r.name, r.name_en, r.name_zh, r.name_ja, r.name_ko, formatCity(r.name)].filter((name): name is string => Boolean(name)))],
       region: r.iso || "",
       // code 用 regions.name（英文），上层再走后端归一化换出全部等价写法
       code: r.name,
