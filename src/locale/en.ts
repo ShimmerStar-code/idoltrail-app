@@ -510,7 +510,7 @@ export default {
     venueImpliesCity: 'The city follows the venue — tick “Show city” as well',
     multiDateHint: 'This session has several dates; a date change only affects the first one',
     needEventEvidence: 'Provide an official source link or a screenshot.',
-    eventEvidenceHint: 'An official link or screenshot helps the review team verify the correction before publishing it.',
+    eventEvidenceHint: 'An official link or a screenshot (either one is enough) helps the review team check the correction before publishing it.',
     needEvidence: 'Please attach at least one evidence image',
     reasonTitle: 'Reason for the change',
     reasonPlaceholder: 'e.g. the official announcement says Dec 20, but the app shows Dec 18',

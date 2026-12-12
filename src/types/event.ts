@@ -106,9 +106,9 @@ export interface EventContributor {
 export interface EventDetail extends Event {
   description: string
   official_url: string
-  /** 运营审核时核验的主要来源链接（独立于官方主页和购票入口） */
+  /** 活动信息来源链接（独立于官方主页和购票入口） */
   source_url?: string
-  /** 运营最近一次确认该来源的时间；为空表示尚无核验记录 */
+  /** 历史字段：核验步骤已取消，服务端不再写入，只保留旧数据 */
   source_verified_at?: string | null
   /**
    * 首次发布时间（RFC3339）。

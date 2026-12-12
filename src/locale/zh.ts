@@ -508,7 +508,7 @@ export default {
     venueImpliesCity: '换场馆后城市也会变，记得一起勾上「演出城市」',
     multiDateHint: '这场有多个演出日期，日期修正只影响第一个',
     needEventEvidence: '请提供官方来源链接或证据截图',
-    eventEvidenceHint: '活动纠错可提供官方公告链接或截图，由平台核验后更新。',
+    eventEvidenceHint: '活动纠错可提供官方公告链接或截图（两者给其一即可），由平台核实后更新。',
     needEvidence: '请至少附一张证据图片',
     reasonTitle: '修改原因',
     reasonPlaceholder: '例如：官方公告写的是 12 月 20 日，App 上写成了 12 月 18 日',
