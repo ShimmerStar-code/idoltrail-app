@@ -75,6 +75,10 @@ export interface Submission {
    *   由客户端显示「待运营发布」而不是给一个死链。
    */
   applied_visible?: boolean
+  own_entry?: boolean
+  topic?: string
+  source_url?: string
+  publication_state?: 'published' | 'pending' | 'unavailable'
   /** 结构化情报的一行摘要（服务端算的） */
   summary?: string
 }
@@ -246,6 +250,7 @@ export interface SubmissionCorrection {
 
 /** 结构化载荷 v1 */
 export interface SubmissionPayload {
+  topic?: string
   version: number
   type: SubmissionTargetType
   event?: SubmissionEvent

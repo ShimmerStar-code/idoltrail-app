@@ -289,6 +289,8 @@ import { GENRES } from "@/constants/genres";
 import { EVENT_TYPE_OPTIONS } from "@/constants/eventMeta";
 import { HOT_ARTIST_FALLBACK } from "@/constants/hotArtists";
 import { getStatusBarHeight } from "@/utils/system";
+import { formatCity } from "@/constants/cities";
+import { currentAppLocale } from "@/utils/regionDict";
 import { locateCity, type LocatedCity } from "@/utils/location";
 import { cityQueryValue, resolveCityInfo } from "@/utils/cityFilter";
 import { countryTabLabel } from "@/constants/countries";
@@ -365,6 +367,17 @@ const regions = computed(() => [
 const LOCATING_PLACEHOLDER = "__locating__";
 const SELECT_CITY_PLACEHOLDER = "__select_city__";
 const currentCity = ref(LOCATING_PLACEHOLDER);
+const cityDisplayCode = ref("");
+const localizedCity = computed(() => {
+  const code = cityDisplayCode.value;
+  if (!code) return currentCity.value;
+  const label = formatCity(code);
+  // 简体词典尚未命中时保留定位接口的中文名。
+  if (label === code && currentAppLocale() === "zh-Hans" && !/[\u3400-\u9fff]/.test(code)) {
+    return currentCity.value;
+  }
+  return label;
+});
 /**
  * 当前城市在库内的**全部等价写法**（英文，可直接作为 /events?city= 的值）。
  *
@@ -401,7 +414,7 @@ function cityDisplayText(city: string): string {
 const displayCity = computed(() => {
   if (activeRegion.value === 1) return t("home.regionNational");
   if (activeRegion.value === 2) return t("home.regionGlobal");
-  return cityDisplayText(currentCity.value);
+  return cityDisplayText(localizedCity.value);
 });
 
 async function doLocate() {
@@ -424,6 +437,7 @@ async function doLocate() {
       clearTimeout(locateSafeTimer);
       locateSafeTimer = null;
     }
+    cityDisplayCode.value = located.code;
     currentCity.value = located.name;
     locatedCodes.value = located.codes;
     locatedCountry.value = (located.country || "").toUpperCase();
@@ -449,6 +463,7 @@ async function doLocate() {
     // 定位失败不落到「北京」这种假城市 —— 那会让用户以为定位到了北京。
     // 保持「全国」视图，城市选择器里可以手动改。
     currentCity.value = SELECT_CITY_PLACEHOLDER;
+    cityDisplayCode.value = "";
     locatedCodes.value = [];
     locatedCountry.value = "";
     locating.value = false;
@@ -493,6 +508,7 @@ function showCityPicker() {
 
 async function onCitySelect(city: { name: string; id: string; code: string }) {
   // CityPicker 返回 { name: 中文城市名, id: region.id, code: 英文写法 }
+  cityDisplayCode.value = city.code;
   currentCity.value = city.name;
   userPickedRegion.value = true;
   activeRegion.value = 0;
@@ -712,7 +728,7 @@ async function onRefresh() {
 const feedTitle = computed(() => {
   const scope =
     activeRegion.value === 0
-      ? cityDisplayText(currentCity.value)
+      ? cityDisplayText(localizedCity.value)
       : activeRegion.value === 1
         ? nationalLabel.value
         : t("home.regionGlobal");

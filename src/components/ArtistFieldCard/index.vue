@@ -66,6 +66,11 @@
           <text class="color-auto-text">{{ t('submit.themeColorAuto') }}</text>
         </view>
       </view>
+      <view class="custom-color">
+        <view class="color-swatch" :style="{ background: customColor || '#eee' }" />
+        <input v-model="colorInput" :maxlength="7" :placeholder="t('submit.hexHint')" />
+      </view>
+      <text v-if="modelValue.theme_color && !customColor" class="field-hint" style="color:#bf354d">{{ t('submit.hexError') }}</text>
       <text class="field-hint">{{ t('submit.themeColorHint') }}</text>
     </view>
     <!-- 风格标签（tag）：与活动的风格同一套 code -->
@@ -166,6 +171,14 @@ const textFields = computed<ArtistField[]>(() => [
 
 /** 主题色板（与后台 Web 同一组预设色，选中后 App 展示完全一致） */
 const themePalette = ARTIST_THEME_PALETTE
+const colorInput = computed({
+  get: () => props.modelValue.theme_color || '',
+  set: (value: string) => update('theme_color', value.trim().toUpperCase()),
+})
+const customColor = computed(() => {
+  const hex = (props.modelValue.theme_color || '').replace(/^#/, '')
+  return /^[a-f0-9]{6}$/i.test(hex) ? '#' + hex : ''
+})
 
 /** 风格（tag）选项：与活动的风格同一套 code */
 const genreOptions = GENRES
@@ -196,6 +209,8 @@ function removeMember(index: number) {
 </script>
 
 <style scoped>
+.custom-color { display:flex; align-items:center; gap:18rpx; margin:18rpx 0; font-size:26rpx; }
+.custom-color input { flex:1; padding:14rpx; border:1px solid #dedee5; border-radius:12rpx; }
 .field {
   margin-top: 20rpx;
 }

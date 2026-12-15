@@ -112,11 +112,6 @@
           </view>
         </view>
 
-        <!--
-          我的情报：提交后的**唯一回执入口**（个人中心刻意不放，见 goMySubmissions 注释）。
-          放在首屏最后一位 —— 上报入口（简单情报 / 精确情报）才是这一页的主路径，
-          回执入口排在其后，不抢「我要上报」的注意力。
-        -->
         <view class="card" @click="goMySubmissions">
           <view class="card-head">
             <text class="card-title">{{ t('submissions.title') }}</text>
@@ -243,7 +238,7 @@
               <!--
                 风格标签（event_genres）。
                 ⚠️ 与 admin-web 的「流派标签」是同一套 code（constants/genres.ts 的 GENRES），
-                  服务端留空时会按参演偶像的风格自动推导。
+                  创建时自动合并所有参演偶像的风格。
               -->
               <view class="field">
                 <text class="field-label">{{ t('submit.fieldGenres') }}</text>
@@ -342,6 +337,7 @@
                 <text class="card-tip">{{ t('submit.atLeastOne') }}</text>
               </view>
               <text class="card-desc">{{ t('submit.sessionsDesc') }}</text>
+              <view class="card-tip" @click="sharePartial">{{ t('submit.switchQuick') }} ›</view>
             </view>
 
             <view v-if="draft.sessions.length === 0" class="card card--empty">
@@ -478,6 +474,14 @@
               </view>
             </view>
 
+            <view v-if="draft.target_type === 'event' && !draft.event.artists.length" class="card">
+              <text class="card-desc">{{ t('submit.noArtistHint') }}</text>
+            </view>
+            <view class="card">
+              <text class="card-title">{{ t('submit.noteTitle') }}</text>
+              <FieldEditor kind="textarea" :value="draft.note" :placeholder="t('submit.notePlaceholder')"
+                :maxlength="500" @update:value="draft.note = $event" />
+            </view>
             <view class="card">
               <EvidenceUploader
                 v-model="draft.images"
@@ -511,6 +515,13 @@
 
             <view class="bottom-spacer" />
           </template>
+          <view v-if="isDirectEntity && similarEntries.length" class="card">
+            <text class="similar-title">{{ t('submit.existingHint') }}</text>
+            <view v-for="item in similarEntries" :key="item.url" class="similar-row" @click="openSimilar(item.url)">
+              <text class="similar-name">{{ item.label }}</text>
+              <uni-icons type="right" size="14" color="#777" />
+            </view>
+          </view>
         </scroll-view>
 
         <!-- 底部操作条 -->
@@ -823,6 +834,30 @@ const existingDates = ref<string[]>([])
  * ⚠️ 目的是**防重复建活动**：服务端 apply 建活动不查重，
  *    用户报一个已有的演出就会多一条重复活动。
  */
+const similarEntries = ref<{ label: string; url: string }[]>([])
+function openSimilar(url: string) {
+  void saveDraft()
+  uni.navigateTo({ url })
+}
+watch(() => [draft.target_type, draft.artist.name.trim(), draft.venue.name.trim()], ([kind, artist, venue], _, cleanup) => {
+  similarEntries.value = []
+  const q = kind === 'artist' ? artist : kind === 'venue' ? venue : ''
+  if (!q) return
+  let active = true
+  const timer = setTimeout(async () => {
+    try {
+      const result = kind === 'artist' ? await searchApi.artists({ q }) : await searchApi.places({ q })
+      if (!active) return
+      const hits = Array.isArray(result) ? result : result.hits || []
+      similarEntries.value = hits.slice(0, 3).map(hit => ({
+        label: [hit.name || ('artist_name' in hit ? hit.artist_name : ''), 'city' in hit ? hit.city : '', hit.country].filter(Boolean).join(' · '),
+        url: '/pages/' + (kind === 'artist' ? 'artist' : 'place') + '/detail?id=' + encodeURIComponent(hit.id),
+      }))
+    } catch { /* Suggestions are optional when search is offline. */ }
+  }, 400)
+  cleanup(() => { active = false; clearTimeout(timer) })
+})
+
 const similarEvents = ref<{ id: number; title: string; sub: string }[]>([])
 let similarTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -1254,6 +1289,8 @@ function validateStep(): boolean {
       //    否则用户填完性别被拦在「名称没填」上。
       if (avatarUploading.value) {
         errors.step = t('submit.uploading')
+      } else if (draft.artist.theme_color && !/^#?[0-9a-f]{6}$/i.test(draft.artist.theme_color)) {
+        errors.step = t('submit.hexError')
       } else if (!draft.artist.name.trim()) {
         errors.artistName = t('submit.requiredArtistName')
         errors.step = errors.artistName
@@ -1716,7 +1753,7 @@ function toArtistPayload(artist: DraftArtist) {
     aliases: artist.aliases.map((alias) => alias.trim()).filter(Boolean),
     member_ids: artist.type === 'Group' ? artist.member_ids : [],
     // 主题色：空串 = 不指定，服务端按 artist_id 自动分配浅色板
-    theme_color: (artist.theme_color || '').trim().toUpperCase(),
+    theme_color: artist.theme_color ? '#' + artist.theme_color.replace(/^#/, '').toUpperCase() : '',
     // 风格（tag）：与活动的风格同一套 code
     genres: (artist.genres || []).map((code) => code.trim().toUpperCase()).filter(Boolean),
   }
@@ -1742,7 +1779,7 @@ function buildPayload(): SubmissionPayload {
     payload.venues = toPayloadVenues()
     payload.sessions = draft.sessions.map(toPayloadSession)
     // 风格标签：与服务端 admin-web 的「流派标签」同一套 code（event_genres）
-    // ⚠️ 留空时服务端按参演偶像的风格自动推导，所以这里可以不给。
+    // 手选标签可留空，服务端创建时统一合并参演偶像的标签。
     payload.genre_codes = draft.event.genres.map((code) => code.trim().toUpperCase()).filter(Boolean)
     // 购票入口（活动级）：只送填全了的（名称 + 链接都要有）
     payload.tickets = draft.tickets
@@ -1882,13 +1919,6 @@ onBackPress(({ from }) => {
   return false
 })
 
-/**
- * 去「我的情报」（回执列表）。
- *
- * ⚠️ 入口**只在上传情报这条链路里**（本页导航栏 + 首屏卡片、快速上报页导航栏），
- *    个人中心一级菜单刻意不放 —— 那里只留高频操作，避免把「上传情报」这类
- *    转化入口挤到下面。代价：用户必须先点「上传情报」才看得到自己的历史情报。
- */
 function goMySubmissions() {
   userStore.requireLogin({
     dismissible: true,
@@ -1897,6 +1927,24 @@ function goMySubmissions() {
       uni.navigateTo({ url: '/pages/profile/submissions' })
     },
   })
+}
+
+async function sharePartial() {
+  if (uploading.value || evidenceUploading.value) return
+  await saveDraft()
+  const isSession = draft.target_type === 'event_session'
+  const key = 'submission:partial:' + (userStore.user?.id || 0)
+  const dates = draft.sessions.flatMap(s => s.times.map(tm => [s.city_label || s.city, tm.date].filter(Boolean).join(' ')))
+  const content = [draft.note, ...dates, draft.event.description].filter(Boolean).join('\n')
+  await setKv(key, {
+    title: isSession ? draft.target.title : draft.event.title,
+    topic: isSession ? 'session' : 'new',
+    target: isSession ? { type: 'event', id: draft.target.id, title: draft.target.title } : undefined,
+    content: content.slice(0, 500),
+    source_url: draft.source_url || draft.event.official_url,
+    images: [...new Set([...draft.images, draft.event.poster_url].filter(Boolean))].slice(0, 3),
+  })
+  uni.navigateTo({ url: '/pages/event/submit?partial=1' })
 }
 
 function goQuickSubmit() {

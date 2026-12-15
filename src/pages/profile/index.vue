@@ -260,6 +260,13 @@ const menuItems = computed(() => [
     iconColor: "#fff",
     action: () => guardedNav("/pages/event/submit-detail"),
   },
+  {
+    label: t("submissions.title"),
+    icon: "/static/icons/submit_icon.svg",
+    iconBg: "transparent",
+    iconColor: "#fff",
+    action: () => guardedNav("/pages/profile/submissions"),
+  },
   // 友人帐：**不加登录门槛**。榜单是公开的（拉新入口），
   // 未登录用户也能看到别人上榜 —— 这正是引导他去注册上传的钩子；
   // 页面内自己会提示「登录后查看你的名次」。

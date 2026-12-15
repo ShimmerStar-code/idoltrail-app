@@ -12,8 +12,7 @@
     2. 提交成功后会 redirectTo 到这里（回执页）；
     3. submit.vue 是「上传表单」，把「历史列表」塞进去会让那页承担两个职责。
 
-  ⚠️ 入口只在**上传情报链路**里（两个上传页的导航栏 + 类型选择页首屏卡片），
-     个人中心一级菜单刻意不放 —— 那里只留高频操作，避免把「上传情报」挤下去。
+  可从个人中心、上传页或审核消息进入。
 
   列表展示：
     · 类型标签（快速上报 / 新建活动 / 加场次 / 新建偶像 / 新建场馆 / 信息修正）
@@ -57,7 +56,7 @@
             <view class="item-head">
               <text class="item-type">{{ typeLabel(s) }}</text>
               <text class="item-status" :class="'item-status--' + s.status.toLowerCase()">
-                {{ statusLabel(s.status) }}
+                {{ statusLabel(s) }}
               </text>
             </view>
 
@@ -73,6 +72,10 @@
                   class="item-link item-link--muted"
                   @click="withdraw(s)"
                 >{{ t('submissions.withdraw') }}</text>
+                <text v-if="!s.target_type && ['REJECTED','CANCELLED'].includes(s.status)"
+                  class="item-link" @click="retryQuick(s)">{{ t('submissions.resubmit') }}</text>
+                <text v-if="s.own_entry || ['PENDING','CANCELLED','REJECTED'].includes(s.status)"
+                  class="item-link item-link--muted" @click="removeOwn(s)">{{ t('submissions.remove') }}</text>
                 <text v-if="targetUrl(s)" class="item-link" @click="openTarget(s)">
                   {{ t('submissions.viewDetail') }} ›
                 </text>
@@ -119,6 +122,7 @@ import PageLayout from '@/components/PageLayout/index.vue'
 import { submissionApi } from '@/api/submission'
 import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
+import { getKv, setKv, removeKv } from '@/utils/kv'
 import { goBackOrTab } from '@/utils/pages'
 import { SUBMISSION_TARGET_LABEL } from '@/constants/submissionMeta'
 import type { Submission } from '@/types/submission'
@@ -213,8 +217,13 @@ function typeLabel(s: Submission) {
   return SUBMISSION_TARGET_LABEL[t2 as keyof typeof SUBMISSION_TARGET_LABEL] || SUBMISSION_TARGET_LABEL['']
 }
 
-function statusLabel(status: string) {
-  if (status === 'PENDING') return t('submissions.pending')
+function statusLabel(s: Submission) {
+  const status = s.status
+  if (isPendingPublish(s)) return t('submissions.accepted')
+  if (s.publication_state === 'unavailable') return t('submissions.unavailable')
+  if (s.publication_state === 'published' && (!s.target_type || s.target_type === 'event')) return t('submissions.published')
+  if (status === 'CONVERTED' && ['correction', 'event_session'].includes(s.target_type || '')) return t('submissions.updated')
+  if (status === 'PENDING') return t(s.review_note ? 'submissions.checking' : 'submissions.pending')
   if (status === 'CONVERTED') return t('submissions.converted')
   // ⚠️ 用户撤回 ≠ 运营驳回：文案必须分开
   if (status === 'CANCELLED') return t('submissions.withdrawn')
@@ -239,10 +248,42 @@ async function withdraw(s: Submission) {
   if (!ok) return
   try {
     await submissionApi.withdraw(s.id)
-    s.status = 'CANCELLED'
+    await load()
     uni.showToast({ title: t('submissions.withdrawDone'), icon: 'none' })
   } catch (e: any) {
     uni.showToast({ title: e?.message || t('submissions.withdrawFailed'), icon: 'none' })
+  }
+}
+
+async function retryQuick(s: Submission) {
+  const key = 'submission:retry:' + (userStore.user?.id || 0) + ':' + s.id
+  if (!await getKv(key)) await setKv(key, {
+    title: s.title, content: s.content, images: s.images, source_url: s.source_url, topic: s.topic,
+    target: s.target_id ? { type: 'event', id: s.target_id, title: s.title } : undefined,
+  })
+  uni.navigateTo({ url: '/pages/event/submit?retry=' + s.id })
+}
+
+const removing = ref(false)
+async function removeOwn(s: Submission) {
+  if (removing.value || loading.value || loadingMore.value) return
+  removing.value = true
+  try {
+    const ok = await new Promise<boolean>(resolve => uni.showModal({
+      title: t('submissions.remove'),
+      content: t(s.own_entry ? 'submissions.removeEntry' : 'submissions.removeRecord'),
+      confirmText: t('submissions.remove'), confirmColor: '#c73447',
+      cancelText: t('common.cancel'), success: r => resolve(!!r.confirm), fail: () => resolve(false),
+    }))
+    if (!ok) return
+    await submissionApi.removeOwn(s.id)
+    if (!s.target_type) await removeKv('submission:retry:' + (userStore.user?.id || 0) + ':' + s.id).catch(() => {})
+    await load()
+    uni.showToast({ title: t('submissions.removed'), icon: 'none' })
+  } catch (e: any) {
+    uni.showModal({ title: t('submissions.removeFailed'), content: e?.message || t('submissions.retry'), showCancel: false })
+  } finally {
+    removing.value = false
   }
 }
 
@@ -260,6 +301,7 @@ function formatDate(v: string) {
  *   · artist/venue  → applied_id = artists.id / places.id
  */
 function targetUrl(s: Submission): string {
+  if (s.applied_visible === false) return ''
   const tt = s.target_type || ''
   if (tt === 'event_session' && s.target_id) {
     return `/pages/event/detail?id=${encodeURIComponent(s.target_id)}`
@@ -280,10 +322,10 @@ function targetUrl(s: Submission): string {
     if (rt === 'place') return `/pages/place/detail?id=${encodeURIComponent(s.target_id)}`
     return ''
   }
-  if (tt === 'event' && s.event_id) {
+  if ((!tt || tt === 'event') && s.status === 'CONVERTED' && s.event_id) {
     // ⚠️ 草稿期间不给链接：C 端对 DRAFT 活动按 404 处理
     //    ⇒ 点进去只会看到「活动不存在或已下架」。
-    if (s.applied_visible === false) return ''
+    if (!tt && s.applied_visible !== true) return ''
     return `/pages/event/detail?id=${s.event_id}`
   }
   if (tt === 'artist' && s.applied_id) {
@@ -297,7 +339,7 @@ function targetUrl(s: Submission): string {
 
 /** 这条情报已采纳，但落地记录还是草稿（等运营发布） */
 function isPendingPublish(s: Submission): boolean {
-  return s.target_type === 'event' && s.status === 'CONVERTED' && s.applied_visible === false
+  return s.publication_state === 'pending' || (!s.publication_state && s.target_type === 'event' && s.status === 'CONVERTED' && s.applied_visible === false)
 }
 
 function openTarget(s: Submission) {
@@ -505,6 +547,8 @@ function goBack() {
 
 .item-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 20rpx;
 }

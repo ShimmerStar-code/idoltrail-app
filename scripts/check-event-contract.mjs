@@ -100,26 +100,32 @@ function expectEqualSet(label, actual, expected) {
 
 // 两端无共享代码、靠手工同步的文件清单。eventMeta.ts 是状态契约本体；
 // useEventStatus / sessionStatus 是徽章与过期判定的收敛实现（P1-3）。
+//
+// ⚠️ 允许**两端路径不同**（[app 路径, wechat 路径]）：
+//   sessionStatus 在小程序端被挪进了 pages/event 分包 ——
+//   它只被分包页面引用，留在 src/utils/ 会被微信扫描判成
+//   「主包内不应存在主包未使用的JS文件」（上传被拦）。
+//   内容仍必须**逐字节一致**，只是放的位置不同。
 const PAIRED_FILES = [
-  'src/constants/eventMeta.ts',
-  'src/composables/useEventStatus.ts',
-  'src/utils/sessionStatus.ts',
-  'src/utils/subscriptionVo.ts',
+  ['src/constants/eventMeta.ts', 'src/constants/eventMeta.ts'],
+  ['src/composables/useEventStatus.ts', 'src/composables/useEventStatus.ts'],
+  ['src/utils/sessionStatus.ts', 'src/pages/event/utils/sessionStatus.ts'],
+  ['src/utils/subscriptionVo.ts', 'src/utils/subscriptionVo.ts'],
 ]
 
 {
   const h = s => createHash('md5').update(s).digest('hex')
   const wechatRoot = path.resolve(root, '../idoltrail-wechat')
   if (existsSync(wechatRoot)) {
-    for (const rel of PAIRED_FILES) {
-      const appFile = path.join(root, rel)
-      const wechatFile = path.join(wechatRoot, rel)
+    for (const [appRel, wechatRel] of PAIRED_FILES) {
+      const appFile = path.join(root, appRel)
+      const wechatFile = path.join(wechatRoot, wechatRel)
       if (!existsSync(appFile) || !existsSync(wechatFile)) {
-        fail(`${rel} 在一侧缺失（app=${existsSync(appFile)} wechat=${existsSync(wechatFile)}），双端共享文件必须同时存在`)
+        fail(`${appRel} ↔ ${wechatRel} 在一侧缺失（app=${existsSync(appFile)} wechat=${existsSync(wechatFile)}），双端共享文件必须同时存在`)
         continue
       }
       if (h(read(appFile)) !== h(read(wechatFile))) {
-        fail(`${rel} 两仓漂移：app MD5=${h(read(appFile))}，wechat MD5=${h(read(wechatFile))}`)
+        fail(`${appRel} ↔ ${wechatRel} 两仓漂移：app MD5=${h(read(appFile))}，wechat MD5=${h(read(wechatFile))}`)
       }
     }
   } else {

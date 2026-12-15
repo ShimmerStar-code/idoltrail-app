@@ -15,6 +15,10 @@
           <text class="intro-text">{{ t('submit.quickIntroText') }}</text>
         </view>
 
+        <view class="topics">
+          <text v-for="key in topics" :key="key" class="topic" :class="{ active: form.topic === key }"
+            @click="form.topic = form.topic === key ? '' : key">{{ t('submit.topics.' + key) }}</text>
+        </view>
         <view class="card">
           <view class="card-head">
             <text class="card-title">{{ t('submit.quickClueLabel') }}</text>
@@ -58,7 +62,11 @@
             <text class="card-title">{{ t('submit.quickNameLabel') }}</text>
             <text class="card-tip">{{ t('submit.phOptional') }}</text>
           </view>
-          <input
+          <view class="related">
+            <text @click="picking = true">{{ form.target?.title || t('submit.linkEvent') }}</text>
+            <text v-if="form.target" @click="form.target = undefined">{{ t('submit.unlink') }}</text>
+          </view>
+          <input v-if="!form.target"
             v-model="form.title"
             class="field-input"
             :placeholder="t('submit.quickNamePlaceholder')"
@@ -70,6 +78,7 @@
         <view class="bottom-spacer" />
       </scroll-view>
 
+      <EntityPicker kind="event" :visible="picking" :exclude-ids="[]" @update:visible="picking = $event" @pick="pickEvent" />
       <!-- 底部提交栏 -->
       <view class="submit-bar">
         <text class="submit-disclaimer">{{ t('submit.contributorNotice') }}</text>
@@ -88,6 +97,7 @@ import { ref, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onLoad, onHide } from '@dcloudio/uni-app'
 import PageLayout from '@/components/PageLayout/index.vue'
+import EntityPicker from '@/components/EntityPicker/index.vue'
 import EvidenceUploader from '@/components/EvidenceUploader/index.vue'
 import { submissionApi } from '@/api/submission'
 import { useUserStore } from '@/stores/user'
@@ -109,10 +119,17 @@ const errorMsg = ref('')
 const imageError = ref('')
 const uploading = ref(false)
 
-const form = reactive({ title: '', content: '', source_url: '' })
+const topics = ['new', 'session', 'change', 'ticket', 'cancel', 'other']
+const picking = ref(false)
+type Target = { id: string; title: string; type: 'event' }
+const form = reactive({ title: '', content: '', source_url: '', topic: '', target: undefined as Target | undefined })
+function pickEvent(item: { id: string; name: string }) {
+  form.target = { id: String(item.id), title: item.name, type: 'event' }
+  picking.value = false
+}
 
 const hasClue = computed(() =>
-  !!(form.title.trim() || form.content.trim() || form.source_url.trim() || images.value.length),
+  !!((!form.target && form.title.trim()) || form.content.trim() || form.source_url.trim() || images.value.length),
 )
 const canSubmit = computed(() => hasClue.value && !submitting.value && !uploading.value)
 const submitBlockReason = computed(() =>
@@ -124,15 +141,25 @@ const submitBlockReason = computed(() =>
 /**
  * 草稿 key 带 userId：同一台设备换账号不能看到上一个人的草稿。
  */
-const draftKey = computed(() => `submission:quick:draft:v1:${userStore.user?.id || 0}`)
+const partial = ref(false)
+const retryID = ref('')
+const draftKey = computed(() => {
+  const uid = userStore.user?.id || 0
+  if (retryID.value) return 'submission:retry:' + uid + ':' + retryID.value
+  return (partial.value ? 'submission:partial:' : 'submission:quick:draft:v1:') + uid
+})
 
 /** 恢复草稿（图片已经是 URL，直接可用） */
-onLoad(async () => {
-  const saved = await getKv<{ images?: string[]; title?: string; content?: string; source_url?: string }>(
+onLoad(async (query) => {
+  partial.value = query?.partial === '1'
+  if (/^\d+$/.test(query?.retry || '')) retryID.value = String(query?.retry)
+  const saved = await getKv<{ images?: string[]; title?: string; content?: string; source_url?: string; topic?: string; target?: Target }>(
     draftKey.value,
   )
   if (saved) {
     images.value = Array.isArray(saved.images) ? saved.images : []
+    form.topic = saved.topic || ''
+    form.target = saved.target
     form.title = saved.title || ''
     form.content = saved.content || ''
     form.source_url = saved.source_url || ''
@@ -145,10 +172,14 @@ onHide(() => {
 
 async function saveDraft() {
   // 没有实质内容就不存，免得下次进来是空表单
-  if (!hasClue.value || submitting.value) return
+  if (submitting.value) return
+  if (!hasClue.value && !form.target && !form.topic) {
+    await removeKv(draftKey.value)
+    return
+  }
   await setKv(draftKey.value, {
     images: images.value,
-    title: form.title,
+    title: form.title, topic: form.topic, target: form.target,
     content: form.content,
     source_url: form.source_url,
   })
@@ -186,12 +217,13 @@ async function submit() {
   submitting.value = true
   try {
     await submissionApi.create({
-      title: form.title.trim(),
+      title: form.target?.title || form.title.trim(),
       content: form.content.trim(),
       images: images.value.slice(),
       payload: {
         version: 1,
         type: '',
+        topic: form.topic, target: form.target,
         note: form.content.trim(),
         source_url: form.source_url.trim(),
       },
@@ -200,6 +232,8 @@ async function submit() {
     uni.showToast({ title: t('submit.submitSuccess'), icon: 'success' })
     // 清空表单 + 草稿，避免重复提交同一条
     images.value = []
+    form.topic = ''
+    form.target = undefined
     form.title = ''
     form.content = ''
     form.source_url = ''
@@ -219,6 +253,10 @@ async function submit() {
 </script>
 
 <style scoped>
+.topics,.related { display:flex; flex-wrap:wrap; gap:14rpx; margin:20rpx 0; font-size:25rpx; }
+.topic { background:#fff; padding:12rpx 20rpx; border-radius:30rpx; color:#575368; }
+.topic.active { color:#fff; background:#8554b1; }
+.related { justify-content:space-between; color:#8051ab; }
 .page {
   /*
     页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。

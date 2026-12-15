@@ -126,6 +126,12 @@
               <text class="see-all-text" :style="{ color: theme.ink }">{{ expanded ? "▴ 收起" : "▾ 查看所有" }}</text>
             </view>
 
+            <view v-if="eventGenres.length" class="event-genres">
+              <image class="card-type-icon" src="/static/detail_icon/genre.svg" mode="aspectFit" />
+              <text class="card-type-text">标签</text>
+              <text v-for="genre in eventGenres" :key="genre" class="event-genre">{{ genre }}</text>
+            </view>
+
             <view v-if="d.organizer?.trim()" class="card-attribution-row">
               <image
                 class="card-type-icon"
@@ -296,17 +302,6 @@
                   )
                 }}</text>
               </view>
-              <view
-                v-if="currentSessionStatus"
-                class="session-status-tag"
-                :style="{ background: currentSessionStatus.bg }"
-              >
-                <text
-                  class="session-status-tag-text"
-                  :style="{ color: currentSessionStatus.fg }"
-                  >{{ currentSessionStatus.text }}</text
-                >
-              </view>
               <view v-if="d.sessions.length > 1" class="session-count">
                 <text class="session-count-text" :style="{ color: theme.ink }">{{
                   activeSessionIdx + 1 }} / {{ d.sessions.length }}</text
@@ -330,6 +325,17 @@
                 '--ti-soft': withAlpha(theme.ink, 0.07),
               }"
             >
+              <view v-if="currentSessionStatus" class="detail-row">
+                <view class="detail-icon-wrap">
+                  <image class="dico-img" src="/static/detail_icon/status.svg" mode="aspectFit" />
+                </view>
+                <text class="session-status-label">状态</text>
+                <view class="session-status-tag" :style="{ background: currentSessionStatus.bg }">
+                  <text class="session-status-tag-text" :style="{ color: currentSessionStatus.fg }">
+                    {{ currentSessionStatus.text }}
+                  </text>
+                </view>
+              </view>
               <!-- 城市 -->
               <view class="detail-row">
                 <view class="detail-icon-wrap">
@@ -631,6 +637,7 @@ import { stopProp } from "@/utils/event";
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
 import { posterThumb } from "@/utils/image";
+import { sessionTitle } from "@/utils/sessionLabel";
 import { formatCity } from "@/constants/cities";
 import { formatCityCountry } from "@/constants/countries";
 import { resolveArtistTheme, withAlpha } from "@/constants/artistTheme";
@@ -649,6 +656,7 @@ import {
   SESSION_BADGE_STYLE,
   todayYMD,
 } from "@/constants/eventMeta";
+import { getGenreByCode } from "@/constants/genres";
 import { useEventStatus } from "@/composables/useEventStatus";
 import {
   isSessionExpired as isSessionExpiredOn,
@@ -683,11 +691,9 @@ let detailUnloaded = false;
 function changeSessionLabel(change: EventChange) {
   const session = change.session_id ? d.value?.sessions.find((item) => item.id === change.session_id) : undefined;
   const name = change.session_name?.trim() || session?.session_name?.trim();
-  if (name) return name;
-  const city = formatCity(change.session_city || session?.city || '');
-  if (city) return city.endsWith("站") ? city : `${city}站`;
+  const city = change.session_city || session?.city;
   const index = d.value?.sessions.findIndex((item) => item.id === change.session_id) ?? -1;
-  return index >= 0 ? `第 ${index + 1} 场` : "";
+  return name || city || index >= 0 ? sessionTitle(name, city, index, d.value?.sessions.length ?? 1) : "";
 }
 
 function changeFieldLabel(change: EventChange) {
@@ -1288,21 +1294,8 @@ async function onToggleLike() {
 // 而缓存里的基线仍是订阅前的旧值 —— 3 分钟内二次进入本页会显示错误订阅数。
 const subscribeCount = computed(() => d.value?.subscribe_count ?? 0);
 
-/**
- * 场次卡片标题。
- *
- * 用户认知里巡演的一场演出对应一个城市站，「场次 1 / 场次 2」只是数据库里的
- * 自增顺序，读者无从对应，因此优先展示站名：
- *   1. 后台填写的 session_name（「武汉站」「上海站」，含 Day 2 等自定义命名）
- *   2. 由城市名兜底拼「XX站」—— session_name 在后台可留空
- *   3. 都取不到才退回原来的「场次信息 / 场次 N」
- */
 function sessionLabel(session: EventSession, idx: number, total: number): string {
-  const named = session.session_name?.trim();
-  if (named) return named;
-  const city = formatCity(session.city);
-  if (city) return `${city}站`;
-  return total === 1 ? "场次信息" : `场次 ${idx + 1}`;
+  return sessionTitle(session.session_name, session.city, idx, total);
 }
 
 /** 场次坐标是否可用：未录入经纬度时判为未知，不能调起地图 */
@@ -1501,6 +1494,16 @@ async function onToggleSubscribe() {
  */
 const onShareTap = stopProp(() => onShare());
 const onToggleSubscribeTap = stopProp(() => onToggleSubscribe());
+
+const eventGenres = computed(() => {
+  const labels = (d.value?.genres ?? []).map(({ genre_code }) => {
+    const code = genre_code?.trim() || "";
+    const genre = getGenreByCode(code.toUpperCase());
+    if (!genre) return code;
+    return genre.code.endsWith("POP") ? genre.subtitle : genre.label;
+  });
+  return [...new Set(labels.filter(Boolean))];
+});
 
 const typeLabel = computed(
   () => EVENT_TYPE_LABEL[d.value?.type ?? ""] ?? d.value?.type ?? ""
@@ -1822,6 +1825,24 @@ const noticeItems = computed(() => {
     background: rgba(255, 255, 255, 0.9);
     border-radius: 24rpx;
     padding: 10rpx 16rpx;
+  }
+  .event-genres {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8rpx;
+    margin-top: 16rpx;
+    padding: 10rpx 16rpx;
+    background: rgba(255, 255, 255, 0.9);
+    border-radius: 24rpx;
+  }
+  .event-genre {
+    padding: 6rpx 16rpx;
+    border-radius: 24rpx;
+    background: rgba(60, 60, 67, 0.08);
+    color: #333;
+    font-size: 22rpx;
+    overflow-wrap: anywhere;
   }
   .card-type-icon {
     width: 28rpx;
@@ -2539,9 +2560,11 @@ const noticeItems = computed(() => {
   height: 320rpx;
   border-radius: 16rpx;
 }
-/* 场次状态保持单行，场次名称过长时优先截断名称。 */
+.session-status-label {
+  font-size: 26rpx;
+  color: #333;
+}
 .session-status-tag {
-  margin-left: 12rpx;
   padding: 2rpx 14rpx;
   border-radius: 999rpx;
   flex-shrink: 0;
@@ -2549,7 +2572,7 @@ const noticeItems = computed(() => {
   white-space: nowrap;
 }
 .session-status-tag-text {
-  font-size: 20rpx;
+  font-size: 24rpx;
   font-weight: 600;
 }
 /* 阵容与介绍的变更标记，明细在「最近更新」。 */

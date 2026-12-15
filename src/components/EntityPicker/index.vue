@@ -359,7 +359,7 @@ function eventSubtitle(h: any) {
       : `${dates[0]} ~ ${dates[dates.length - 1]}`
     : String(h.start_date || '').slice(0, 10)
   const city = h.sessions?.[0]?.city || ''
-  return [city, range].filter(Boolean).join(' · ')
+  return [formatCity(city), range].filter(Boolean).join(' · ')
 }
 
 function onInput() {

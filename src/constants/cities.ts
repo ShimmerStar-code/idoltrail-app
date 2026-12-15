@@ -7,7 +7,7 @@
 //    本文件降级为**兜底**（词典不可用时用，只有中文）。
 //    保留 CITY_ZH_TO_EN 是因为它承担**请求参数**职责：
 //    把中文名反查成 /events?city= 的取值，与展示无关，不能删。
-import { regionName, dictRevision } from '@/utils/regionDict'
+import { currentAppLocale, regionName, dictRevision } from '@/utils/regionDict'
 
 /** 中文城市 → 英文（与 DB event_sessions.city 字段精确匹配） */
 export const CITY_ZH_TO_EN: Record<string, string> = {
@@ -339,6 +339,7 @@ export function formatCity(en: string): string {
   if (fromDict && fromDict !== key) return fromDict;
 
   // 2. 兜底：包内静态表（中文）
+  if (currentAppLocale() !== 'zh-Hans') return CITY_ZH_TO_EN[key] || key;
   if (CITY_EN_TO_ZH[key]) return CITY_EN_TO_ZH[key];
   // DB 原始写法先归一到规范码
   const alias = CITY_ALIAS_TO_EN[key];

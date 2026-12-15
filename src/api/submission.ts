@@ -51,6 +51,10 @@ export const submissionApi = {
     return request<{ id: number; status: string }>(`/submissions/${id}`, { method: 'DELETE' })
   },
 
+  removeOwn(id: number) {
+    return request<{ id: number }>(`/submissions/${id}/record`, { method: 'DELETE' })
+  },
+
   /** 我的情报列表，看自己那条线索有没有被采纳。 */
   mine(page = 1, pageSize = 20): Promise<SubmissionListResult> {
     return request<SubmissionListResult>(`/submissions/mine?page=${page}&page_size=${pageSize}`)

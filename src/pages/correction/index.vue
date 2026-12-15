@@ -52,7 +52,7 @@
           <view class="card">
             <view class="target-line">
               <text class="target-label">{{ scopeLabel }}</text>
-              <text class="target-title">{{ recordTitle || t('correction.unknown') }}</text>
+              <text class="target-title">{{ displayTitle || t('correction.unknown') }}</text>
             </view>
             <text class="card-desc">{{ t('correction.intro') }}</text>
           </view>
@@ -182,6 +182,7 @@ import EvidenceUploader from '@/components/EvidenceUploader/index.vue'
 import ReasonCard from '@/components/ReasonCard/index.vue'
 import CityPicker from '@/components/CityPicker/index.vue'
 import EntityPicker from '@/components/EntityPicker/index.vue'
+import { sessionTitle } from '@/utils/sessionLabel'
 import { eventApi } from '@/api/event'
 import { artistApi } from '@/api/artist'
 import { request } from '@/utils/request'
@@ -220,6 +221,16 @@ const focusField = ref('')
 const loading = ref(true)
 const loadError = ref('')
 const recordTitle = ref('')
+const targetSession = ref<EventSession>()
+const eventTitle = ref('')
+const displayTitle = computed(() => {
+  const sess = targetSession.value
+  if (!sess) return recordTitle.value
+  const label = sess.session_name || sess.city
+    ? sessionTitle(sess.session_name, sess.city)
+    : sess.place_name
+  return [eventTitle.value, label].filter(Boolean).join(' · ')
+})
 const submitting = ref(false)
 
 /** 当前值：字段 → { value, label } */
@@ -310,6 +321,8 @@ async function loadRecord() {
         loadError.value = t('correction.sessionNotFound')
         return
       }
+      eventTitle.value = d.title
+      targetSession.value = sess
       const sessionLabel = sess.session_name || sess.city || sess.place_name
       if (sessionLabel) recordTitle.value = `${d.title} · ${sessionLabel}`
       fillSession(sess)

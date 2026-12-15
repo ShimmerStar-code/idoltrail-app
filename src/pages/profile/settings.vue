@@ -58,7 +58,7 @@
           <uni-icons type="right" size="8" color="#999" />
         </view>
         <!-- 语言切换：i18n 基建已落地（src/locale + utils/locale.ts）。
-             三档偏好只存本地（storage fans:language_pref），默认跟随系统。 -->
+             语言偏好只存本地（storage fans:language_pref），默认跟随系统。 -->
         <view class="item" @click="chooseLanguage">
           <text class="item-label">{{ t('settings.language') }}</text>
           <view class="item-right">
@@ -97,13 +97,13 @@ const languageLabel = computed(() => {
 })
 
 function chooseLanguage() {
-  // ja/ko 语言包已存在，但布局未回归过（长文案与字宽），暂不开放选择。
-  // 恢复时把 'ja' / 'ko' 加回 prefs 与 items 即可（词条在 settings.languageJa/Ko）。
-  const prefs: LanguagePref[] = ['system', 'zh-Hans', 'en']
+  const prefs: LanguagePref[] = ['system', 'zh-Hans', 'en', 'ja', 'ko']
   const items = [
     t('settings.languageSystem'),
     t('settings.languageZh'),
     t('settings.languageEn'),
+    t('settings.languageJa'),
+    t('settings.languageKo'),
   ]
   uni.showActionSheet({
     itemList: items,

@@ -16,12 +16,15 @@ function normalizeLangTag(raw: unknown): string {
  * 语言标签 → AppLocale。
  *
  * - 中文（含繁体 zh-TW / zh-HK / zh-Hant）一律落 'zh-Hans'：本项目只有一套中文语言包。
- * - 其它非空语言回落到英文；只有空值才允许继续看下一候选。
+ * - 日、韩使用对应语言包，其它非空语言回落到英文；只有空值才允许继续看下一候选。
  */
 function localeFromLangTag(raw: unknown): AppLocale | '' {
   const tag = normalizeLangTag(raw)
   if (!tag) return ''
   if (tag === 'chinese' || tag.startsWith('zh')) return 'zh-Hans'
+  const language = tag.split('-')[0]
+  if (language === 'ja' || language === 'japanese') return 'ja'
+  if (language === 'ko' || language === 'korean') return 'ko'
   return 'en'
 }
 
@@ -77,8 +80,6 @@ export function detectSystemLocale(): AppLocale {
     const hit = localeFromLangTag(tag)
     if (hit) return hit
   }
-  // ja/ko 语言包已就位但**暂不开放**：长文案与日/韩字宽未做过真机布局回归，
-  // 先统一回落英文，验证通过后再恢复（同时恢复设置页的选项）。
   return 'en'
 }
 

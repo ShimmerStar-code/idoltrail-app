@@ -99,15 +99,7 @@ interface StoredDict {
 
 // ── 内存状态 ────────────────────────────────────────────────────────────
 
-/**
- * 当前语言的查表结果。
- *
- * 只保留**一种**语言：内存占用在「单语 260KB / 四语 280KB」之间只差 20KB，
- * 而「四语常驻」会让切语言时多留一份无用数据。
- *
- * ⚠️ 初值必须与 currentAppLocale() 一致（见下方初始化），
- *    否则 applyDict 的并发保护会把第一次建表误判成「过期语言」而丢弃。
- */
+let activeDict: StoredDict | null = null
 let currentNames: Map<string, string> | null = null
 let currentCountries: Map<string, string> | null = null
 
@@ -198,7 +190,7 @@ function langField(locale: string): keyof RegionDictEntry {
 }
 
 /** 当前 App 语言（跟随 vue-i18n 的实际值，而不是 storage 里的偏好） */
-function currentAppLocale(): string {
+export function currentAppLocale(): string {
   return String(i18n.global.locale.value || 'zh-Hans')
 }
 
@@ -254,7 +246,7 @@ async function doLoad(): Promise<void> {
 
   // 3. 拉取（带条件请求）
   try {
-    const version = (await getKv<string>(STORAGE_VERSION_KEY)) || ''
+    const version = stored?.version || ''
     const res = await request<RegionDictPayload['data']>(
       '/dictionaries/region',
       {
@@ -296,6 +288,7 @@ function applyDict(dict: StoredDict, locale: string): void {
   //   丢弃后由 applyRegionDictLocale / 下次 load 重建，不会闪回旧语言。
   if (locale !== currentLocaleKey()) return
 
+  activeDict = dict
   const field = langField(locale)
   const names = new Map<string, string>()
   for (const key in dict.names) {
@@ -315,32 +308,9 @@ function applyDict(dict: StoredDict, locale: string): void {
   triggerDictRefresh()
 }
 
-/**
- * 切换语言后重新建表（内存里换一档，不重新下载）。
- *
- * 由 utils/locale.ts 的 applyLocale 调用。
- *
- * ⚠️ 必须**同步**完成第一步：applyLocale 之后立刻会有界面用新语言渲染
- *    （用户切语言 → 首页/列表的文案立刻变），若这里异步换表，
- *    那一瞬间会拿旧语言的译文渲染地名 ⇒ 闪一下再变。
- *    所以先同步把语言标记切过去并让查表返回原文，
- *    再异步解析新语言那一档；解析完再刷新一次界面。
- */
+// 同步重建，避免切换语言依赖本地缓存写入成功。
 export function applyRegionDictLocale(locale: string): void {
-  if (locale === currentLocaleKey()) return
-  // 先同步切语言标记：查表在词典还没准备好时返回原文（不会闪回旧语言）
-  currentNames = null
-  currentCountries = null
-  if (!dictReady) return
-  // 再异步解析新语言那一档（词典原文在 storage 里，不重新下载）
-  void (async () => {
-    const stored = await getKv<StoredDict>(STORAGE_KEY)
-    if (stored && stored.names && stored.countries) {
-      applyDict(stored, locale)
-      // 表换好了 ⇒ 让界面重渲染一次（地名从原文变成译文）
-      triggerDictRefresh()
-    }
-  })()
+  if (activeDict) applyDict(activeDict, locale)
 }
 
 /** 通知界面重渲染（词典换表后） */
@@ -390,6 +360,7 @@ export function isRegionDictReady(): boolean {
 
 /** 清空词典缓存（调试用：强制下次重新下载） */
 export async function clearRegionDictCache(): Promise<void> {
+  activeDict = null
   currentNames = null
   currentCountries = null
   dictReady = false

@@ -72,7 +72,8 @@ export interface LocatedCity {
  * v3：缓存结构从「字符串城市名」改成结构化对象（name/code/codes），
  * 旧结构的记录无法反推出库内写法，必须换 key。
  */
-const KEY_LOCATED_CITY = 'fans:locate:city:v3'
+// v4：旧定位可能缓存了繁体别名，重新获取正式显示名。
+const KEY_LOCATED_CITY = 'fans:locate:city:v4'
 
 /** 定位结果的本地缓存时长：24h。城市级结果本就稳定，过期主要为了切城后能刷新 */
 const CACHE_TTL = 24 * 60 * 60 * 1000
