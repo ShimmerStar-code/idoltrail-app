@@ -1,8 +1,11 @@
 <!--
-  pages/event/submit-detail  详细上报（结构化情报）
+  pages/event/submit-detail  情报管理（结构化情报上报向导）
   ─────────────────────────────────────────────
+  页面标题：未选类型时显示「情报管理」（locale: submit.title）；
+            选定类型后显示该类型的标题（新建活动 / 新增场次 / 新建偶像 / 新建场馆）。
+
   入口:
-    1. pages/event/submit.vue 顶部的「详细上报」入口卡
+    1. pages/event/submit.vue 顶部的「上传情报」入口卡
     2. pages/event/detail.vue 底部的「补充场次」按钮
        （带 ?type=event_session&eventId=xxx 直达「给已有活动加场次」）
 
@@ -14,24 +17,34 @@
     correction    信息修正（改一条**已有记录**的字段，见 utils/correctionDraft.ts）
 
   流程（用户视角的顺序）:
-    1. 选类型          简要上报（拍海报）或详细上报（本页）
-    2. 偶像与场馆      先把「这场演出要用的偶像 / 场馆」准备好：
-                       库里有就搜出来，没有的就本地新建一条
-    3. 活动与场次      活动信息 + 场次（场次从「已备场馆」里挑）
+    1. 选类型          简要上报（拍海报）或结构化上报（本页）
+    2. 活动基础信息    名称 / 类型 / 主办方 / 参演偶像 / 风格标签
+                       （+ 描述 / 官方链接 / 海报）
+    3. 演出场次        场次列表：每个场次里选城市、场馆、演出时间
+                       （+ 购票入口，活动级）
     4. 预览提交        活动详情页样式预览 → 证据图 + 说明 → 提交
 
-  为什么把「偶像与场馆」提到场次之前：
+  ⚠️ 2026-12 重构：**与 admin-web 的「新建活动」录入对齐**。
+     运营那边是「基础信息（含偶像 / 标签）一张表 → 场次管理」，
+     App 端曾经多插了一步「偶像与场馆」，用户要先备实体才能填活动，
+     顺序与运营的直觉相反 ⇒ 现在改成上面这两步。
+
+  为什么场馆不再是独立的一步：
     场次要挂场馆，而「本地新建的场馆」在库里还不存在 ——
     先建清单、再让场次引用（venue_index），同一个新场馆被多场引用时只建一次档，
     不会撞 uk_places_name_city。
+    ⚠️ 这个「清单」现在**藏在场次里**：每个场次直接点开 EntityPicker 选场馆，
+       选中的按 place_id 去重收进同一份清单，场次仍用 venue_index 引用 ——
+       载荷契约与服务端完全不变，用户却不用再单独备一遍。
 
   ─── 三条踩过坑的约定 ─────────────────────────────────────────────
 
   1. **错误必须就地显示**。
      早期版本只在最后一步渲染 errorMsg，而校验是**每步**都跑的 ⇒
-     用户在「偶像与场馆」步没备场馆，点「下一步」**毫无反应**
-     （错误写进了 errors.venues，而那个 key 全仓没有渲染处）。
+     用户没备场馆就点「下一步」**毫无反应**（错误写进了 errors.venues，
+     而那个 key 全仓没有渲染处）。
      现在：每个卡片自带错误位 + 步骤顶部再兜一条横幅，两处都不可能漏。
+
 
   2. 活动和场次人工审核，来源可用链接、截图或补充说明。
 
@@ -41,6 +54,14 @@
 -->
 <template>
   <PageLayout>
+    <!--
+      ⚠️ 弹层打开时锁住页面滚动（与首页 / 活动列表页同一口径）：
+      键盘弹起时原生 input 的 adjust-position 会**滚动页面**把输入框顶上来，
+      而弹层是 position: fixed ⇒ 页面一滚，弹层里的原生 input 被推出可视区
+      ⇒ Android 收起键盘 ⇒ 页面滚回 ⇒ 死循环，表现为「点搜索框就闪退」。
+      页面不可滚（overflow: hidden）时 adjust-position 无处可滚，输入框不会被动。
+    -->
+    <page-meta :page-style="cityPickerVisible || pickerVisible ? 'overflow: hidden' : ''" />
     <view class="page">
       <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
         <uni-icons type="left" size="large" color="#333" @click="goBack" />
@@ -56,19 +77,6 @@
             <uni-icons type="right" size="14" color="#8c5c00" />
           </view>
           <text class="card-desc">{{ t('submit.quickHint') }}</text>
-        </view>
-
-        <!--
-          我的情报：提交后的**唯一回执入口**（个人中心刻意不放，见 goMySubmissions 注释）。
-          放在首屏而不是只留导航栏右侧那个小字链接 —— 提交完的用户最关心
-          「有没有被收录」，入口必须一眼看得见。
-        -->
-        <view class="card" @click="goMySubmissions">
-          <view class="card-head">
-            <text class="card-title">{{ t('submissions.title') }}</text>
-            <uni-icons type="right" size="14" color="#777" />
-          </view>
-          <text class="card-desc">{{ t('submissions.entryHint') }}</text>
         </view>
 
         <view v-if="offerResume" class="card" @click="resumeDraft">
@@ -104,6 +112,19 @@
           </view>
         </view>
 
+        <!--
+          我的情报：提交后的**唯一回执入口**（个人中心刻意不放，见 goMySubmissions 注释）。
+          放在首屏最后一位 —— 上报入口（简单情报 / 精确情报）才是这一页的主路径，
+          回执入口排在其后，不抢「我要上报」的注意力。
+        -->
+        <view class="card" @click="goMySubmissions">
+          <view class="card-head">
+            <text class="card-title">{{ t('submissions.title') }}</text>
+            <uni-icons type="right" size="14" color="#777" />
+          </view>
+          <text class="card-desc">{{ t('submissions.entryHint') }}</text>
+        </view>
+
         <view class="bottom-spacer" />
       </scroll-view>
 
@@ -128,64 +149,8 @@
             <text class="banner-text">{{ errors.step }}</text>
           </view>
 
-          <!-- ── 偶像与场馆（备实体） ── -->
-          <template v-if="stepKey === 'entities'">
-            <!-- 参演偶像：只有「新建活动」需要 -->
-            <view v-if="draft.target_type === 'event'" class="card">
-              <view class="card-head">
-                <text class="card-title">{{ t('submit.stepArtists') }}</text>
-                <text class="card-tip">{{ t('submit.multiSelect') }}</text>
-              </view>
-              <text class="card-desc">{{ t('submit.artistsDesc') }}</text>
-
-              <view v-if="draft.event.artists.length" class="chip-list">
-                <view v-for="(a, i) in draft.event.artists" :key="i" class="chip">
-                  <text class="chip-text">{{ a.artist_name }}</text>
-                  <text v-if="!a.artist_id" class="chip-tag" @tap="openArtistPicker(i)">{{ t('submit.chooseAgain') }}</text>
-                  <text class="chip-del" @click="removeArtist(i)">✕</text>
-                </view>
-              </view>
-
-              <view class="btn-row">
-                <view class="btn btn--ghost" @click="openArtistPicker()">
-                  <text class="btn-text">{{ t('submit.artistsFromLib') }}</text>
-                </view>
-
-              </view>
-
-
-            </view>
-
-            <!-- 已备场馆 -->
-            <view class="card">
-              <view class="card-head">
-                <text class="card-title">{{ t('submit.venuesTitle') }}</text>
-                <text class="card-tip">{{ draft.venues.length }}</text>
-              </view>
-              <text class="card-desc">{{ t('submit.venuesDesc') }}</text>
-
-              <view v-if="draft.venues.length" class="chip-list">
-                <view v-for="(v, i) in draft.venues" :key="i" class="chip">
-                  <text class="chip-text">{{ v.name }}</text>
-                  <text v-if="!v.place_id" class="chip-tag" @tap="openVenuePicker(i)">{{ t('submit.chooseAgain') }}</text>
-                  <text class="chip-del" @click="removeVenue(i)">✕</text>
-                </view>
-              </view>
-              <text v-if="errors.venues" class="field-error field-error--block">{{ errors.venues }}</text>
-
-              <view class="btn-row">
-                <view class="btn btn--ghost" @click="openVenuePicker()">
-                  <text class="btn-text">{{ t('submit.venuesFromLib') }}</text>
-                </view>
-
-              </view>
-
-
-            </view>
-          </template>
-
-          <!-- ── 活动信息 ── -->
-          <template v-else-if="stepKey === 'event'">
+          <!-- ── 活动信息（活动基础信息） ── -->
+          <template v-if="stepKey === 'event'">
             <view class="card">
               <view class="card-head">
                 <text class="card-title">{{ t('submit.stepEvent') }}</text>
@@ -243,6 +208,57 @@
                   :maxlength="60"
                   @update:value="draft.event.organizer = $event"
                 />
+              </view>
+
+              <!--
+                参演偶像：**从活动基础信息这一步就选**，不再单独开一步。
+                ⚠️ 与 admin-web 的「新建活动」表单对齐（偶像与基础信息同屏提交）。
+              -->
+              <view class="field">
+                <text class="field-label">{{ t('submit.stepArtists') }}</text>
+                <text class="field-desc">{{ t('submit.artistsDesc') }}</text>
+
+                <view v-if="draft.event.artists.length" class="chip-list">
+                  <view v-for="(a, i) in draft.event.artists" :key="i" class="chip">
+                    <text class="chip-text">{{ a.artist_name }}</text>
+                    <!--
+                      「重新选择」只在**老草稿**里出现（老版本允许在向导里
+                      本地新建偶像，库里没有对应记录 ⇒ artist_id 为空）。
+                      新流程里偶像只能从库里选（搜不到就去个人中心新建），
+                      所以这条分支平时不会命中 —— 留着是为了让老草稿能救回来。
+                    -->
+                    <text v-if="!a.artist_id" class="chip-tag" @tap="openArtistPicker(i)">{{ t('submit.chooseAgain') }}</text>
+                    <text class="chip-del" @click="removeArtist(i)">✕</text>
+                  </view>
+                </view>
+
+                <view class="btn-row">
+                  <view class="btn btn--ghost" @click="openArtistPicker()">
+                    <text class="btn-text">{{ t('submit.artistsAdd') }}</text>
+                  </view>
+                </view>
+                <text v-if="errors.artists" class="field-error field-error--block">{{ errors.artists }}</text>
+              </view>
+
+              <!--
+                风格标签（event_genres）。
+                ⚠️ 与 admin-web 的「流派标签」是同一套 code（constants/genres.ts 的 GENRES），
+                  服务端留空时会按参演偶像的风格自动推导。
+              -->
+              <view class="field">
+                <text class="field-label">{{ t('submit.fieldGenres') }}</text>
+                <text class="field-desc">{{ t('submit.eventGenresHint') }}</text>
+                <view class="chip-list">
+                  <view
+                    v-for="g in genreOptions"
+                    :key="g.code"
+                    class="chip"
+                    :class="{ 'chip--on': draft.event.genres.includes(g.code) }"
+                    @tap="toggleGenre(g.code)"
+                  >
+                    <text class="chip-text">{{ g.label }}</text>
+                  </view>
+                </view>
               </view>
 
               <view class="field">
@@ -326,9 +342,6 @@
                 <text class="card-tip">{{ t('submit.atLeastOne') }}</text>
               </view>
               <text class="card-desc">{{ t('submit.sessionsDesc') }}</text>
-              <view v-if="!draft.venues.length" class="inline-warn">
-                <text class="inline-warn-text">{{ t('submit.sessionsNeedVenueFirst') }}</text>
-              </view>
             </view>
 
             <view v-if="draft.sessions.length === 0" class="card card--empty">
@@ -346,6 +359,7 @@
               @update:model-value="updateSession(i, $event)"
               @remove="removeSession(i)"
               @pick-city="openSessionCityPicker(i)"
+              @pick-venue="openSessionVenuePicker(i)"
             />
 
             <view class="btn btn--ghost btn--block" @click="addSession">
@@ -355,6 +369,49 @@
               {{ t('submit.sessionsMax', { n: MAX_SESSIONS }) }}
             </text>
             <text v-if="errors.sessions" class="field-error field-error--block">{{ errors.sessions }}</text>
+
+            <!--
+              购票入口（**活动级**）。
+
+              ⚠️ 为什么放在「场次」这一步、却是活动级的：
+                服务端 `event_tickets` 挂在活动上（一活动多行：大麦 / 猫眼 / 主办方
+                小程序同时开票），App 详情页也是一张平铺的列表。
+                放在这一步，是因为它跟「这场演出在哪、什么时候」是同一批信息 ——
+                巡演多城各用各的链接时，名称写成「北京站 · 大麦」即可。
+              -->
+            <view v-if="draft.target_type === 'event'" class="card">
+              <view class="card-head">
+                <text class="card-title">{{ t('submit.ticketsTitle') }}</text>
+                <text class="card-tip">{{ t('submit.ticketsOptional') }}</text>
+              </view>
+              <text class="card-desc">{{ t('submit.ticketsDesc') }}</text>
+
+              <view v-for="(tk, i) in draft.tickets" :key="i" class="ticket-row">
+                <view class="ticket-row__main">
+                  <FieldEditor
+                    kind="text"
+                    :value="tk.name"
+                    :placeholder="t('submit.phTicketName')"
+                    :maxlength="64"
+                    :error="errors.ticketIndex === String(i) ? errors.tickets : ''"
+                    @update:value="setTicket(i, 'name', $event)"
+                  />
+                  <FieldEditor
+                    kind="text"
+                    :value="tk.url"
+                    :placeholder="t('submit.phTicketUrl')"
+                    :maxlength="500"
+                    @update:value="setTicket(i, 'url', $event)"
+                  />
+                </view>
+                <text class="ticket-del" @click="removeTicket(i)">✕</text>
+              </view>
+
+              <view class="btn btn--ghost btn--block" @click="addTicket">
+                <text class="btn-text">{{ t('submit.ticketsAdd') }}</text>
+              </view>
+              <text v-if="errors.tickets" class="field-error field-error--block">{{ errors.tickets }}</text>
+            </view>
           </template>
 
           <!-- ── 偶像信息 ── -->
@@ -369,6 +426,9 @@
                 :name-error="errors.artistName"
                 :avatar-error="errors.avatar"
                 :avatar-uploading="avatarUploading"
+                :country-error="errors.artistCountry"
+                :type-error="errors.artistType"
+                :gender-error="errors.artistGender"
                 @update:model-value="Object.assign(draft.artist, $event)"
                 @pick-avatar="pickAvatar()"
                 @pick-member="openGroupMemberPicker"
@@ -517,7 +577,13 @@ import { getNavBarMetrics } from '@/utils/system'
 import { goBackOrTab } from '@/utils/pages'
 import { getKv, setKv, removeKv } from '@/utils/kv'
 import { savePreviewSnapshot } from '@/utils/submissionPreview'
+import {
+  DEFAULT_SESSION_DURATION,
+  durationFromTimes,
+  endTimeFromDuration,
+} from '@/utils/sessionTime'
 import { EVENT_TYPE_OPTIONS } from '@/constants/eventMeta'
+import { GENRES } from '@/constants/genres'
 import { formatCity } from '@/constants/cities'
 import {
   SUBMISSION_TARGET_LABEL,
@@ -597,23 +663,28 @@ const TYPE_OPTIONS: { value: SubmissionTargetType; label: string; desc: string; 
 /**
  * 步骤编排。
  *
- * `event`：偶像与场馆 → 活动信息 → 演出场次 → 预览提交
- * `event_session`：选择活动 → 场馆 → 演出场次 → 预览提交
+ * `event`：活动基础信息（含参演偶像 / 风格标签）→ 演出场次 → 预览提交
+ * `event_session`：选择活动 → 演出场次 → 预览提交
  * `artist` / `venue`：填写资料后直接提交
+ *
+ * ⚠️ 2026-12 重构：与 admin-web 的「新建活动」录入**对齐** ——
+ *    运营那边是「基础信息（含偶像 / 标签）一张表 → 场次管理」，
+ *    App 端曾经多插了一步「偶像与场馆」，用户要先备实体才能填活动，
+ *    顺序与运营的直觉相反。
+ *    现在场馆改为**在场次里直接选**（与 admin-web 的场次弹窗一致），
+ *    偶像与标签并入活动基础信息。
  */
 const STEPS: Record<SubmissionTargetType, { key: string; label: string }[]> = {
   '': [],
   // 信息修正有独立的修正页（pages/profile/correction），不走这个向导。
   correction: [],
   event: [
-    { key: 'entities', label: t('submit.stepEntities') },
     { key: 'event', label: t('submit.stepEvent') },
     { key: 'sessions', label: t('submit.stepSessions') },
     { key: 'preview', label: t('submit.stepPreview') },
   ],
   event_session: [
     { key: 'target', label: t('submit.stepTarget') },
-    { key: 'entities', label: t('submit.stepEntities') },
     { key: 'sessions', label: t('submit.stepSessions') },
     { key: 'preview', label: t('submit.stepPreview') },
   ],
@@ -624,7 +695,25 @@ const STEPS: Record<SubmissionTargetType, { key: string; label: string }[]> = {
 /* ── 状态 ──────────────────────────────────────────────────────────── */
 
 function emptyArtist(): DraftArtist {
-  return { name: '', sort_name: '', type: '', gender: '', country: '', description: '', avatar_url: '', aliases: [], member_ids: [], member_names: [] }
+  // 名称之外的选项都预填默认值，用户只改要改的那几项即可。
+  // ⚠️ 国籍=中国 / 类型=个人 / 性别=女 是产品口径的默认值（运营多数填这几项），
+  //    提交前仍会在 validateStep 里做必填校验。
+  return {
+    name: '',
+    sort_name: '',
+    type: 'Person',
+    gender: 'Female',
+    country: 'CN',
+    description: '',
+    avatar_url: '',
+    aliases: [],
+    member_ids: [],
+    member_names: [],
+    // 主题色：空串 = 不指定，App 端按 artist_id 哈希自动分配浅色板
+    theme_color: '',
+    // 风格（tag）：与活动的风格同一套 code
+    genres: [],
+  }
 }
 
 function emptyVenue(): DraftVenue {
@@ -645,7 +734,6 @@ function emptyVenue(): DraftVenue {
 
 function emptySession(): DraftSession {
   return {
-    session_name: '',
     city: '',
     city_id: '',
     city_label: '',
@@ -658,7 +746,8 @@ function emptySession(): DraftSession {
     //   「待定」最保守，运营按实际改。
     status: 'TBD',
     // 一个场次默认带一个空时间点（用户填日期即可）
-    times: [{ date: '', start_time: '', end_time: '' }],
+    // ⚠️ 时长默认 120 分钟（绝大多数演出就是两小时左右）。
+    times: [{ date: '', start_time: '', duration: DEFAULT_SESSION_DURATION }],
   }
 }
 
@@ -673,6 +762,7 @@ const draft = reactive<DraftSubmission>({
     official_url: '',
     poster_url: '',
     artists: [],
+    genres: [],
   },
   target: { id: '', title: '' },
   venues: [],
@@ -682,6 +772,7 @@ const draft = reactive<DraftSubmission>({
   note: '',
   source_url: '',
   images: [],
+  tickets: [],
 })
 
 const step = ref(0)
@@ -721,7 +812,7 @@ const pickerVisible = ref(false)
 const pickerKind = ref<'artist' | 'venue' | 'event'>('artist')
 const pickerExcludeIds = ref<string[]>([])
 /** EntityPicker 选中的对象要放到哪里 */
-const pickerTarget = ref<'artist' | 'artist-members' | 'venue-list' | 'event'>('artist')
+const pickerTarget = ref<'artist' | 'artist-members' | 'session-venue' | 'event'>('artist')
 
 /** 目标活动已有的演出日期（查重用） */
 const existingDates = ref<string[]>([])
@@ -803,11 +894,13 @@ const isLastStep = computed(() => step.value >= steps.value.length - 1)
 
 const navTitle = computed(() => {
   if (!draft.target_type) return t('submit.title')
+  // ⚠️ 与首屏入口卡的标题**用同一套文案**（type*）：
+  //    点「新建活动」进去，标题就该是「新建活动」，不能再是「上报新活动」。
   switch (draft.target_type) {
-    case 'event': return t('submit.navEvent')
-    case 'event_session': return t('submit.navEventSession')
-    case 'artist': return t('submit.navArtist')
-    case 'venue': return t('submit.navVenue')
+    case 'event': return t('submit.typeEvent')
+    case 'event_session': return t('submit.typeEventSession')
+    case 'artist': return t('submit.typeArtist')
+    case 'venue': return t('submit.typeVenue')
     default: return t('submit.title')
   }
 })
@@ -820,6 +913,25 @@ const typeLabel = computed(() => {
 const eventTypeOptions = computed(() =>
   EVENT_TYPE_OPTIONS.map((o) => ({ label: o.label, value: o.code })),
 )
+
+/**
+ * 风格标签的可选项。
+ *
+ * ⚠️ 与 admin-web 的「流派标签」是**同一套 code**（GENRES），
+ *   服务端按 `event_genre_ref` 白名单过滤，填了不认的 code 会被丢掉。
+ */
+const genreOptions = computed(() =>
+  GENRES.map((g) => ({ code: g.code, label: g.label })),
+)
+
+/** 勾选 / 取消一个风格标签 */
+function toggleGenre(code: string) {
+  const list = draft.event.genres
+  const idx = list.indexOf(code)
+  if (idx >= 0) list.splice(idx, 1)
+  else list.push(code)
+  void saveDraft()
+}
 /* ── 生命周期 ──────────────────────────────────────────────────────── */
 
 onLoad(async (query) => {
@@ -877,6 +989,12 @@ async function initPage(query?: Record<string, string | undefined>) {
     if (!Array.isArray(draft.artist.aliases)) draft.artist.aliases = []
     if (!Array.isArray(draft.artist.member_ids)) draft.artist.member_ids = []
     if (!Array.isArray(draft.artist.member_names)) draft.artist.member_names = []
+    // 旧草稿没有主题色 / 风格字段 ⇒ 补默认
+    if (typeof draft.artist.theme_color !== 'string') draft.artist.theme_color = ''
+    if (!Array.isArray(draft.artist.genres)) draft.artist.genres = []
+    // 旧草稿没有活动的风格标签 / 购票入口 ⇒ 补默认
+    if (!Array.isArray(draft.event.genres)) draft.event.genres = []
+    if (!Array.isArray(draft.tickets)) draft.tickets = []
     if (!Array.isArray(draft.venue.aliases)) draft.venue.aliases = []
     if (typeof draft.venue.official_url !== 'string') draft.venue.official_url = ''
     if (typeof draft.source_url !== 'string') draft.source_url = ''
@@ -886,6 +1004,16 @@ async function initPage(query?: Record<string, string | undefined>) {
     }
     for (const s of draft.sessions) {
       if (typeof s.city_label !== 'string') s.city_label = ''
+      // ⚠️ 老草稿存的是 start_time + end_time，新版本存 duration。
+      //    用两者差值换算时长，换算不出来（只填了开始时间）就用默认值。
+      for (const tm of s.times || []) {
+        const legacyEnd = tm.end_time
+        if (typeof tm.duration !== 'number' || !Number.isFinite(tm.duration)) {
+          tm.duration =
+            durationFromTimes(tm.start_time, legacyEnd) ?? DEFAULT_SESSION_DURATION
+        }
+        delete tm.end_time
+      }
     }
     step.value = Math.min(saved.step || 0, Math.max(0, (STEPS[saved.target_type] || []).length - 1))
     restored.value = true
@@ -917,8 +1045,10 @@ function hasDraftContent() {
   return Boolean(
     draft.event.title ||
     draft.event.artists.length ||
+    draft.event.genres.length ||
     draft.venues.length ||
     draft.sessions.length ||
+    draft.tickets.length ||
     draft.artist.name ||
     draft.venue.name ||
     draft.venue.city ||
@@ -948,7 +1078,7 @@ async function discardDraft() {
 
 function resetDraft() {
   draft.target_type = ''
-  draft.event = { title: '', type: '', description: '', organizer: '', official_url: '', poster_url: '', artists: [] }
+  draft.event = { title: '', type: '', description: '', organizer: '', official_url: '', poster_url: '', artists: [], genres: [] }
   draft.target = { id: '', title: '' }
   draft.venues = []
   draft.sessions = []
@@ -957,6 +1087,7 @@ function resetDraft() {
   draft.note = ''
   draft.source_url = ''
   draft.images = []
+  draft.tickets = []
   step.value = 0
   targetLoadSequence++
   targetReady.value = false
@@ -1029,22 +1160,19 @@ function clearErrors() {
  * ⚠️ 每个失败分支都**同时**写字段级错误和 `errors.step`（步骤横幅）：
  *    横幅是兜底，保证用户一定看得到「为什么下一步点不动」。
  */
+/**
+ * 有没有「没关联到库里记录」的实体。
+ *
+ * ⚠️ 现在只在**活动基础信息**这一步检查偶像：
+ *    场馆改为在场次里直接选，选中的都是库里已有的（place_id 必填），
+ *    所以场馆这一侧不再有「未关联」的中间态。
+ */
 function hasUnlinkedEntities() {
-  return draft.venues.some(venue => !venue.place_id) ||
-    (draft.target_type === 'event' && draft.event.artists.some(artist => !artist.artist_id))
+  return draft.target_type === 'event' && draft.event.artists.some((artist) => !artist.artist_id)
 }
 
 function validateStep(): boolean {
   switch (stepKey.value) {
-    case 'entities':
-      // 场次要挂场馆 ⇒ 至少备好一个场馆（偶像不是必填）
-      if (hasUnlinkedEntities()) {
-        errors.step = t('submit.chooseExistingEntities')
-      } else if (!draft.venues.length) {
-        errors.venues = t('submit.requiredVenueList')
-        errors.step = t('submit.requiredVenueList')
-      }
-      break
     case 'event':
       if (!draft.event.title.trim()) {
         errors.title = t('submit.requiredTitle')
@@ -1053,6 +1181,11 @@ function validateStep(): boolean {
       if (!draft.event.type) {
         errors.eventType = t('submit.requiredEventType')
         errors.step = errors.eventType
+      }
+      // 偶像必须是库里的记录（否则运营无从核对）
+      if (hasUnlinkedEntities()) {
+        errors.artists = t('submit.chooseExistingEntities')
+        errors.step = errors.artists
       }
       break
     case 'target':
@@ -1094,14 +1227,45 @@ function validateStep(): boolean {
           break
         }
       }
+      // 购票入口（选填，但填了就要成对且合法）
+      for (let i = 0; i < draft.tickets.length; i++) {
+        const tk = draft.tickets[i]
+        const no = i + 1
+        const name = tk.name.trim()
+        const url = tk.url.trim()
+        if (!name && !url) continue
+        if (!name || !url) {
+          errors.tickets = t('submit.ticketIncomplete', { n: no })
+          errors.step = errors.tickets
+          errors.ticketIndex = String(i)
+          break
+        }
+        if (!/^https?:\/\//i.test(url)) {
+          errors.tickets = t('submit.ticketUrlInvalid', { n: no })
+          errors.step = errors.tickets
+          errors.ticketIndex = String(i)
+          break
+        }
+      }
       break
     }
     case 'artist':
+      // ⚠️ 校验顺序与表单顺序一致（名称 → 国籍 → 类型 → 性别），
+      //    否则用户填完性别被拦在「名称没填」上。
       if (avatarUploading.value) {
         errors.step = t('submit.uploading')
       } else if (!draft.artist.name.trim()) {
         errors.artistName = t('submit.requiredArtistName')
         errors.step = errors.artistName
+      } else if (!draft.artist.country.trim()) {
+        errors.artistCountry = t('submit.requiredArtistCountry')
+        errors.step = errors.artistCountry
+      } else if (!draft.artist.type) {
+        errors.artistType = t('submit.requiredArtistType')
+        errors.step = errors.artistType
+      } else if (!draft.artist.gender) {
+        errors.artistGender = t('submit.requiredArtistGender')
+        errors.step = errors.artistGender
       }
       break
     case 'venue':
@@ -1226,25 +1390,42 @@ function removeArtist(index: number) {
 
 /* ── 场馆 ──────────────────────────────────────────────────────────── */
 
-function openVenuePicker(index = -1) {
-  replaceEntityIndex = index
-  pickerKind.value = 'venue'
-  pickerTarget.value = 'venue-list'
-  pickerExcludeIds.value = draft.venues.map((v) => v.place_id).filter(Boolean)
-  pickerVisible.value = true
+/**
+ * 把场馆收进清单，返回它在清单里的下标。
+ *
+ * ⚠️ **按 place_id 去重**：同一个场馆被多个场次选中时只占一条，
+ *    载荷里 venues[] 不会出现两条同 id 的记录，
+ *    也就不会在服务端撞 uk_places_name_city。
+ */
+function upsertVenue(ref: DraftVenueRef): number {
+  const existed = draft.venues.findIndex((v) => v.place_id && v.place_id === ref.place_id)
+  if (existed >= 0) {
+    draft.venues[existed] = ref
+    return existed
+  }
+  draft.venues.push(ref)
+  return draft.venues.length - 1
 }
 
-function removeVenue(index: number) {
-  draft.venues.splice(index, 1)
-  // 场次按下标引用 ⇒ 删掉一个场馆后，下标要整体前移，否则会指错场馆
-  for (const s of draft.sessions) {
-    if (s.venue_index === index) {
-      s.venue_index = -1
-    } else if (s.venue_index > index) {
-      s.venue_index -= 1
-    }
+/**
+ * 把选好的场馆挂到某个场次上：顺手带出城市 / 地址 / 国家。
+ *
+ * ⚠️ 城市跟着场馆走（场次的城市必须等于场馆所在城市，
+ *    否则该城市的筛选里永远看不到这场演出）⇒ 选了别的城市的场馆时
+ *    场次城市会被覆盖，这正是 CLAUDE.md「场次城市必须与场馆所在城市一致」的要求。
+ *    场次名默认取城市名（用户没自己起名时才填）。
+ */
+function applyVenueToSession(sessionIndex: number, venueIdx: number, ref: DraftVenueRef) {
+  const s = draft.sessions[sessionIndex]
+  if (!s) return
+  s.venue_index = venueIdx
+  if (ref.city) {
+    s.city = ref.city
+    s.city_id = ref.city_id || s.city_id
+    s.city_label = ref.city_label || s.city_label
+    s.country = ref.country || s.country
   }
-  void saveDraft()
+  if (ref.address) s.address = ref.address
 }
 
 /* ── 目标活动 ──────────────────────────────────────────────────────── */
@@ -1321,6 +1502,25 @@ function removeSession(index: number) {
   void saveDraft()
 }
 
+/* ── 购票入口（活动级）───────────────────────────────────────────── */
+
+function addTicket() {
+  draft.tickets.push({ name: '', url: '' })
+  void saveDraft()
+}
+
+function removeTicket(index: number) {
+  draft.tickets.splice(index, 1)
+  void saveDraft()
+}
+
+function setTicket(index: number, key: 'name' | 'url', value: string) {
+  const t = draft.tickets[index]
+  if (!t) return
+  t[key] = value
+  void saveDraft()
+}
+
 /* ── 城市 / 场馆选择 ───────────────────────────────────────────────── */
 
 /** 从场次卡打开城市选择器 */
@@ -1328,6 +1528,25 @@ function openSessionCityPicker(index: number) {
   cityTarget.value = { kind: 'session', index }
   cityPickerSelected.value = draft.sessions[index]?.city_label || ''
   cityPickerVisible.value = true
+}
+
+/**
+ * 从场次卡打开场馆选择器（库里选）。
+ *
+ * ⚠️ 与 admin-web 的场次弹窗一致：**场馆在每个场次里直接选**，
+ *    不再要求先在别的步骤「备好场馆清单」。
+ *    选中的场馆仍然收进 draft.venues（按 place_id 去重），
+ *    场次用 venue_index 引用它 —— 载荷契约与服务端保持不变。
+ */
+function openSessionVenuePicker(index: number) {
+  replaceEntityIndex = index
+  pickerKind.value = 'venue'
+  pickerTarget.value = 'session-venue'
+  // ⚠️ **不要**排除已选过的场馆：巡演常见「同一场馆连演好几场」，
+  //    排除掉就选不到同一个场馆了。
+  //    重复由 upsertVenue 按 place_id 去重处理（清单里只占一条）。
+  pickerExcludeIds.value = []
+  pickerVisible.value = true
 }
 
 /** 「新建场馆」情报类型打开城市选择器 */
@@ -1356,9 +1575,6 @@ function onCitySelect(payload: { name: string; id: string; code: string; iso: st
       s.city_id = payload.id || ''
       s.city_label = payload.name
       if (payload.iso) s.country = payload.iso
-      // 场次名默认城市名（用户没自己起名时才填）——
-      // 与「选场馆自动带城市」的路径保持一致，两条路都会走到这里。
-      if (!s.session_name) s.session_name = payload.name
     }
   } else {
     draft.venue.city = payload.code || payload.name
@@ -1388,7 +1604,7 @@ function onEntityPick(payload: { id: string; name: string; subtitle: string; raw
     }
     if (replaceEntityIndex >= 0) draft.event.artists.splice(replaceEntityIndex, 1, artist)
     else draft.event.artists.push(artist)
-  } else if (pickerTarget.value === 'venue-list') {
+  } else if (pickerTarget.value === 'session-venue') {
     // 库里的场馆：id + 名字 + **城市**。
     //
     // ⚠️ 城市是搜索接口给的（places 索引文档带 city_id / city，
@@ -1412,20 +1628,10 @@ function onEntityPick(payload: { id: string; name: string; subtitle: string; raw
       longitude: 0,
       is_new: false,
     }
-    if (replaceEntityIndex >= 0) {
-      draft.venues.splice(replaceEntityIndex, 1, ref)
-      for (const session of draft.sessions) {
-        if (session.venue_index === replaceEntityIndex && ref.city) {
-          session.city = ref.city
-          session.city_id = ref.city_id
-          session.city_label = ref.city_label
-          session.country = ref.country
-          session.address = ref.address
-        }
-      }
-    } else {
-      draft.venues.push(ref)
-    }
+    // 场次里直接选场馆：同一个场馆被多个场次选中时**复用清单里那一条**
+    // （载荷里 venues[] + venue_index，同一 place_id 只出现一次）。
+    const idx = upsertVenue(ref)
+    applyVenueToSession(replaceEntityIndex, idx, ref)
   } else if (pickerTarget.value === 'event') {
     draft.target.id = payload.id
     draft.target.title = payload.name
@@ -1460,7 +1666,10 @@ async function openPreview() {
 
 function toPayloadSession(s: DraftSession): SubmissionSession {
   return {
-    session_name: s.session_name.trim(),
+    // 场次名：**由城市名推导**（表单里不再单独填）。
+    // ⚠️ 用户视角里「上海那一场」就是场次名；给一个独立输入框
+    //   只会让人分不清它和「城市」的区别。
+    session_name: (s.city_label || s.city || '').trim(),
     address: s.address.trim() || undefined,
     city: s.city,
     country: s.country || '',
@@ -1474,7 +1683,8 @@ function toPayloadSession(s: DraftSession): SubmissionSession {
       .map((tm) => ({
         event_date: tm.date,
         start_time: tm.start_time || undefined,
-        end_time: tm.end_time || undefined,
+        // 结束时间 = 开始时间 + 时长（客户端推算，服务端契约不变）。
+        end_time: endTimeFromDuration(tm.start_time, tm.duration) || undefined,
       })),
   }
 }
@@ -1505,6 +1715,10 @@ function toArtistPayload(artist: DraftArtist) {
     avatar_url: artist.avatar_url,
     aliases: artist.aliases.map((alias) => alias.trim()).filter(Boolean),
     member_ids: artist.type === 'Group' ? artist.member_ids : [],
+    // 主题色：空串 = 不指定，服务端按 artist_id 自动分配浅色板
+    theme_color: (artist.theme_color || '').trim().toUpperCase(),
+    // 风格（tag）：与活动的风格同一套 code
+    genres: (artist.genres || []).map((code) => code.trim().toUpperCase()).filter(Boolean),
   }
 }
 
@@ -1527,6 +1741,13 @@ function buildPayload(): SubmissionPayload {
     }
     payload.venues = toPayloadVenues()
     payload.sessions = draft.sessions.map(toPayloadSession)
+    // 风格标签：与服务端 admin-web 的「流派标签」同一套 code（event_genres）
+    // ⚠️ 留空时服务端按参演偶像的风格自动推导，所以这里可以不给。
+    payload.genre_codes = draft.event.genres.map((code) => code.trim().toUpperCase()).filter(Boolean)
+    // 购票入口（活动级）：只送填全了的（名称 + 链接都要有）
+    payload.tickets = draft.tickets
+      .filter((tk) => tk.name.trim() && tk.url.trim())
+      .map((tk) => ({ name: tk.name.trim(), url: tk.url.trim() }))
   } else if (draft.target_type === 'event_session') {
     payload.target = { type: 'event', id: draft.target.id, title: draft.target.title }
     payload.venues = toPayloadVenues()
@@ -1555,8 +1776,10 @@ function buildPayload(): SubmissionPayload {
 async function submit() {
   if (submitting.value || submitted.value) return
   if (hasUnlinkedEntities()) {
-    step.value = steps.value.findIndex(({ key }) => key === 'entities')
+    // ⚠️ 偶像没关联到库里记录 ⇒ 回到「活动基础信息」那一步让它补
+    step.value = Math.max(0, steps.value.findIndex(({ key }) => key === 'event'))
     errors.step = t('submit.chooseExistingEntities')
+    errors.artists = errors.step
     return
   }
   if (draft.target_type === 'event_session' && !targetReady.value) {
@@ -1684,13 +1907,27 @@ function goQuickSubmit() {
 
 <style scoped>
 .page {
-  min-height: 100vh;
+  /*
+    页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。
+
+    ⚠️ 为什么不能是 `min-height: 100vh`：
+      那样页面本身也能滚（内容超出视口时），内层 scroll-view 又是一个滚动容器
+      ⇒ 「页面 + scroll-view」双滚动，触摸手势被两套容器抢走
+      ⇒ 表现为「偶尔上下滑动失效、卡在半路」。
+      这是本工程的老坑，event/list.vue、home/index.vue、artist/by-country.vue
+      都改成同样的写法（height + overflow hidden）。
+    ⚠️ border-box 只针对 view，不影响 input / textarea（本项目的禁令只在那两类）。
+  */
+  height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
   background: #f5f5f5;
   display: flex;
   flex-direction: column;
 }
 
 .nav {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1714,8 +1951,19 @@ function goQuickSubmit() {
 }
 
 .scroll-body {
+  /*
+    唯一的滚动容器。
+    ⚠️ min-height:0 是 flex 子项能收缩到内容高度以下的前提 ——
+      不写的话 flex-basis:0 也会被内容的 min-content 高度顶开，
+      scroll-view 撑破视口 ⇒ 又变成「页面 + scroll-view」双滚动。
+    ⚠️ padding-bottom 用来给**固定定位的提交条**让位：
+      提交条是 position:fixed，内容会从它底下滚过去，
+      底部留白保证最后一项能被完整滚到提交条上方。
+  */
   flex: 1;
-  padding: 20rpx 24rpx 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 20rpx 24rpx 200rpx;
   box-sizing: border-box;
 }
 
@@ -1783,6 +2031,15 @@ function goQuickSubmit() {
   color: #888;
   line-height: 1.6;
   margin-bottom: 16rpx;
+}
+
+/* 字段下方的说明文字（比 .card-desc 更轻，贴着字段标签用） */
+.field-desc {
+  display: block;
+  margin: 8rpx 0 14rpx;
+  font-size: 23rpx;
+  color: #999;
+  line-height: 1.5;
 }
 
 .tip-text {
@@ -1929,6 +2186,30 @@ function goQuickSubmit() {
   font-size: 24rpx;
   color: #aaa;
   padding: 0 4rpx;
+}
+
+/* 已选中的标签（风格标签多选） */
+.chip--on {
+  background: rgba(254, 165, 0, 0.12);
+  color: #fea500;
+}
+
+/* 购票入口：名称 + 链接两行，右侧一个删除 */
+.ticket-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  margin-bottom: 16rpx;
+}
+
+.ticket-row__main {
+  flex: 1;
+}
+
+.ticket-del {
+  font-size: 26rpx;
+  color: #aaa;
+  padding: 16rpx 4rpx 0 0;
 }
 
 /* 相似活动提示（新建活动时的防重复） */

@@ -30,6 +30,7 @@
     <view class="field">
       <text class="field-label">{{ t('submit.fieldCountry') }}</text>
       <CountryPickerField :value="modelValue.country" :placeholder="t('submit.pickCountry')" @update:value="update('country', $event)" />
+      <text v-if="countryError" class="field-error">{{ countryError }}</text>
     </view>
     <view v-for="field in textFields" :key="field.key" class="field">
       <text class="field-label">{{ t(field.label) }}</text>
@@ -39,7 +40,58 @@
         :placeholder="t(field.placeholder)"
         :maxlength="field.maxLength"
         :options="field.options"
+        :error="field.error"
         @update:value="update(field.key, $event)"
+      />
+    </view>
+    <!-- 主题色：空串 = 不指定，App 端按 artist_id 哈希自动分配浅色板 -->
+    <view class="field">
+      <text class="field-label">{{ t('submit.fieldThemeColor') }}</text>
+      <view class="color-swatches">
+        <view
+          v-for="p in themePalette"
+          :key="p.base"
+          class="color-swatch"
+          :class="{ 'color-swatch--active': modelValue.theme_color === p.base }"
+          :style="{ background: p.base }"
+          @tap="update('theme_color', p.base)"
+        >
+          <uni-icons v-if="modelValue.theme_color === p.base" type="checkmarkempty" size="14" color="#fff" />
+        </view>
+        <view
+          class="color-swatch color-swatch--auto"
+          :class="{ 'color-swatch--active': !modelValue.theme_color }"
+          @tap="update('theme_color', '')"
+        >
+          <text class="color-auto-text">{{ t('submit.themeColorAuto') }}</text>
+        </view>
+      </view>
+      <text class="field-hint">{{ t('submit.themeColorHint') }}</text>
+    </view>
+    <!-- 风格标签（tag）：与活动的风格同一套 code -->
+    <view class="field">
+      <text class="field-label">{{ t('submit.fieldGenres') }}</text>
+      <view class="genre-list">
+        <view
+          v-for="g in genreOptions"
+          :key="g.code"
+          class="genre-chip"
+          :class="{ 'genre-chip--active': modelValue.genres.includes(g.code) }"
+          @tap="toggleGenre(g.code)"
+        >
+          <text class="genre-chip-text">{{ g.label }}</text>
+        </view>
+      </view>
+      <text class="field-hint">{{ t('submit.genresHint') }}</text>
+    </view>
+    <view class="field">
+      <text class="field-label">{{ t('submit.fieldDesc') }}</text>
+      <FieldEditor
+        kind="textarea"
+        :value="modelValue.description"
+        :placeholder="t('submit.phOptional')"
+        :maxlength="300"
+        @update:value="update('description', $event)"
       />
     </view>
     <view class="field">
@@ -65,6 +117,8 @@ import FieldEditor, { type FieldEditorOption } from '@/components/FieldEditor/in
 import CountryPickerField from '@/components/CountryPickerField/index.vue'
 import AliasFieldEditor from '@/components/AliasFieldEditor/index.vue'
 import { ARTIST_GENDER_OPTIONS, ARTIST_TYPE_OPTIONS } from '@/constants/submissionMeta'
+import { ARTIST_THEME_PALETTE } from '@/constants/artistTheme'
+import { GENRES } from '@/constants/genres'
 import type { DraftArtist } from '@/types/submission'
 
 const props = defineProps<{
@@ -72,6 +126,9 @@ const props = defineProps<{
   nameError?: string
   avatarError?: string
   avatarUploading?: boolean
+  countryError?: string
+  typeError?: string
+  genderError?: string
 }>()
 const emit = defineEmits<{
   (e: 'update:modelValue', value: DraftArtist): void
@@ -81,12 +138,13 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 interface ArtistField {
-  key: 'sort_name' | 'type' | 'gender' | 'description'
+  key: 'sort_name' | 'type' | 'gender'
   label: string
   kind: 'text' | 'enum' | 'textarea'
   placeholder: string
   maxLength?: number
   options?: FieldEditorOption[]
+  error?: string
 }
 
 const textFields = computed<ArtistField[]>(() => [
@@ -97,19 +155,31 @@ const textFields = computed<ArtistField[]>(() => [
   {
     key: 'type', label: 'submit.fieldTypeGeneric', kind: 'enum',
     placeholder: 'submit.pickType', options: ARTIST_TYPE_OPTIONS.map(option => ({ value: option.value, label: t(option.labelKey) })),
+    error: props.typeError,
   },
   {
     key: 'gender', label: 'submit.fieldGender', kind: 'enum',
     placeholder: 'submit.pickType', options: ARTIST_GENDER_OPTIONS.map(option => ({ value: option.value, label: t(option.labelKey) })),
-  },
-  {
-    key: 'description', label: 'submit.fieldDesc', kind: 'textarea',
-    placeholder: 'submit.phOptional', maxLength: 300,
+    error: props.genderError,
   },
 ])
 
-function update(field: 'name' | 'sort_name' | 'type' | 'gender' | 'description' | 'country' | 'avatar_url', value: string) {
+/** 主题色板（与后台 Web 同一组预设色，选中后 App 展示完全一致） */
+const themePalette = ARTIST_THEME_PALETTE
+
+/** 风格（tag）选项：与活动的风格同一套 code */
+const genreOptions = GENRES
+
+function update(field: 'name' | 'sort_name' | 'type' | 'gender' | 'description' | 'country' | 'avatar_url' | 'theme_color', value: string) {
   emit('update:modelValue', { ...props.modelValue, [field]: value })
+}
+
+function toggleGenre(code: string) {
+  const current = Array.isArray(props.modelValue.genres) ? props.modelValue.genres : []
+  const next = current.includes(code)
+    ? current.filter((item) => item !== code)
+    : [...current, code]
+  emit('update:modelValue', { ...props.modelValue, genres: next })
 }
 
 function updateAliases(aliases: string[]) {
@@ -135,6 +205,19 @@ function removeMember(index: number) {
   color: #333;
   font-size: 25rpx;
   font-weight: 500;
+}
+.field-hint {
+  display: block;
+  margin-top: 8rpx;
+  color: #999;
+  font-size: 21rpx;
+  line-height: 1.5;
+}
+.field-error {
+  display: block;
+  margin-top: 8rpx;
+  color: #c33;
+  font-size: 23rpx;
 }
 .avatar-item {
   position: relative;
@@ -166,14 +249,60 @@ function removeMember(index: number) {
   border-radius: 0 12rpx 0 12rpx;
   background: rgba(0, 0, 0, 0.6);
 }
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+.color-swatch {
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 30rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 2rpx solid transparent;
+}
+.color-swatch--active {
+  border-color: #333;
+}
+.color-swatch--auto {
+  width: auto;
+  min-width: 100rpx;
+  height: 60rpx;
+  padding: 0 16rpx;
+  border-radius: 30rpx;
+  background: #f5f5f5;
+}
+.color-auto-text {
+  color: #666;
+  font-size: 21rpx;
+}
+.genre-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+.genre-chip {
+  padding: 10rpx 20rpx;
+  border-radius: 26rpx;
+  background: #f5f5f5;
+  border: 1rpx solid #eee;
+}
+.genre-chip--active {
+  background: #fff0cc;
+  border-color: #f0c674;
+}
+.genre-chip-text {
+  color: #555;
+  font-size: 23rpx;
+}
+.genre-chip--active .genre-chip-text {
+  color: #8b5a00;
+}
 .member-list { display: flex; flex-wrap: wrap; gap: 12rpx; }
 .member-chip, .member-add { display: flex; align-items: center; gap: 10rpx; padding: 10rpx 16rpx; border-radius: 24rpx; background: #f5f5f5; color: #555; font-size: 23rpx; }
 .member-add { background: #fff0cc; color: #8b5a00; }
 .member-remove { color: #999; font-size: 28rpx; }
-.field-error {
-  display: block;
-  margin-top: 8rpx;
-  color: #c33;
-  font-size: 23rpx;
-}
 </style>

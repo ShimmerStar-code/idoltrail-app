@@ -68,7 +68,7 @@
     >
       <view class="fe-row" :class="{ 'fe-row--disabled': disabled }">
         <text class="fe-value" :class="{ 'fe-value--ph': !value }">
-          {{ value || placeholder }}
+          {{ enumLabel || placeholder }}
         </text>
         <uni-icons type="right" size="8" color="#999" />
       </view>
@@ -197,6 +197,24 @@ const optionLabels = computed(() => props.options.map((o) => o.label))
 const optionIndex = computed(() => {
   const i = props.options.findIndex((o) => o.value === props.value)
   return i < 0 ? 0 : i
+})
+
+/**
+ * 枚举字段的显示文本：**显示选项名，不显示底层 code**。
+ *
+ * ⚠️ 为什么：值是英文 code（CONCERT / TBD / Person），
+ *    而下拉框里显示的是中文/本地化名称（演唱会 / 待定 / 个人）⇒
+ *    收起状态下显示 code、下拉展开显示名称 ⇒ 两处对不上，
+ *    用户以为点开后才是真名。统一显示选项名即可。
+ *
+ * 兜底顺序：选项名 → valueLabel（外部给的当前值标签）→ 原值。
+ * 找不到对应选项时（旧 code / 服务端脏数据）不至于空白。
+ */
+const enumLabel = computed(() => {
+  if (!props.value) return ''
+  const hit = props.options.find((o) => o.value === props.value)
+  if (hit) return hit.label
+  return props.valueLabel || props.value
 })
 
 /** 引用型字段的显示：有显示名用显示名，否则显示值本身。 */

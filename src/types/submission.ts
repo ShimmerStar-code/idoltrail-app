@@ -151,6 +151,20 @@ export interface SubmissionSession {
   venue_index: number
 }
 
+/**
+ * 一个购票入口（**活动级**）。
+ *
+ * ⚠️ 挂在活动上而不是场次上：服务端 `event_tickets` 是一活动多行
+ *    （大麦 / 猫眼 / 主办方小程序同时开票），App 端只展示 name、点击才跳 url。
+ *    巡演多城各用各的链接时，把场次名写进 name 即可（「北京站 · 大麦」）。
+ */
+export interface SubmissionTicket {
+  /** 用户在 App 上看到的**全部**文案（平台名 / 渠道名） */
+  name: string
+  /** 点击后才跳转的链接（必须以 http:// 或 https:// 开头） */
+  url: string
+}
+
 /** 新建偶像的资料 */
 export interface SubmissionArtist {
   name: string
@@ -163,6 +177,10 @@ export interface SubmissionArtist {
   description?: string
   aliases?: string[]
   member_ids?: string[]
+  /** 主题色 #RRGGBB；空 = 不指定，服务端按 artist_id 自动分配浅色板 */
+  theme_color?: string
+  /** 风格（tag）code 列表，落 artist_genres 表 */
+  genres?: string[]
 }
 
 /** 参演偶像（已有偶像 or 用户要新建的偶像） */
@@ -243,6 +261,8 @@ export interface SubmissionPayload {
   /** 来源链接（官方公告 / 大麦 / 微博 / 公众号） */
   source_url?: string
   genre_codes?: string[]
+  /** 购票入口（活动级） */
+  tickets?: SubmissionTicket[]
 }
 
 /* ── 本地草稿（UI 层，提交前转成 SubmissionPayload）────────────────── */
@@ -260,6 +280,10 @@ export interface DraftArtist {
   aliases: string[]
   member_ids: string[]
   member_names: string[]
+  /** 主题色 #RRGGBB；空串 = 不指定，App 端按 artist_id 哈希自动分配浅色板 */
+  theme_color: string
+  /** 风格（tag）code 列表，落 artist_genres 表（与活动的风格同一套 code） */
+  genres: string[]
 }
 
 /** 参演偶像草稿：已有偶像（artist_id 有值）或用户要新建的偶像 */
@@ -330,14 +354,31 @@ export interface DraftSessionTime {
   date: string
   /** HH:mm，开演时间 */
   start_time: string
-  /** HH:mm，散场时间 */
-  end_time: string
+  /**
+   * 时长（分钟），默认 120。
+   *
+   * ⚠️ 结束时间**不**让用户填：由「开始时间 + 时长」推算（见 utils/sessionTime.ts）。
+   *   载荷里仍然送 start_time / end_time，服务端契约不变。
+   */
+  duration: number
+  /**
+   * 旧草稿里的散场时间（只在恢复老草稿时读一次，用完即弃）。
+   *
+   * ⚠️ 老版本存的是 start_time + end_time，新版本存 duration。
+   *   恢复时用 durationFromTimes() 换算成 duration，读完删掉这个字段。
+   */
+  end_time?: string
 }
 
 /** 场次草稿 */
 export interface DraftSession {
-  session_name: string
-  /** 城市英文写法 */
+  /**
+   * 城市英文写法
+   *
+   * ⚠️ 场次名（session_name）**不再单独存**：由城市名推导
+   *   （提交时 session_name = city_label || city）。
+   *   老草稿里残留的 session_name 字段会被忽略。
+   */
   city: string
   /** region.id */
   city_id: string
@@ -352,6 +393,18 @@ export interface DraftSession {
   times: DraftSessionTime[]
 }
 
+/**
+ * 购票入口草稿（活动级）。
+ *
+ * 与服务端 `SubmissionTicket` 同形，只是还没做校验（name/url 可能只填了一半）。
+ */
+export interface DraftTicket {
+  /** 用户在 App 上看到的名称（如「猫眼」「北京站 · 大麦」） */
+  name: string
+  /** 点击后跳转的链接 */
+  url: string
+}
+
 /** 活动草稿 */
 export interface DraftEvent {
   title: string
@@ -361,6 +414,13 @@ export interface DraftEvent {
   official_url: string
   poster_url: string
   artists: DraftArtistRef[]
+  /**
+   * 风格标签（code 列表），落 `event_genres` 表。
+   *
+   * ⚠️ 与偶像的 `genres` 同一套 code（`constants/genres.ts` 的 GENRES）。
+   * 留空时服务端按参演偶像的风格自动推导。
+   */
+  genres: string[]
 }
 
 /** 整个向导的草稿（本地保存，退出后可恢复） */
@@ -380,6 +440,8 @@ export interface DraftSubmission {
   source_url: string
   /** 证据图 URL（存 URL 而不是本地路径，重进页面不用重传） */
   images: string[]
+  /** 购票入口（活动级；只有「新建活动」用得上） */
+  tickets: DraftTicket[]
 }
 
 /**

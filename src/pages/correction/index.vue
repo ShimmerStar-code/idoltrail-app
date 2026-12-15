@@ -28,6 +28,13 @@
 -->
 <template>
   <PageLayout>
+    <!--
+      ⚠️ 弹层打开时锁住页面滚动（与首页 / 活动列表页同一口径）：
+      键盘弹起时原生 input 的 adjust-position 会滚动页面把输入框顶上来，
+      而弹层是 position: fixed ⇒ 页面一滚，弹层里的原生 input 被推出可视区
+      ⇒ 键盘秒收 ⇒ 页面滚回 ⇒ 死循环，表现为「点搜索框就闪退」。
+    -->
+    <page-meta :page-style="cityPickerVisible || pickerVisible ? 'overflow: hidden' : ''" />
     <view class="page">
       <view class="nav" :style="{ paddingTop: statusBarHeight + 'px' }">
         <uni-icons type="left" size="large" color="#333" @click="goBack" />
@@ -607,13 +614,25 @@ function placeTypeLabel(v: string) {
 
 <style scoped>
 .page {
-  min-height: 100vh;
+  /*
+    页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。
+    ⚠️ 为什么不能是 `min-height: 100vh`：
+      那样页面本身也能滚（内容超出视口时），内层 scroll-view 又是一个滚动容器
+      ⇒ 「页面 + scroll-view」双滚动，触摸手势被两套容器抢走
+      ⇒ 表现为「偶尔上下滑动失效、卡在半路」。
+      同款修法见 event/list.vue、home/index.vue、pages/event/submit-detail.vue。
+    ⚠️ border-box 只针对 view，不影响 input / textarea（本项目的禁令只在那两类）。
+  */
+  height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
   background: #f5f5f5;
   display: flex;
   flex-direction: column;
 }
 
 .nav {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -633,7 +652,13 @@ function placeTypeLabel(v: string) {
 }
 
 .scroll-body {
+  /*
+    唯一的滚动容器。
+    ⚠️ min-height:0 让 flex 子项能收缩到内容高度以下（否则 scroll-view 撑破视口）。
+  */
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
   padding: 20rpx 24rpx 0;
   box-sizing: border-box;
 }

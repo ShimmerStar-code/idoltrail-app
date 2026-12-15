@@ -14,6 +14,7 @@
 //   写入方：pages/event/submit-detail.vue 的预览步骤
 //   读取方：pages/event/detail.vue
 import { getKv, setKv, removeKv } from '@/utils/kv'
+import { endTimeFromDuration } from '@/utils/sessionTime'
 import type { EventDetail, EventSession } from '@/types/event'
 import type { DraftSubmission } from '@/types/submission'
 
@@ -42,7 +43,8 @@ export function buildPreviewDetail(draft: DraftSubmission): EventDetail {
     const venue = draft.venues[s.venue_index]
     return {
       id: i,
-      session_name: s.session_name || s.city,
+      // ⚠️ 场次名由城市名推导（表单里不再单独填）。
+      session_name: s.city_label || s.city,
       place_name: venue?.name || '',
       place_id: venue?.place_id || null,
       address: s.address || venue?.address || '',
@@ -58,6 +60,8 @@ export function buildPreviewDetail(draft: DraftSubmission): EventDetail {
         .map((tm) => ({
           event_date: tm.date,
           start_time: tm.start_time || '',
+          // 结束时间由「开始时间 + 时长」推算（与服务端收到的载荷一致）。
+          end_time: endTimeFromDuration(tm.start_time, tm.duration),
           door_time: '',
         })),
     }
@@ -89,7 +93,12 @@ export function buildPreviewDetail(draft: DraftSubmission): EventDetail {
     official_url: draft.event.official_url || '',
     sessions,
     artists,
-    genres: [],
+    // 风格标签：与服务端 / admin-web 同一套 code（event_genres）
+    genres: (draft.event.genres || []).map((code) => ({ genre_code: code })),
+    // 购票入口（活动级）：只带填全了的
+    tickets: (draft.tickets || [])
+      .filter((tk) => tk.name?.trim() && tk.url?.trim())
+      .map((tk) => ({ name: tk.name.trim(), url: tk.url.trim() })),
     likes_count: 0,
     is_liked: false,
     subscribe_count: 0,

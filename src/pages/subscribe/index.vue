@@ -1,5 +1,12 @@
 <template>
   <PageLayout>
+    <!--
+      ⚠️ 弹层打开时锁住页面滚动（与首页 / 活动列表页同一口径）：
+      键盘弹起时原生 input 的 adjust-position 会滚动页面把输入框顶上来，
+      而弹层是 position: fixed ⇒ 页面一滚，弹层里的原生 input 被推出可视区
+      ⇒ 键盘秒收 ⇒ 页面滚回 ⇒ 死循环，表现为「点搜索框就闪退」。
+    -->
+    <page-meta :page-style="cityPickerVisible ? 'overflow: hidden' : ''" />
     <view class="page">
       <!-- 未登录：进入本页即弹一次登录弹窗；用户关掉后这里保留可点的登录入口 -->
       <view v-if="!isLoggedIn" class="guard-empty">

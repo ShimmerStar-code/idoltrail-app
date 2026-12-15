@@ -97,28 +97,21 @@ function urlPolyfillPlugin(): Plugin {
 }
 
 /**
- * 是否生产构建。
- *
- * 不能只判 mode === "production"：改用 --mode=prod 后该判断恒为假，
- * 生产环境判断必须同时兼容 CLI 与 HBuilderX 的 mode 命名。
- *
- * 以 NODE_ENV 为准 —— Vite 在 resolveConfig 里把 build 命令的 defaultNodeEnv
- * 硬编码为 'production'，与 --mode 无关，因此它不受我们改名的影响。
- * 再叠加归一后的 mode 兜底，HBuilderX 与 CLI 两条路径都覆盖得到。
- */
-function isProduction(mode: string): boolean {
-  return process.env.NODE_ENV === "production" || resolveEnvMode(mode) === "prod";
-}
-
-/**
  * 是否「发布构建」（= mode=prod）。
  *
- * 与 isProduction 的区别（**别混用**）：
- *   · isProduction 看 NODE_ENV —— Vite 在 build 命令里把它硬编码为 production，
- *     与 --mode 无关 ⇒ `uni build --mode=dev` 也是 true。它只适合回答
- *     「这次构建要不要按生产标准校验 API 地址」。
- *   · isReleaseMode 看 mode 本身 —— 只有 `--mode=prod`（以及 HBuilderX GUI 的
- *     「发行」）才为 true。「发布包里不能有什么」这类口径必须用它。
+ * ⚠️ **不要用 NODE_ENV 判断「是不是生产构建」**（2026-12-12 修正）：
+ * Vite 在 resolveConfig 里把 build 命令的 `defaultNodeEnv` 硬编码为 'production'，
+ * 与 `--mode` 无关 ⇒ `process.env.NODE_ENV === 'production'` 在
+ * `uni build --mode=dev` 时**同样为真**。
+ *
+ * 后果（实测 2026-12-12）：`.env.dev` 改成测试域名（api.idolact.cn）之后，
+ * `npm run build:app:debug` 被「测试域名不许进生产包」那条守卫误杀
+ * ⇒ 调试构建直接 fail（"failed to load config"），本地联调完全没法做。
+ *
+ * 正确口径：**看 mode 本身** ——
+ *   · 只有 `--mode=prod`（以及 HBuilderX GUI 的「发行」）才是发布构建；
+ *   · `--mode=dev`（以及 GUI 的「运行」）是调试构建，读 `.env.dev`，
+ *     测试域名是**应该**的（CLAUDE.md：dev 构建打测试环境，不误写生产库）。
  */
 function isReleaseMode(mode: string): boolean {
   return resolveEnvMode(mode) === "prod";
@@ -232,7 +225,10 @@ function checkApiBaseUrl(mode: string, env: ConfigEnv) {
     "  请在 .env.dev（开发）或 .env.prod（生产）中填入真机可访问的后端地址" +
     "（手机无法访问 localhost）。";
   const baseUrl = (env.VITE_API_BASE_URL || "").trim();
-  const prod = isProduction(mode);
+  // ⚠️ 判定用 isReleaseMode（看 mode），不是 NODE_ENV：
+  //   build 命令里 NODE_ENV 恒为 'production' ⇒ 用它会把调试构建
+  //   （--mode=dev，读 .env.dev = 测试域名）也当生产构建 ⇒ 守卫误杀。
+  const prod = isReleaseMode(mode);
 
   if (!baseUrl) {
     if (prod) {

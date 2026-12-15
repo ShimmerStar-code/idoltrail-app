@@ -78,13 +78,27 @@
 </template>
 
 <script setup lang="ts">
-import type { SearchHistoryItem } from "@/utils/searchHistory";
 import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
 
+/**
+ * 搜索历史条目。
+ *
+ * ⚠️ 用结构化类型而不是从某个 utils 导入具体接口：
+ *   首页用的是全局搜索历史（utils/searchHistory），
+ *   偶像页用的是偶像专用历史（utils/artistSearchHistory，上限 20 条），
+ *   两者形状相同 ⇒ 这里只声明形状，两边都能传进来。
+ */
+export interface SearchHistoryLike {
+  /** 原始关键词，展示与回填都用它 */
+  q: string;
+  /** 写入时间戳（ms），仅用于将来做按时间分组，目前不参与展示 */
+  at: number;
+}
+
 defineProps<{
-  history: SearchHistoryItem[];
+  history: SearchHistoryLike[];
   hotWords: string[];
   hotArtists: string[];
 }>();

@@ -11,32 +11,23 @@
         </view>
       </view>
 
-      <!-- 顶部搜索栏 -->
+      <!--
+        顶部搜索栏。
+        ⚠️ 用的是共用组件 SearchInput（情报上报里挑偶像时也用它），
+           保证两处的搜索框长得一样、行为一样。
+      -->
       <view class="header">
-        <view
-          class="search-bar"
-          :class="{ 'search-bar--active': searchActive }"
-        >
-          <uni-icons type="search" size="18" color="#d99a00" />
-          <!--
-            输入框必须**常驻** DOM：试过用 v-if 在关闭时移除它，
-            但 App 端原生 EditText 的视图不会被立刻回收，
-            残留的原生控件继续吃掉整条搜索框区域的点击 →
-            既没有 focus 事件、也点不到下面的热区，搜索框直接变成死区。
-          -->
-          <input
-            class="search-input"
-            v-model="searchKeyword"
-            :placeholder="t('artists.searchPlaceholder')"
-            placeholder-class="search-placeholder-cls"
-            :focus="searchActive"
-            confirm-type="search"
-            @focus="onSearchFocus"
-            @input="onSearchInput"
-            @confirm="onSearchConfirm"
-          />
-          <text v-if="searchActive" class="search-close" @click="closeSearch">✕</text>
-        </view>
+        <SearchInput
+          v-model="searchKeyword"
+          :placeholder="t('artists.searchPlaceholder')"
+          :active="searchActive"
+          :focus="searchActive"
+          :show-clear="searchActive"
+          @focus="onSearchFocus"
+          @input="onSearchInput"
+          @confirm="onSearchConfirm"
+          @clear="closeSearch"
+        />
       </view>
 
       <scroll-view
@@ -166,6 +157,7 @@
 
 <script setup lang="ts">
 import PageLayout from "@/components/PageLayout/index.vue";
+import SearchInput from "@/components/SearchInput/index.vue";
 import SearchOverlay from "@/components/SearchOverlay/index.vue";
 import SearchSuggest from "@/components/SearchSuggest/index.vue";
 import { getArtistAvatarSrc } from "@/utils/avatar";
@@ -182,11 +174,11 @@ import { syncPushToken } from "@/composables/usePush";
 import { getTopSafeAreaHeight } from "@/utils/system";
 import { HOT_ARTIST_FALLBACK } from "@/constants/hotArtists";
 import {
-  getSearchHistory,
-  addSearchHistory,
-  clearSearchHistory,
-  type SearchHistoryItem,
-} from "@/utils/searchHistory";
+  getArtistSearchHistory,
+  addArtistSearchHistory,
+  clearArtistSearchHistory,
+  type ArtistSearchHistoryItem,
+} from "@/utils/artistSearchHistory";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { onShow, onHide, onUnload } from "@dcloudio/uni-app";
 import { useI18n } from "vue-i18n";
@@ -219,7 +211,7 @@ const searchKeyword = ref("");
 const searchQuery = computed(() => searchKeyword.value.trim());
 const hasSearchKeyword = computed(() => !!searchQuery.value);
 const searchPanelOpen = computed(() => searchActive.value || hasSearchKeyword.value);
-const searchHistory = ref<SearchHistoryItem[]>([]);
+const searchHistory = ref<ArtistSearchHistoryItem[]>([]);
 const hotArtists = computed(() =>
   hotStore.artistNames.length ? hotStore.artistNames : HOT_ARTIST_FALLBACK,
 );
@@ -228,7 +220,7 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let headerMeasureTimer: ReturnType<typeof setTimeout> | null = null;
 
 function loadSearchHistory() {
-  searchHistory.value = getSearchHistory();
+  searchHistory.value = getArtistSearchHistory();
 }
 
 function clearSearchTimer() {
@@ -265,7 +257,7 @@ function submitSearch(keyword: string) {
   clearSearchTimer();
   searchKeyword.value = kw;
   searchActive.value = true;
-  addSearchHistory(kw);
+  addArtistSearchHistory(kw);
   loadSearchHistory();
   runArtistSearch(kw);
   uni.hideKeyboard();
@@ -277,14 +269,14 @@ function onSearchConfirm() {
 
 function onSearchResultTap() {
   if (searchQuery.value) {
-    addSearchHistory(searchQuery.value);
+    addArtistSearchHistory(searchQuery.value);
     loadSearchHistory();
   }
   closeSearch();
 }
 
 function onClearHistory() {
-  clearSearchHistory();
+  clearArtistSearchHistory();
   loadSearchHistory();
 }
 
@@ -546,46 +538,6 @@ function viewAll(codes: string[]) {
   /* 导航栏与搜索框之间留一档呼吸距 */
   padding-top: 12rpx;
   padding-bottom: 20rpx;
-}
-.search-bar {
-  position: relative;
-  /* 可见度：白底 + #ececec 细边框在屏幕上几乎看不见（用户反馈
-     「搜索框太低调，都看不见」）。浅灰底也只是亮度差 2%，依旧偏淡。
-     改用品牌橙淡底 + 橙色描边 —— 色相差比亮度差更容易被一眼看到，
-     也和页面里其它橙色元素（订阅按钮、友人帐）呼应。 */
-  background: rgba(254, 165, 0, 0.12);
-  border-radius: 44rpx;
-  border: 1rpx solid rgba(254, 165, 0, 0.3);
-  box-shadow: 0 8rpx 24rpx 0 rgba(254, 165, 0, 0.12);
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  /* 纵向内边距 16rpx，与首页搜索栏（home/index.vue 的 .search-bar）对齐。
-     原来这里是 22rpx → 输入框整体比首页高 12rpx（≈6px），
-     同一 App 里两个搜索框高度不一致，看上去就是「太高了」。
-     横向保持 30rpx，与本页 .header 的左右内边距一致（内容左右对齐）。 */
-  padding: 16rpx 30rpx;
-}
-.search-bar--active {
-  background: #fff;
-  border-color: rgba(254, 165, 0, 1);
-  box-shadow: 0 8rpx 24rpx 0 rgba(254, 165, 0, 0.22);
-}
-.search-input {
-  flex: 1;
-  font-size: 26rpx;
-  color: #111;
-  background: transparent;
-}
-.search-placeholder-cls {
-  /* #999 太淡，看着像没内容；加深到 #666（对比度 ≈5.7:1） */
-  color: rgba(102, 102, 102, 1);
-}
-.search-close {
-  font-size: 30rpx;
-  color: #999;
-  padding: 0 8rpx;
-  flex-shrink: 0;
 }
 /* 全屏暗色遮罩 */
 .search-backdrop {

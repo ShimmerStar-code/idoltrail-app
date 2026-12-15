@@ -460,7 +460,12 @@
         </view>
 
         <!-- ── 购票 ── -->
-        <view v-if="!isPreview && ticketList.length" class="section">
+        <!--
+          ⚠️ 预览**也要显示**购票入口：情报向导里填的购票链接就在预览里，
+            不显示的话用户看不到自己填了什么。
+            但预览里**不可点**（点了会跳出 App，用户还以为提交了）。
+        -->
+        <view v-if="ticketList.length" class="section">
           <view class="notice-title-wrap">
             <view class="notice-title-bar"></view>
             <text class="section-title notice-section-title">购票</text>
@@ -472,11 +477,11 @@
               v-for="(t, i) in ticketList"
               :key="`${t.name}-${i}`"
               class="ticket-item"
-              hover-class="ticket-item-hover"
-              @tap="goTicket(t)"
+              :hover-class="isPreview ? '' : 'ticket-item-hover'"
+              @tap="isPreview ? undefined : goTicket(t)"
             >
               <text class="ticket-name">{{ t.name }}</text>
-              <text class="ticket-arrow">›</text>
+              <text v-if="!isPreview" class="ticket-arrow">›</text>
             </view>
           </view>
         </view>

@@ -13,13 +13,6 @@
         <view class="intro">
           <text class="intro-title">{{ t('submit.quickIntroTitle') }}</text>
           <text class="intro-text">{{ t('submit.quickIntroText') }}</text>
-          <!-- 友人帐入口：把「上传 → 被收录 → 上榜」这条链路显式串起来。
-               不加登录门槛 —— 未登录也能看别人上榜，这是引导注册上传的钩子。 -->
-          <view class="intro-link" @click="goRanking">
-            <uni-icons type="medal-filled" size="16" color="#FEA500" />
-            <text class="intro-link__text">{{ t('submit.quickRankingLink') }}</text>
-            <uni-icons type="right" size="10" color="#FEA500" />
-          </view>
         </view>
 
         <view class="card">
@@ -169,11 +162,6 @@ function goBack() {
   else switchTabPage('/pages/profile/index')
 }
 
-/** 去看友人帐（个人中心的「友人帐」页） */
-function goRanking() {
-  uni.navigateTo({ url: '/pages/profile/ranking' })
-}
-
 /** 去「我的情报」：需要登录（未登录拉接口必然 401） */
 function goMySubmissions() {
   userStore.requireLogin({
@@ -232,7 +220,18 @@ async function submit() {
 
 <style scoped>
 .page {
-  min-height: 100vh;
+  /*
+    页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。
+    ⚠️ 为什么不能是 `min-height: 100vh`：
+      那样页面本身也能滚（内容超出视口时），内层 scroll-view 又是一个滚动容器
+      ⇒ 「页面 + scroll-view」双滚动，触摸手势被两套容器抢走
+      ⇒ 表现为「偶尔上下滑动失效、卡在半路」。
+      同款修法见 event/list.vue、home/index.vue。
+    ⚠️ border-box 只针对 view，不影响 input / textarea（本项目的禁令只在那两类）。
+  */
+  height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
   background: #f5f5f5;
   display: flex;
   flex-direction: column;
@@ -240,6 +239,7 @@ async function submit() {
 
 /* ─── 导航 ─── */
 .nav {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -273,8 +273,15 @@ async function submit() {
 }
 
 .scroll-body {
+  /*
+    唯一的滚动容器。
+    ⚠️ min-height:0 让 flex 子项能收缩到内容高度以下（否则 scroll-view 撑破视口）。
+    ⚠️ padding-bottom 给**固定定位的提交条**让位。
+  */
   flex: 1;
-  padding: 20rpx 24rpx 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 20rpx 24rpx 200rpx;
   box-sizing: border-box;
 }
 
@@ -296,20 +303,6 @@ async function submit() {
   font-size: 25rpx;
   color: #888;
   line-height: 1.7;
-}
-
-/* 友人帐入口 */
-.intro-link {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  margin-top: 16rpx;
-}
-
-.intro-link__text {
-  font-size: 25rpx;
-  color: #fea500;
-  font-weight: 600;
 }
 
 /* ─── 卡片 ─── */

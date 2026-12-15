@@ -665,6 +665,36 @@ UI 上**不要**宣称「已校验」。`toPackageInfo` 只在摘要格式合法
   修法：`height: 76vh` 写死，长内容在内部 `scroll-view` 里滚；
   **不要**自己监听 `@keyboardheightchange` 去改 `marginBottom`
   （键盘弹起瞬间改高度同样会让 input 丢焦点，见 `CityPicker` 里的注释）。
+- ⛔ **带 input 的底部弹层打开时，必须锁住页面滚动**（`<page-meta :page-style="... overflow: hidden" />`）：
+  App 端的 `input` 是**原生控件**，键盘弹起时原生 `adjust-position` 会**滚动页面**
+  把输入框顶上来 —— 而弹层是 `position: fixed`，原生层不知道这一点
+  ⇒ 页面一滚，弹层里的原生 input 被推出可视区 ⇒ Android 收起键盘 ⇒ 页面滚回
+  ⇒ **死循环**，用户看到「点搜索框就闪退」。
+  页面不可滚时 `adjust-position` 无处可滚，输入框不会被动。
+  - 现状：`home/index.vue` / `event/list.vue` 早已加锁（`cityPickerVisible || filtersPickerVisible`）；
+    **2026-12 补齐** `event/submit-detail.vue`（上传情报向导：城市 / 偶像 / 场馆 / 活动选择器）、
+    `correction/index.vue`（信息修正）、`subscribe/index.vue`（订阅加城市）。
+  - ⇒ **新增带输入框的底部弹层时，所在页面必须同时加这条 page-meta**，
+    否则一定复现「点搜索框闪退」。
+- ⛔ **页面 + 内层 scroll-view 双滚动 = 滑动失效**（2026-12-13 修）：
+  症状是「偶尔上下滑动失效、卡在半路」—— 页面本身能滚（`min-height: 100vh`，
+  内容超出视口时），内层 `scroll-view` 又是一个滚动容器，
+  **触摸手势被两套容器抢走**，用户怎么滑都滑不动。
+  修法（与 `event/list.vue`、`home/index.vue`、`artist/by-country.vue` 同一口径）：
+  ```css
+  .page { height: 100vh; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; }
+  .nav { flex-shrink: 0; }
+  .scroll-body { flex: 1; min-height: 0; overflow: hidden; }
+  ```
+  - ⚠️ `min-height: 0` 不能省：flex 子项默认 `min-height: auto`，
+    内容一高就把 `scroll-view` 顶出视口 ⇒ 双滚动照旧。
+  - ⚠️ `box-sizing` 只针对 view，**本项目的 border-box 禁令只针对 input / textarea**。
+  - ⚠️ 底部有**固定定位**的操作条时，`scroll-body` 要留 `padding-bottom`，
+    否则最后一项永远被压在操作条底下。
+  - 已修：`event/submit-detail.vue` / `event/submit.vue` / `profile/submissions.vue`
+    / `correction/index.vue`（2026-12-13）。
+  - ⇒ **凡是「页面里再套一个纵向 scroll-view」的页面，`.page` 都要这么写**，
+    否则一定复现「滑动卡住」。
 
 ### 启动只弹一个窗：隐私同意
 
@@ -1345,20 +1375,79 @@ uni build -p app-harmony --mode=prod
   没有地址运营无法判断是不是同一个场馆。
 - ⚠️ 校验顺序必须与表单顺序一致，否则用户填完地址被拦在「城市没选」上。
 
-### 向导的步骤编排（2026-12 重构）
+### 新建偶像：必填项 + 默认值 + 颜色 + 风格标签（2026-12）
 
-用户视角的顺序：**选类型 → 偶像与场馆 → 活动与场次 → 预览 → 提交**。
+`ArtistFieldCard`（`target_type=artist` 步骤）的表单口径：
+
+| 字段 | 必填 | 默认值 | 说明 |
+|---|---|---|---|
+| 名称 | ✅ | — | |
+| 国籍 | ✅ | `CN`（中国） | `CountryPickerField` 选的是 ISO 两位码 |
+| 类型 | ✅ | `Person`（个人） | `ARTIST_TYPE_OPTIONS` |
+| 性别 | ✅ | `Female` | `ARTIST_GENDER_OPTIONS` |
+| 主题色 | — | 空串 = **自动** | 12 色预设板（`ARTIST_THEME_PALETTE`，与后台 Web 同一组）；空串 ⇒ 服务端/客户端按 `artist_id` 哈希自动分配浅色 |
+| 风格（tag） | — | 空 | **多选**；取值 = 活动的风格同一套 code（App 侧 `src/constants/genres.ts` 的 `GENRES`），服务端落 `artist_genres` 表 |
+
+- ⚠️ **「tag」= 偶像的风格（genres），不是 `artist_detail.tags`**：
+  `artist_detail.tags` 是历史遗留的自由文本列，本工程**不用它**；
+  偶像的 tag 与活动的 `event_genres` 同源（同一套 code 白名单 `event_genre_ref`），
+  后台已有 `PUT /admin/artists/:id/genres` 整表覆盖接口。
+- **校验顺序必须与表单顺序一致**：名称 → 国籍 → 类型 → 性别（`validateStep` 的 `artist` 分支）。
+- **默认值只在服务端「宽松」**：服务端 `validateArtistPayload` 仍允许 type/gender/country 为空
+  （老版本 App 还在投稿，强校验会打断它们）；必填只在新版 App 端做。
+- 老草稿（`fans:submission:draft:v2:*`）没有 `theme_color` / `genres` ⇒
+  恢复草稿时要补默认值，否则 `modelValue.genres.includes` 会炸。
+
+### 向导的步骤编排（2026-12 重构，第二次）
+
+用户视角的顺序：**选类型 → 活动基础信息 → 场次数据 → 预览 → 提交**。
 
 | `target_type` | 步骤（`STEPS`，见 `submit-detail.vue`） |
 |---|---|
-| `event` | `entities`（偶像+场馆）→ `event`（活动信息）→ `sessions`（场次）→ `preview` |
-| `event_session` | `target`（选活动）→ `entities`（场馆）→ `sessions` → `preview` |
+| `event` | `event`（活动基础信息）→ `sessions`（场次数据）→ `preview` |
+| `event_session` | `target`（选活动）→ `sessions`（场次数据）→ `preview` |
 | `artist` | `artist` → `preview` |
 | `venue` | `venue` → `preview` |
 
-**为什么把「偶像与场馆」提到场次之前**：场次要挂场馆，而「本地新建的场馆」在库里还不存在。
-先建一份**场馆清单**，场次再按下标引用 ⇒ 同一批情报里同一个新场馆只建一次档，
+**为什么这么排**：与 **admin-web 的「新建活动」录入**对齐 —— 运营那边是
+「基础信息（含参演偶像 / 流派标签）一张表 → 场次管理」，App 端曾经多插了一步
+「偶像与场馆」，用户要先备实体才能填活动，顺序与运营的直觉相反。
+
+**「偶像与场馆」这一步已删除**，两块内容各自归位：
+
+| 原位置 | 现位置 | 理由 |
+|---|---|---|
+| 参演偶像 | `event` 步（活动基础信息里） | admin-web 的新建表单里偶像与基础信息同屏提交 |
+| 流派标签 | `event` 步（活动基础信息里） | 同上；载荷走 `payload.genre_codes`（服务端已支持，留空则按参演偶像推导） |
+| 场馆清单 | **场次里直接选** | admin-web 的场次弹窗里场馆就在场次表单内（`place_id` 下拉 + 场馆名称 + 地址） |
+
+⚠️ **场馆清单的数据结构没变**：选中的场馆仍然收进 `payload.venues[]`、
+场次仍然用 `venue_index` 引用（载荷契约与服务端完全不变）。
+只是「清单」从**独立一步**变成**藏在场次里**（`upsertVenue()` 按 `place_id` 去重），
+用户不用再单独备一遍，同一新场馆被多场引用时也照样只建一次档，
 不会撞 `uk_places_name_city`（同城同名唯一键）。
+
+⚠️ **场次里选场馆时不要排除已选过的场馆**：巡演常见「同一场馆连演好几场」，
+排除掉就选不到同一个场馆了（去重交给 `upsertVenue`）。
+
+### 购票入口（活动级，2026-12 新增）
+
+App 的情报向导在「场次数据」步多了一块**购票入口**（名称 + 链接，可多条）。
+
+⚠️ 它是**活动级**的，不是场次级：服务端 `event_tickets` 挂��活动上
+（一活动多行：大麦 / 猫眼 / 主办方小程序同时开票），App 详情页也是一张平铺列表。
+巡演多城各用各的链接时，**把场次名写进 name**（「北京站 · 大麦」）。
+
+| 层 | 位置 | 说明 |
+|---|---|---|
+| 载荷 | `payload.tickets[]` | `{name, url}`，与 `event_tickets` 同构 |
+| 校验 | 服务端 `service/submission_payload.go` 的 `normalizeSubmissionTickets` | 名称与链接**成对**、链接必须 http(s)、超长按**字符**裁剪（`name` 64 / `url` 500，utf8mb4 按字节裁会乱码）；**不合法的条目丢弃而不报错**（一条坏链接不该把整条情报拒掉） |
+| 落库 | 服务端 `repository/submission_apply.go` 的 `createTicketsTx` | 写 `event_tickets` |
+| 合并 | `model.MergeSubmissionPayload` | 运营没改 ⇒ 保留用户提交的；运营改了 ⇒ 整体替换 |
+| 审核台 | admin-web `views/crawler` 的「购票入口」区块 | **必须可编辑**：服务端会跳过不合法条目，运营要能在这里改对 |
+
+⚠️ App 端提交前也要校验（名称/链接成对 + 链接必须 http(s)），
+否则用户填错要到审核台才看得见。
 
 ### 载荷形状：场馆在「素材层」，场次只引用下标
 
@@ -1391,13 +1480,15 @@ uni build -p app-harmony --mode=prod
     （硬套活动详情页会渲染出一个无场次、无艺人的空活动）。
     映射逻辑：`src/utils/submissionPreview.ts`（草稿的场次是扁平的
     `{date, start_time}`，详情页的场次是 `times: [...]`，在这里抹平）。
-  - 场次卡：`src/components/SessionFieldCard`（场馆用 `<picker>` 从已备清单里挑，
-    挑完自动带出城市与地址；清单为空时提示回上一步备场馆）；
+    ⚠️ **购票入口在预览里要显示**（草稿填了就得看得见），
+    但**不可点**（点了会跳出 App，用户还以为提交了）—— 见 `detail.vue` 的购票区块。
+  - 场次卡：`src/components/SessionFieldCard`（字段顺序 **城市 → 场馆 →
+    演出时间 → 地址 → 状态**；场馆用**可点行**打开 `EntityPicker` 从库里挑，
+    挑完自动带出城市与地址）；
   - 草稿：`src/utils/kv.ts`（**异步** `uni.setStorage`，App 端禁同步 API），
     key `fans:submission:draft:v2:<userId>`（**按用户分区**：草稿里有证据图与
     用户填的内容，不分区则同设备换账号能看到上一个人的情报），
     切步/退出时保存，下次进入自动恢复；
-    ⚠️ 删掉一个已备场馆后，场次的 `venue_index` 要整体前移（见 `removeVenue`）；
   - 查重：同活动同日期已有场次 → 橙色提示（不硬拦），服务端 apply 时再兜底拦一次。
 - ⚠️ **城市一律走 `CityPicker`**：只有它产出的英文写法才是库内真实写法，
   手打城市名会让 `?city=` 筛选一条都筛不出来。
@@ -1409,7 +1500,37 @@ uni build -p app-harmony --mode=prod
   没选场馆时城市才可手选。
   挑场馆时城市是从**搜索命中的 `city`** 带出来的（服务端保证命中带 `city`/`city_id`，
   索引陈旧时会现查 MySQL 补）。
-  场次名默认取城市名（用户没自己起名时；选场馆 / 选城市两条路径都会填）。
+- ⚠️ **场次名不再手填**（2026-12-13）：由城市名推导
+  （`session_name = city_label || city`，提交时算，见 `toPayloadSession`）。
+  用户认知里「上海那一场」就是场次名；给一个独立输入框只会让人分不清它和「城市」
+  的区别（填错了也不知道）。`DraftSession` 里不再有 `session_name` 字段，
+  老草稿残留的值会被忽略。
+  ⇒ **场次卡的标题也是城市名**（不是「场次名 1」/「场次 1」——
+  那是数据库的自增序号，对用户毫无意义）。
+- ⚠️ **结束时间不再手填**（2026-12-13）：只填「开始时间 + 时长」，
+  时长默认 **120 分钟**（绝大多数演出就是两小时左右），用 picker 选
+  （60/90/120/150/180/240，见 `src/utils/sessionTime.ts` 的 `SESSION_DURATION_OPTIONS`）。
+  结束时间在**客户端推算**（`endTimeFromDuration(start, duration)`），
+  载荷里仍然只送 `start_time` / `end_time`（HH:mm）⇒ **服务端契约不变**。
+  草稿里存的是 `duration`（分钟），老草稿存的 `end_time` 在恢复时换算
+  （`durationFromTimes`，换算不出就用 120）。
+- ⚠️ **时间点以日期为主**：标题行直接写日期（没选写「未选日期」），
+  **不再用「第 N 天」**（「第几天」同样是数据库的自增序号）。
+- ⚠️ **参演偶像只能从库里选**（2026-12-13）：
+  提示词写明「搜索中不存在，请通过 个人中心-上传情报-新建偶像 添加」，
+  `EntityPicker` 里的「新建一个偶像」**死按钮已删**
+  （`create` 事件全仓无监听 ⇒ 点了什么也不会发生）。
+  搜不到时弹层里给的是**指向真实路径的文字指引**，不是假按钮。
+- ⚠️ **偶像搜索历史**（2026-12-13）：本地存、上限 **20 条**
+  （`src/utils/artistSearchHistory.ts`，key `fans:search:artist:history`）。
+  与全局搜索历史（`utils/searchHistory.ts`，上限 10）**分开**：
+  全局那份混着活动/场馆的搜索词，偶像页与情报向导要用的是「只含偶像」的。
+  `EntityPicker`（kind==='artist'）顶部展示两块快捷区：
+  **最近添加过的偶像**（一键加，key `fans:pick:artist:recent`）+
+  **最近搜过的词**（一键回填并搜索）。
+- ⚠️ **搜索框共用组件**：`src/components/SearchInput`（偶像页 + `EntityPicker` 共用），
+  两处长得一样、用起来也一样。⚠️ 输入框必须**常驻 DOM**
+  （App 端原生 EditText 不会被立刻回收，残留控件会吃掉整条搜索框的点击）。
 - ⚠️ **场次数上限 10**（与服务端 `model.SubmissionMaxStructuredSessions` 对齐），
   前端先拦一道，别让用户填到第 11 个才被服务端拒。
 - ⚠️ **提交失败必须看得见**：错误横幅在滚动区顶部 ⇒ 预览步内容长时横幅在屏幕外

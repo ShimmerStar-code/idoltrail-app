@@ -12,6 +12,11 @@
   见 .ep-popup 的注释：内容一变、底部对齐的弹层顶部就跳，
   正在聚焦的 input 被移动 → 失焦 → 键盘收起 → 再跳 ⇒ 表现为「搜索框闪退」。
 
+  ⚠️ 搜索框用的是**偶像页同一个组件**（components/SearchInput）：
+  两处长得一样、用起来也一样，用户不用每进一处就重新适应。
+  挑偶像时额外带**偶像搜索历史**（本地存、上限 20 条），
+  点历史词直接回填并搜索 ⇒ 反复挑同一位/同一组偶像时不用重新打字。
+
   props:
     visible        boolean
     kind           'artist' | 'venue' | 'event'
@@ -21,8 +26,6 @@
   emits:
     update:visible
     pick           { id, name, subtitle, raw }
-    create         用户点了「新建一个」⇒ 交给上层切成手填
-                   （带当前搜索关键词，上层据此预填新建表单）
 -->
 <template>
   <!--
@@ -44,20 +47,63 @@
         <text class="ep-close" @click="close">✕</text>
       </view>
 
+      <!--
+        搜索框：与偶像页共用 SearchInput 组件。
+        ⚠️ showClear 绑在 keyword 上（不是 focus 状态）：
+          弹层里用户点一下输入框又立刻清空时，焦点仍在输入框里，
+          若按 focus 显示清除按钮，会出现「有 ✕ 但点了没反应」的错觉。
+      -->
       <view class="ep-search">
-        <uni-icons type="search" size="14" color="#999" />
-        <input
+        <SearchInput
           v-model="keyword"
-          class="ep-search-input"
           :placeholder="searchPlaceholder"
-          placeholder-class="ep-search-ph"
-          confirm-type="search"
+          :active="!!keyword"
+          :show-clear="!!keyword"
           @input="onInput"
+          @confirm="onConfirm"
+          @clear="clearKeyword"
         />
-        <text v-if="keyword" class="ep-clear" @click="clearKeyword">✕</text>
       </view>
 
       <scroll-view scroll-y class="ep-list" @touchmove="onListTouchmove">
+        <!--
+          偶像快捷区：**最近添加过的偶像**（一键加）+ **最近搜过的词**（一键搜）。
+
+          ⚠️ 为什么只给偶像做：
+            场馆/活动的搜索历史对用户没意义（用户找场馆时想的是「我见过的那家店」，
+            不是「我搜过的词」）；而偶像是巡演里反复出现的同一批人，
+            上报第 3 场时大概率还在加同一批偶像 ⇒ 一键加比重新搜省事得多。
+        -->
+        <template v-if="kind === 'artist' && !keyword">
+          <view v-if="recentPicks.length" class="ep-history">
+            <text class="ep-history-title">{{ t('submit.pickerRecentTitle') }}</text>
+            <view class="ep-history-tags">
+              <view
+                v-for="a in recentPicks"
+                :key="a.id"
+                class="ep-history-tag ep-history-tag--pick"
+                @click="pickRecent(a)"
+              >
+                <text class="ep-history-tag-text">{{ a.name }}</text>
+              </view>
+            </view>
+          </view>
+
+          <view v-if="artistHistory.length" class="ep-history">
+            <text class="ep-history-title">{{ t('submit.pickerHistoryTitle') }}</text>
+            <view class="ep-history-tags">
+              <view
+                v-for="item in artistHistory"
+                :key="item.q"
+                class="ep-history-tag"
+                @click="pickHistory(item.q)"
+              >
+                <text class="ep-history-tag-text">{{ item.q }}</text>
+              </view>
+            </view>
+          </view>
+        </template>
+
         <view v-if="loading" class="ep-state">
           <text class="ep-state-text">{{ t('submit.searching') }}</text>
         </view>
@@ -117,30 +163,22 @@
           </view>
           <view v-if="!results.length" class="ep-state">
             <text class="ep-state-text">{{ emptyText }}</text>
-            <!--
-              搜不到时，直接在这里给出「新建「关键词」」的入口：
-              用户已经确认过「库里没有」了，点一下就带着关键词进新建表单，
-              不用关掉弹层再把名字手打一遍（= 少搜一次）。
-            -->
             <view v-if="searchFailed" class="ep-create-inline" @click="runSearch">
               <text class="ep-create-inline-text">{{ t('submit.targetRetry') }}</text>
             </view>
-            <view v-else-if="keyword.trim() && kind !== 'event'" class="ep-create-inline" @click="onCreate">
-              <uni-icons type="plusempty" size="14" color="#fea500" />
-              <text class="ep-create-inline-text">
-                {{ t('submit.createWithName', { name: keyword.trim() }) }}
-              </text>
-            </view>
+            <!--
+              搜不到时的**下一步指引**。
+              ⚠️ 以前这里放的是「新建「xxx」」按钮 —— 但向导里并没有接这个事件
+                （EntityPicker 的 create 事件全仓无监听），点了什么也不会发生，
+                是个死按钮。现在改成明确指向「个人中心 - 上传情报 - 新建偶像」
+                这条真实存在的路径。
+            -->
+            <text v-else-if="notFoundHint" class="ep-create-inline-text ep-create-inline-text--hint">
+              {{ notFoundHint }}
+            </text>
           </view>
         </template>
       </scroll-view>
-
-      <view v-if="kind !== 'event'" class="ep-footer">
-        <view class="ep-create" @click="onCreate">
-          <uni-icons type="plusempty" size="14" color="#fea500" />
-          <text class="ep-create-text">{{ t('submit.createNew') }}{{ kindLabel }}</text>
-        </view>
-      </view>
   </view>
 </template>
 
@@ -158,6 +196,15 @@ import {
   ARTIST_TYPE_OPTIONS,
   PLACE_TYPE_OPTIONS,
 } from '@/constants/submissionMeta'
+import {
+  addArtistSearchHistory,
+  addRecentArtistPick,
+  getArtistSearchHistory,
+  getRecentArtistPicks,
+  type ArtistSearchHistoryItem,
+  type RecentArtistPick,
+} from '@/utils/artistSearchHistory'
+import SearchInput from '@/components/SearchInput/index.vue'
 import type { SearchResponse } from '@/types/search'
 
 const { t } = useI18n()
@@ -172,8 +219,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:visible', v: boolean): void
   (e: 'pick', v: { id: string; name: string; subtitle: string; raw: any }): void
-  /** 用户要新建一个；带上当前搜索关键词（上层据此预填新建表单） */
-  (e: 'create', keyword: string): void
 }>()
 
 interface PickerItem {
@@ -187,6 +232,12 @@ const keyword = ref('')
 const loading = ref(false)
 const searchFailed = ref(false)
 const results = ref<PickerItem[]>([])
+
+/** 偶像搜索历史（本地存，上限 20 条）—— 只在 kind==='artist' 时展示 */
+const artistHistory = ref<ArtistSearchHistoryItem[]>([])
+
+/** 最近添加过的偶像（本地存，上限 20 条）—— 一键加入用 */
+const recentPicks = ref<RecentArtistPick[]>([])
 
 /** 竞态保护：只采纳最近一次发起的搜索 */
 let seq = 0
@@ -218,6 +269,19 @@ const emptyText = computed(() => {
   if (searchFailed.value) return t('submit.pickerSearchFailed')
   if (!keyword.value.trim()) return t('submit.pickerSearchHint')
   return t('submit.noMatch') + kindLabel.value
+})
+
+/**
+ * 搜不到时的下一步指引。
+ *
+ * ⚠️ 偶像：库里没有 ⇒ 让他去「个人中心 - 上传情报 - 新建偶像」建一条，
+ *   建完（审核通过入库）之后就能在这里搜到了。
+ *   这是向导里**真实存在**的路径，不是死按钮。
+ */
+const notFoundHint = computed(() => {
+  if (props.kind === 'artist') return t('submit.pickerArtistNotFound')
+  if (props.kind === 'venue') return t('submit.pickerVenueNotFound')
+  return ''
 })
 
 function readHits<T>(res: SearchResponse<T> | undefined): T[] {
@@ -310,6 +374,42 @@ function onInput() {
   }, 300)
 }
 
+/**
+ * 回车：立刻搜索，并把关键词记进**偶像搜索历史**。
+ *
+ * ⚠️ 只在 kind==='artist' 时记录 —— 场馆/活动的搜索词对「快速添加」没意义。
+ * ⚠️ 只在**用户真的发起搜索**时记录，不挂在输入防抖上：
+ *   否则 "Y"、"YO"、"YOA" 每个中间态都会进历史。
+ */
+function onConfirm() {
+  const q = keyword.value.trim()
+  if (!q) return
+  void runSearch()
+  if (props.kind === 'artist') {
+    addArtistSearchHistory(q)
+    loadArtistHistory()
+  }
+}
+
+/** 点历史词：回填并直接搜 */
+function pickHistory(q: string) {
+  keyword.value = q
+  void runSearch()
+}
+
+/**
+ * 点「最近添加过的偶像」：直接选中。
+ *
+ * ⚠️ 走的是与搜索结果**同一条** pick 通道（emit 'pick'），
+ *   上层拿到的结构完全一样 ⇒ 上层不需要区分「搜到的」还是「历史里的」。
+ * ⚠️ 已在 excludeIds 里的（用户已经选过的）不再展示，避免重复添加。
+ */
+function pickRecent(a: RecentArtistPick) {
+  if (props.excludeIds?.includes(a.id)) return
+  emit('pick', { id: a.id, name: a.name, subtitle: a.subtitle || '', raw: { id: a.id } })
+  close()
+}
+
 function clearKeyword() {
   keyword.value = ''
   results.value = []
@@ -317,6 +417,14 @@ function clearKeyword() {
   searchFailed.value = false
   seq++
   if (timer) clearTimeout(timer)
+}
+
+/** 读偶像搜索历史 + 最近添加记录（本地存储） */
+function loadArtistHistory() {
+  artistHistory.value = getArtistSearchHistory()
+  recentPicks.value = getRecentArtistPicks().filter(
+    (a) => !props.excludeIds?.includes(a.id),
+  )
 }
 
 /* ── 详情展开 ──────────────────────────────────────────────────────── */
@@ -455,18 +563,12 @@ function eventDates(d: any): string {
 }
 
 function pick(item: PickerItem) {
+  // 记一笔「最近添加过的偶像」⇒ 下次打开弹层可以一键加
+  // ⚠️ 只记库里已有的偶像（id 非空）；本地新建的还没落库，记了下次点会找不到人。
+  if (props.kind === 'artist') {
+    addRecentArtistPick({ id: item.id, name: item.name, subtitle: item.subtitle })
+  }
   emit('pick', { id: item.id, name: item.name, subtitle: item.subtitle, raw: item.raw })
-  close()
-}
-
-/**
- * 点「新建」：把当前搜索关键词一并抛给上层。
- *
- * 上层据此**预填**新建表单 ⇒ 用户搜过一次确认「库里没有」之后，
- * 不用再把名字手打一遍（= 少搜一次）。
- */
-function onCreate() {
-  emit('create', keyword.value.trim())
   close()
 }
 
@@ -509,6 +611,8 @@ watch(
       expandedId.value = ''
       detailCache.value = {}
       detailLoadingId.value = ''
+      // 打开时读一次偶像搜索历史（本地存储，弹层里直接展示）
+      if (props.kind === 'artist') loadArtistHistory()
     }
   },
 )
@@ -578,37 +682,57 @@ watch(
   padding: 0 10rpx;
 }
 
+/*
+  搜索框外层：只负责留白与圆角裁剪，
+  真正的输入框是共用组件 components/SearchInput（与偶像页同一个）。
+*/
 .ep-search {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
   margin: 0 30rpx 16rpx;
-  padding: 0 20rpx;
-  height: 72rpx;
-  background: #f5f5f5;
-  border-radius: 36rpx;
-}
-
-.ep-search-input {
-  flex: 1;
-  font-size: 26rpx;
-  color: #333;
-}
-
-.ep-search-ph {
-  color: #bbb;
-  font-size: 26rpx;
-}
-
-.ep-clear {
-  font-size: 26rpx;
-  color: #bbb;
-  padding: 0 6rpx;
 }
 
 .ep-list {
   flex: 1;
   min-height: 240rpx;
+}
+
+/* 偶像搜索历史（点一下回填并搜索） */
+.ep-history {
+  padding: 4rpx 30rpx 20rpx;
+}
+
+.ep-history-title {
+  display: block;
+  font-size: 23rpx;
+  color: #999;
+  margin-bottom: 14rpx;
+}
+
+.ep-history-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+
+.ep-history-tag {
+  max-width: 100%;
+  padding: 12rpx 24rpx;
+  border-radius: 30rpx;
+  background: #f5f5f5;
+}
+
+/* 「最近添加过的偶像」：品牌橙底，和「最近搜过的词」区分开 */
+.ep-history-tag--pick {
+  background: rgba(254, 165, 0, 0.12);
+}
+
+.ep-history-tag--pick .ep-history-tag-text {
+  color: #8a5600;
+  font-weight: 500;
+}
+
+.ep-history-tag-text {
+  font-size: 25rpx;
+  color: #555;
 }
 
 .ep-state {
@@ -621,7 +745,7 @@ watch(
   color: #aaa;
 }
 
-/* 搜不到时的「新建「关键词」」入口 */
+/* 搜不到时的指引（纯文字，不是按钮） */
 .ep-create-inline {
   display: flex;
   align-items: center;
@@ -637,6 +761,17 @@ watch(
   font-size: 27rpx;
   color: #fea500;
   font-weight: 500;
+}
+
+/* 指引文案（多行、居中、不可点） */
+.ep-create-inline-text--hint {
+  display: block;
+  margin-top: 18rpx;
+  padding: 0 30rpx;
+  font-size: 24rpx;
+  font-weight: 400;
+  color: #999;
+  line-height: 1.6;
 }
 
 /* 结果条目（行 + 可展开的详情面板） */
@@ -755,36 +890,5 @@ watch(
   margin-top: 4rpx;
   font-size: 22rpx;
   color: #999;
-}
-
-.ep-state {
-  padding: 60rpx 30rpx;
-  text-align: center;
-}
-
-.ep-state-text {
-  font-size: 26rpx;
-  color: #aaa;
-}
-
-.ep-footer {
-  padding: 18rpx 30rpx calc(18rpx + env(safe-area-inset-bottom));
-  border-top: 1rpx solid #f2f2f2;
-}
-
-.ep-create {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8rpx;
-  height: 84rpx;
-  border-radius: 42rpx;
-  background: rgba(254, 165, 0, 0.08);
-}
-
-.ep-create-text {
-  font-size: 28rpx;
-  color: #fea500;
-  font-weight: 500;
 }
 </style>

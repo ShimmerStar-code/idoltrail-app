@@ -571,8 +571,18 @@ function copyQQGroup() {
 }
 
 /* ─── QQ Group Card ─── */
+/*
+ * ⚠️ 上间距必须是 30rpx（与 .push-entry / .menu-section / .donate-banner 对齐）：
+ * 赞助 banner 关闭时（DONATE_ENABLED=false，当前状态），本卡片紧跟在
+ * .menu-section 之后 —— 而 .menu-section 没有下边距 ⇒ 上间距为 0 时
+ * 菜单最后一项会**贴**在 QQ 群卡片上，整页节奏就断了。
+ *
+ * 赞助 banner 打开时，.donate-banner 的 margin-bottom: 30rpx 与本卡的
+ * margin-top: 30rpx 属相邻兄弟的垂直 margin ⇒ 浏览器折叠取最大值 30rpx，
+ * 不会变成 60rpx ⇒ 两种状态下的间距都是 30rpx。
+ */
 .qq-group-card {
-  margin: 0 24rpx 30rpx;
+  margin: 30rpx 24rpx 30rpx;
   background: #fff;
   border-radius: 24rpx;
   border: 1rpx solid rgba(236, 236, 236, 1);

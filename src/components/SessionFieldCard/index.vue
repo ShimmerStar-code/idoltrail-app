@@ -1,35 +1,44 @@
 <!--
   SessionFieldCard  场次字段表单（由 FieldEditor 组合而成）
   ─────────────────────────────────────
-  用在两处：
-    1. 「新建活动 / 加场次」向导里的「加一场」；
-    2. 信息修正里的场次修正（改时间 / 改场馆 / 改城市）。
+  用在「新建活动 / 加场次」向导的场次列表里（pages/event/submit-detail.vue）。
+
+  ⚠️ 信息修正页**不用**这个组件：它直接用 FieldEditor 逐字段渲染
+     （改时间 / 改场馆 / 改城市），两者不是同一套交互。
 
   城市与场馆**不手打**：
     · 城市走 CityPicker（产出的英文写法才是库内真实写法，手打筛不出活动）；
-    · 场馆从「已备场馆清单」里挑（上一���步已经把库里的 + 本地新建的都备好了），
-      挑完自动带出城市与地址。
+    · 场馆从库里挑（点一下打开 EntityPicker 搜索），挑完自动带出城市与地址。
 
-  ⚠️ 场馆这一项用本地 <picker> 而不是 FieldEditor 的 'venue'：
-     修正场景的场馆是「从库里搜一个」（走 EntityPicker），
-     上报场景是「从已备清单里挑一个」—— 两种交互，不是同一个编辑器。
+  ⚠️ 场馆这一项用**可点行**（而不是 FieldEditor 的 'venue'）：
+     场馆是「引用型」字段，值是 place.id、显示名要另取 ⇒
+     走 FieldEditor 的 'venue' 行只是 readonly 展示 + 抛 pick-venue 事件，
+     这里直接用可点行，交互更短。
 
   props:
     modelValue      DraftSession
     index           第几个场次（展示用）
     duplicateDates  string[]  目标活动已有的演出日期（重复提醒）
-    venues          DraftVenueRef[]  已备场馆清单
+    venues          DraftVenueRef[]  已选场馆清单（场次用 venue_index 引用）
     fields          要渲染的字段（默认全字段）
 
   emits:
     update:modelValue
     remove
     pick-city
+    pick-venue
 -->
 <template>
   <view class="sc-card" :class="{ 'sc-card--error': !!error }">
     <view class="sc-head">
-      <text class="sc-title">{{ t('submit.fieldSessionName') }} {{ index + 1 }}</text>
+      <!--
+        卡片标题：**城市名**（不是「场次名 1」）。
+
+        ⚠️ 为什么：用户填表时心里想的是「上海那一场」「北京那一场」，
+          「场次名 1」是数据库里的自增序号，对用户毫无意义。
+          城市还没选时先显示序号占位，选完立刻变成城市名。
+      -->
+      <text class="sc-title">{{ cityTitle }}</text>
       <text class="sc-remove" @click="$emit('remove')">{{ t('submit.removeTag') }}</text>
     </view>
 
@@ -39,32 +48,6 @@
     <!-- 重复提醒：不硬拦，但要让用户看见 -->
     <view v-if="isDuplicate" class="sc-warn">
       <text class="sc-warn-text">{{ t('submit.duplicateHint') }}</text>
-    </view>
-
-    <view v-if="has('session_name')" class="sc-field">
-      <text class="sc-label">{{ t('submit.fieldSessionName') }}</text>
-      <FieldEditor
-        kind="text"
-        :value="modelValue.session_name"
-        :placeholder="t('submit.phSessionName')"
-        :maxlength="40"
-        @update:value="set('session_name', $event)"
-      />
-      <!-- 选完场馆会自动填城市名，这里说明一下，免得以为是系统乱填的 -->
-      <text class="sc-hint">{{ t('submit.sessionNameAutoHint') }}</text>
-    </view>
-
-    <view v-if="has('venue')" class="sc-field">
-      <text class="sc-label">{{ t('submit.fieldPlace') }}</text>
-      <picker :range="venueLabels" :value="pickerValue" @change="onVenueChange">
-        <view class="sc-row">
-          <text class="sc-value" :class="{ 'sc-value--ph': !currentVenueName }">
-            {{ currentVenueName || t('submit.pickPlace') }}
-          </text>
-          <uni-icons type="right" size="8" color="#999" />
-        </view>
-      </picker>
-      <text v-if="!venueList.length" class="sc-hint">{{ t('submit.sessionNoVenueHint') }}</text>
     </view>
 
     <view v-if="has('city')" class="sc-field">
@@ -103,6 +86,32 @@
       </text>
     </view>
 
+    <!--
+      场次名：**由城市名自动推导**，不单独给输入框。
+      ⚠️ 早期版本这里有个「场次名」输入框，默认填城市名、允许改写 ——
+        结果用户分不清「场次名」和「城市」是什么关系（填错了也不知道）。
+        现在城市是唯一事实来源，场次名直接用城市名（draft.session_name）。
+    -->
+
+    <!--
+      场馆：**直接在这里从库里挑**（与 admin-web 的场次弹窗一致）。
+      ⚠️ 为什么不是「先备清单、再从清单里挑」：
+        那样用户要先在别的步骤把场馆备好、再回来给场次挂上，
+        顺序与「这场演出在哪」的自然写法相反。
+        现在选中的场馆仍然收进上层的 venues 清单（按 place_id 去重），
+        场次用 venue_index 引用它 —— 载荷契约与服务端保持不变。
+    -->
+    <view v-if="has('venue')" class="sc-field">
+      <text class="sc-label">{{ t('submit.fieldPlace') }}</text>
+      <view class="sc-row sc-row--tap" @tap="onPickVenue">
+        <text class="sc-value" :class="{ 'sc-value--ph': !currentVenueName }">
+          {{ currentVenueName || t('submit.pickPlace') }}
+        </text>
+        <uni-icons type="right" size="8" color="#999" />
+      </view>
+      <text class="sc-hint">{{ t('submit.sessionVenueHint') }}</text>
+    </view>
+
     <view v-if="has('address')" class="sc-field">
       <text class="sc-label">{{ t('submit.fieldAddress') }}</text>
       <FieldEditor
@@ -118,13 +127,17 @@
       演出时间点：**一场可以有多个**（三晚连演 = 1 场 3 时间点）。
       ⚠️ 与数据模型一致（event_sessions 一行 + event_times 多行），
         详情页也会渲染成「一场多日期」。
+
+      ⚠️ 时间点以**日期为主**：标题行直接写日期（没选就写「未选日期」），
+        不再用「第 N 天」——「第几天」是数据库的自增序号，
+        对用户没有意义（用户想的是「3 月 20 号那一场」）。
     -->
     <view v-if="has('date')" class="sc-field">
       <text class="sc-label">{{ t('submit.fieldTimes') }}</text>
 
       <view v-for="(tm, ti) in modelValue.times" :key="ti" class="time-point">
         <view class="time-point__head">
-          <text class="time-point__title">{{ t('submit.fieldTimePoint', { n: ti + 1 }) }}</text>
+          <text class="time-point__title">{{ tm.date || t('submit.timePointUnset') }}</text>
           <text
             v-if="modelValue.times.length > 1"
             class="time-point__del"
@@ -149,14 +162,23 @@
               @update:value="setTime(ti, 'start_time', $event)"
             />
           </view>
-          <view v-if="has('end_time')" class="sc-half">
-            <text class="sc-label">{{ t('submit.fieldEnd') }}</text>
-            <FieldEditor
-              kind="time"
-              :value="tm.end_time"
-              :placeholder="t('submit.phNotSet')"
-              @update:value="setTime(ti, 'end_time', $event)"
-            />
+          <view v-if="has('duration')" class="sc-half">
+            <text class="sc-label">{{ t('submit.fieldDuration') }}</text>
+            <!--
+              时长用 picker 选，不用手打数字：
+              手打要处理空串 / 非数字 / 超范围，picker 一律给合法值。
+            -->
+            <picker
+              mode="selector"
+              :range="durationLabels"
+              :value="durationIndex(tm.duration)"
+              @change="onDurationChange(ti, $event)"
+            >
+              <view class="sc-picker">
+                <text class="sc-picker-value">{{ durationLabel(tm.duration) }}</text>
+                <uni-icons type="right" size="8" color="#999" />
+              </view>
+            </picker>
           </view>
         </view>
 
@@ -188,6 +210,10 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FieldEditor from '@/components/FieldEditor/index.vue'
 import { SESSION_STATUS_LABEL } from '@/constants/eventMeta'
+import {
+  DEFAULT_SESSION_DURATION,
+  SESSION_DURATION_OPTIONS,
+} from '@/utils/sessionTime'
 import type { DraftSession, DraftVenueRef } from '@/types/submission'
 
 const { t } = useI18n()
@@ -209,17 +235,24 @@ const emit = defineEmits<{
   (e: 'update:modelValue', v: DraftSession): void
   (e: 'remove'): void
   (e: 'pick-city'): void
+  (e: 'pick-venue'): void
 }>()
 
-/** 全字段顺序 */
+/**
+ * 全字段顺序。
+ *
+ * ⚠️ 与 admin-web 的场次弹窗对齐、也符合「这场演出在哪、什么时候」的自然写法：
+ *    城市 → 场馆 → 演出日期时间 → 地址 → 状态。
+ *
+ * ⚠️ 不再有 `session_name`（场次名由城市名推导）与 `end_time`（结束时间由时长推算）。
+ */
 const ALL_FIELDS = [
-  'session_name',
-  'venue',
   'city',
-  'address',
+  'venue',
   'date',
   'start_time',
-  'end_time',
+  'duration',
+  'address',
   'status',
 ]
 
@@ -227,6 +260,42 @@ const activeFields = computed(() => (props.fields.length ? props.fields : ALL_FI
 
 function has(field: string) {
   return activeFields.value.includes(field)
+}
+
+/**
+ * 卡片标题：**城市名**。
+ *
+ * ⚠️ 城市还没选时显示「请选择城市」——
+ *   不退回「场次名 1 / 场次 2」这种编号（用户对不上号），
+ *   也不显示「场次名」这个词（它已经不是一个独立字段了）。
+ */
+const cityTitle = computed(() => {
+  return props.modelValue.city_label || props.modelValue.city || t('submit.pickCity')
+})
+
+/* ── 时长 ───────────────────────────────────────────────────────────── */
+
+/** picker 的显示文案：例如「120 分钟」 */
+const durationLabels = computed(() =>
+  SESSION_DURATION_OPTIONS.map((m) => t('submit.durationValue', { n: m })),
+)
+
+/** 当前时长在选项里的下标；不在选项里（老草稿的怪值）时兜到默认值 */
+function durationIndex(duration: number): number {
+  const idx = SESSION_DURATION_OPTIONS.indexOf(duration)
+  return idx < 0 ? SESSION_DURATION_OPTIONS.indexOf(DEFAULT_SESSION_DURATION) : idx
+}
+
+/** 当前时长的显示文案 */
+function durationLabel(duration: number): string {
+  return t('submit.durationValue', { n: duration })
+}
+
+/** 选了某个时长 */
+function onDurationChange(index: number, e: { detail: { value: string | number } }) {
+  const minutes = SESSION_DURATION_OPTIONS[Number(e.detail.value)]
+  if (minutes === undefined) return
+  setTime(index, 'duration', minutes)
 }
 
 /** 人工可设的 5 个场次状态（ENDED 由系统按过期自动置，不给用户选） */
@@ -242,23 +311,16 @@ const isDuplicate = computed(() =>
 
 const venueList = computed(() => props.venues || [])
 
-/** 场馆下拉的显示文案：本地新建的标一个「新建」角标 */
-const venueLabels = computed(() =>
-  venueList.value.map((v) => (v.is_new ? `${v.name}（${t('submit.chipNew')}）` : v.name)),
-)
-
 /**
  * 本场次当前选中的场馆下标；-1 = 还没选。
  *
- * ⚠️ 显示与「picker 的 value」要分开：picker 的 value 不能是 -1，
- * 但「没选场馆」时又不能显示成清单里的第一个（会让人以为已经选了）。
+ * ⚠️ 清单可能已经被上层改过（删掉一个场馆后下标要整体前移），
+ *    所以这里要再兜一次越界判断，不能直接拿 modelValue.venue_index 用。
  */
 const venueIndex = computed(() => {
   const idx = props.modelValue.venue_index
   return idx >= 0 && idx < venueList.value.length ? idx : -1
 })
-
-const pickerValue = computed(() => (venueIndex.value < 0 ? 0 : venueIndex.value))
 
 const currentVenueName = computed(() => {
   const v = venueIndex.value >= 0 ? venueList.value[venueIndex.value] : null
@@ -297,14 +359,18 @@ const cityMismatch = computed(() => {
 })
 
 function set(
-  key: 'session_name' | 'city_id' | 'address' | 'status',
+  key: 'city_id' | 'address' | 'status',
   value: string,
 ) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
 }
 
 /** 改某一个时间点的字段 */
-function setTime(index: number, key: 'date' | 'start_time' | 'end_time', value: string) {
+function setTime(
+  index: number,
+  key: 'date' | 'start_time' | 'duration',
+  value: string | number,
+) {
   const times = props.modelValue.times.map((tm, i) =>
     i === index ? { ...tm, [key]: value } : tm,
   )
@@ -313,7 +379,10 @@ function setTime(index: number, key: 'date' | 'start_time' | 'end_time', value: 
 
 /** 加一个时间点（同一场馆的连演日期） */
 function addTime() {
-  const times = [...props.modelValue.times, { date: '', start_time: '', end_time: '' }]
+  const times = [
+    ...props.modelValue.times,
+    { date: '', start_time: '', duration: DEFAULT_SESSION_DURATION },
+  ]
   emit('update:modelValue', { ...props.modelValue, times })
 }
 
@@ -331,32 +400,13 @@ function isTimeDuplicate(date: string) {
 }
 
 /**
- * 挑场馆：顺手把城市 / 地址 / 国家带过来（场馆定了，城市通常也就定了）。
+ * 点场馆行：让上层打开 EntityPicker 去库里挑。
  *
- * ⚠️ 场馆清单为空时 picker 没法选，页面会提示「先回上一步备好场馆」。
- *
- * 顺带把**场次名**默认填成城市名（用户没自己起名时才填）：
- * 多数场次就叫「XX 站」，城市名就是最常见的场次名 ⇒ 少填一项、少想一次。
- * 已经改过的名字不动（用户填过就以用户为准）。
+ * ⚠️ 选完之后的「带出城市 / 地址 / 场次名」由上层做
+ *    （上层才知道 venues 清单该放哪一条、索引是多少）。
  */
-function onVenueChange(e: { detail: { value: string | number } }) {
-  const idx = Number(e.detail.value)
-  const v = venueList.value[idx]
-  if (!v) {
-    emit('update:modelValue', { ...props.modelValue, venue_index: -1 })
-    return
-  }
-  const cityName = v.city_label || v.city || ''
-  emit('update:modelValue', {
-    ...props.modelValue,
-    venue_index: idx,
-    city: v.city || props.modelValue.city,
-    city_id: v.city_id || props.modelValue.city_id,
-    city_label: v.city_label || props.modelValue.city_label,
-    country: v.country || props.modelValue.country,
-    address: v.address || props.modelValue.address,
-    session_name: props.modelValue.session_name || cityName,
-  })
+function onPickVenue() {
+  emit('pick-venue')
 }
 </script>
 
@@ -481,6 +531,23 @@ function onVenueChange(e: { detail: { value: string | number } }) {
   flex: 1;
 }
 
+/* 时长选择行（picker 的自定义内容，样式对齐 FieldEditor 的 fe-row） */
+.sc-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 76rpx;
+  padding: 0 20rpx;
+  background: #f7f7f7;
+  border-radius: 16rpx;
+}
+
+.sc-picker-value {
+  flex: 1;
+  font-size: 26rpx;
+  color: #333;
+}
+
 .sc-label {
   display: block;
   font-size: 26rpx;
@@ -502,6 +569,11 @@ function onVenueChange(e: { detail: { value: string | number } }) {
 .sc-row--readonly {
   background: #fafafa;
   color: #999;
+}
+
+/* 可点行（场馆：点开去库里挑） */
+.sc-row--tap:active {
+  background: #efefef;
 }
 
 .sc-value {

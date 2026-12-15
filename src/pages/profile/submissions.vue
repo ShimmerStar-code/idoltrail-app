@@ -326,13 +326,25 @@ function goBack() {
 
 <style scoped>
 .page {
-  min-height: 100vh;
+  /*
+    页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。
+    ⚠️ 为什么不能是 `min-height: 100vh`：
+      那样页面本身也能滚（内容超出视口时），内层 scroll-view 又是一个滚动容器
+      ⇒ 「页面 + scroll-view」双滚动，触摸手势被两套容器抢走
+      ⇒ 表现为「偶尔上下滑动失效、卡在半路」。
+      同款修法见 event/list.vue、home/index.vue。
+    ⚠️ border-box 只针对 view，不影响 input / textarea（本项目的禁令只在那两类）。
+  */
+  height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
   background: #f5f5f5;
   display: flex;
   flex-direction: column;
 }
 
 .nav {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -352,7 +364,13 @@ function goBack() {
 }
 
 .scroll-body {
+  /*
+    唯一的滚动容器。
+    ⚠️ min-height:0 让 flex 子项能收缩到内容高度以下（否则 scroll-view 撑破视口）。
+  */
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
   padding: 20rpx 24rpx 0;
   box-sizing: border-box;
 }
