@@ -54,12 +54,16 @@
               <!--
                 「信息有误」入口：贴在名称旁边 ——
                 用户看到的就是名字错了，让他去页面底部找入口是反直觉的。
+
+                ⚠️ 这里**不能**用 @click.stop：App 端不支持 Vue 的事件修饰符
+                （编译期不报错、运行时静默失效，见 CLAUDE.md「弹层与提示」）。
+                祖先链上没有任何 @click/@tap，本来就不需要阻止冒泡。
               -->
               <view
                 v-if="canCorrect"
                 class="name-edit"
                 hover-class="name-edit--hover"
-                @click.stop="goCorrect('name')"
+                @click="goCorrect('name')"
               >
                 <uni-icons type="compose" size="14" color="#999" />
               </view>

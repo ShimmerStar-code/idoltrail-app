@@ -14,7 +14,7 @@
 //   写入方：pages/event/submit-detail.vue 的预览步骤
 //   读取方：pages/event/detail.vue
 import { getKv, setKv, removeKv } from '@/utils/kv'
-import { endTimeFromDuration } from '@/utils/sessionTime'
+import { toPayloadSession } from '@/utils/submissionSession'
 import type { EventDetail, EventSession } from '@/types/event'
 import type { DraftSubmission } from '@/types/submission'
 
@@ -41,10 +41,11 @@ export function buildPreviewDetail(draft: DraftSubmission): EventDetail {
 
   const sessions: EventSession[] = draft.sessions.map((s, i) => {
     const venue = draft.venues[s.venue_index]
+    const payload = toPayloadSession(s)
     return {
       id: i,
-      // ⚠️ 场次名由城市名推导（表单里不再单独填）。
-      session_name: s.city_label || s.city,
+      session_name: payload.session_name,
+      sale_times: payload.sale_times,
       place_name: venue?.name || '',
       place_id: venue?.place_id || null,
       address: s.address || venue?.address || '',
@@ -55,15 +56,12 @@ export function buildPreviewDetail(draft: DraftSubmission): EventDetail {
       longitude: venue?.longitude || null,
       // ⚠️ 一个场次可以有多个时间点（三晚连演）⇒ 全部映射，
       //    详情页会渲染成「一场多日期」（detail.vue 走 times.length > 1 分支）。
-      times: s.times
-        .filter((tm) => !!tm.date)
-        .map((tm) => ({
-          event_date: tm.date,
-          start_time: tm.start_time || '',
-          // 结束时间由「开始时间 + 时长」推算（与服务端收到的载荷一致）。
-          end_time: endTimeFromDuration(tm.start_time, tm.duration),
-          door_time: '',
-        })),
+      times: payload.times.map(tm => ({
+        event_date: tm.event_date,
+        start_time: tm.start_time || '',
+        end_time: tm.end_time || '',
+        door_time: tm.door_time || '',
+      })),
     }
   })
 

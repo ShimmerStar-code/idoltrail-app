@@ -105,6 +105,13 @@
          }
       },
       {
+         "path": "pages/profile/intro",
+         "style": {
+            "navigationBarTitleText": "",
+            "navigationStyle": "custom"
+         }
+      },
+      {
          "path": "pages/profile/about",
          "style": {
             "navigationBarTitleText": "",

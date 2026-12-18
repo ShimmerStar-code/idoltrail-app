@@ -112,26 +112,29 @@
           </view>
         </view>
 
-        <!-- 赞助 Banner -->
-        <!-- 必须受 DONATE_ENABLED 控制。此前这个 banner 是无条件渲染的，
-             DONATE_ENABLED 在 src/utils/env.ts 里定义了却全仓无人引用，
-             于是即便支付通道没开通（支付模块或外部配置未就绪），
-             banner 依然恒显示 → 用户点进去必然失败。
-             开关关闭时整块隐藏，而不是展示一个点不动的入口。 -->
+        <!-- 支付通道未开放时，隐藏整个赞助入口。 -->
         <view
           v-if="DONATE_ENABLED"
           class="donate-banner"
+          role="button"
+          hover-class="donate-banner--pressed"
           @click="nav('/pages/profile/donate')"
         >
-          <image
-            class="donate-img"
-            src="/static/icons/profile_background_donate.png"
-            mode="aspectFill"
-          />
-          <view class="donate-left">
-            <text class="donate-title">{{ t("profile.donateTitle") }}</text>
+          <view class="donate-copy">
+            <view class="donate-heading">
+              <text class="donate-title">{{ t("profile.donateTitle") }}</text>
+              <view class="donate-arrow" aria-hidden="true">
+                <uni-icons type="right" :size="12" color="#fff" />
+              </view>
+            </view>
             <text class="donate-sub">{{ t("profile.donateSub") }}</text>
           </view>
+          <image
+            class="donate-art"
+            src="/static/icons/support-lightstick.svg"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
         </view>
 
         <!-- QQ群 -->
@@ -176,6 +179,7 @@ import PageLayout from "@/components/PageLayout/index.vue";
 import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
 import { useUserStore } from "@/stores/user";
 import { getNavBarMetrics } from "@/utils/system";
+import { navigateToPage } from "@/utils/pages";
 import { getUserAvatarSrc } from "@/utils/avatar";
 import { DONATE_ENABLED } from "@/utils/env";
 import { interestTags } from "@/constants/interests";
@@ -267,7 +271,7 @@ const menuItems = computed(() => [
     iconColor: "#fff",
     action: () => guardedNav("/pages/profile/submissions"),
   },
-  // 友人帐：**不加登录门槛**。榜单是公开的（拉新入口），
+  // 星火录：**不加登录门槛**。榜单是公开的（拉新入口），
   // 未登录用户也能看到别人上榜 —— 这正是引导他去注册上传的钩子；
   // 页面内自己会提示「登录后查看你的名次」。
   {
@@ -281,12 +285,18 @@ const menuItems = computed(() => [
   // 是「引流工具」的落点 —— 粉丝可以在这里找到 TA 的小红书 / 微博 / B站。
   {
     label: t("profile.menuHomepage"),
-    // ⚠️ 原先与「友人帐」共用 rank_icon.svg（奖杯）⇒ 一级菜单出现两个一模一样的图标。
+    // ⚠️ 原先与「星火录」共用 rank_icon.svg（奖杯）⇒ 一级菜单出现两个一模一样的图标。
     //    换成个人资料卡图标（account_icon.svg，此前未被任何页面引用，语义=个人主页）。
     icon: "/static/icons/account_icon.svg",
     iconBg: "rgba(0,0,0,0.0)",
     iconColor: "#fff",
     action: () => guardedNav("/pages/profile/homepage"),
+  },
+  {
+    label: t("intro.title"),
+    icon: "/static/icons/intro.svg",
+    iconBg: "transparent",
+    action: () => nav("/pages/profile/intro"),
   },
   // 「通用设置」是管理类入口的集合页：账号管理、推送设置、隐私政策、
   // 用户协议、使用说明、关于我们都在里面。
@@ -309,7 +319,8 @@ const menuItems = computed(() => [
 ]);
 
 function nav(url: string) {
-  uni.navigateTo({ url });
+  // 走统一封装：跳转失败时给用户一句提示，而不是静默失败（点了没反应）
+  navigateToPage(url);
 }
 
 function guardedNav(url: string) {
@@ -347,8 +358,24 @@ function copyQQGroup() {
 </script>
 
 <style scoped>
+/*
+ * ⚠️ 「页面 + 内层 scroll-view」必须**只有一个滚动容器**。
+ *
+ * 本页以前写的是 `min-height: 100vh` 且 .scroll-body 没有高度约束
+ * ⇒ 页面本身能滚、内层 scroll-view 又是一个滚动容器，
+ *   触摸手势被两套容器抢走 ⇒ 「滑动卡在半路 / 误点」（CLAUDE.md 有完整记录）。
+ *
+ * 修法与 event/list.vue、home/index.vue 同一口径：
+ *   .page        固定高度 + overflow hidden（页面自己不滚）
+ *   .scroll-body flex:1 + min-height:0 + overflow hidden（内层滚）
+ *
+ * ⚠️ `min-height: 0` 不能省：flex 子项默认 min-height:auto，
+ *    内容一高就把 scroll-view 顶出视口 ⇒ 双滚动照旧。
+ */
 .page {
-  min-height: 100vh;
+  height: 100vh;
+  box-sizing: border-box;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -356,6 +383,9 @@ function copyQQGroup() {
 .scroll-body {
   position: relative;
   z-index: 2 !important;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* ─── Hero ─── */
@@ -370,6 +400,8 @@ function copyQQGroup() {
   z-index: 1;
   /* 底部弧线：曲线压到卡片中部位置 */
   clip-path: ellipse(300% 100% at 50% 0%);
+  /* 固定高度布局下不许被压缩（压缩会把头像区挤扁） */
+  flex-shrink: 0;
 }
 .hero-actions {
   display: flex;
@@ -470,6 +502,8 @@ function copyQQGroup() {
   padding: 0;
   position: relative;
   z-index: 2;
+  /* 负 margin 让卡片骑在 hero 弧线上；固定高度布局下同样不许被压缩 */
+  flex-shrink: 0;
 }
 .acc-card {
   flex: 1;
@@ -540,54 +574,58 @@ function copyQQGroup() {
 
 /* ─── Donate Banner ─── */
 .donate-banner {
-  margin: 30rpx 0;
-  border-radius: 28rpx;
-  padding: 30rpx 24rpx;
-  position: relative;
-  overflow: hidden;
-  min-height: 200rpx;
+  margin: 30rpx 24rpx 0;
+  padding-left: 32rpx;
+  border-radius: 24rpx;
+  border: 1rpx solid #ffe1d4;
+  background: linear-gradient(110deg, #fff6e8 0%, #ffede3 54%, #ffdce1 100%);
   display: flex;
   align-items: center;
+  transition: transform 0.15s ease;
 }
-.donate-img {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
+.donate-banner--pressed {
+  transform: scale(0.985);
 }
-.donate-left {
-  display: flex;
-  flex-direction: column;
-  gap: 14rpx;
+.donate-copy {
   flex: 1;
-  position: relative;
-  z-index: 1;
-  padding-left: 5%;
+  min-width: 0;
+  padding: 24rpx 0;
+}
+.donate-heading {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 .donate-title {
   font-size: 32rpx;
   font-weight: 700;
-  color: #fff;
+  line-height: 1.4;
+  color: #672f32;
+}
+.donate-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 50%;
+  background: #de5a60;
 }
 .donate-sub {
-  font-size: 22rpx;
-  color: rgba(255, 255, 255, 0.9);
-  line-height: 1.6;
+  display: block;
+  margin-top: 8rpx;
+  font-size: 25rpx;
+  line-height: 1.5;
+  color: #854f45;
+}
+.donate-art {
+  width: 220rpx;
+  height: 160rpx;
+  flex-shrink: 0;
 }
 
 /* ─── QQ Group Card ─── */
-/*
- * ⚠️ 上间距必须是 30rpx（与 .push-entry / .menu-section / .donate-banner 对齐）：
- * 赞助 banner 关闭时（DONATE_ENABLED=false，当前状态），本卡片紧跟在
- * .menu-section 之后 —— 而 .menu-section 没有下边距 ⇒ 上间距为 0 时
- * 菜单最后一项会**贴**在 QQ 群卡片上，整页节奏就断了。
- *
- * 赞助 banner 打开时，.donate-banner 的 margin-bottom: 30rpx 与本卡的
- * margin-top: 30rpx 属相邻兄弟的垂直 margin ⇒ 浏览器折叠取最大值 30rpx，
- * 不会变成 60rpx ⇒ 两种状态下的间距都是 30rpx。
- */
+/* 上间距由群卡片自己提供，赞助入口隐藏时也和菜单保持距离。 */
 .qq-group-card {
   margin: 30rpx 24rpx 30rpx;
   background: #fff;

@@ -1,0 +1,9 @@
+import { replaceSaleTimers } from './SaleTimers.ets'
+import { getAbilityContext } from '@dcloudio/uni-app-runtime'
+import { common } from '@kit.AbilityKit'
+
+export function replaceAlarms(json: string, done: (status: string) => void): void {
+  replaceSaleTimers(getAbilityContext() as common.UIAbilityContext, json, done)
+}
+
+export function openAlarmSettings(): void {}

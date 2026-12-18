@@ -56,6 +56,8 @@ export interface Event {
 }
 
 export interface EventSession {
+  /** 场馆当地时间，YYYY-MM-DD HH:mm */
+  sale_times?: string[]
   id: number
   session_name: string
   place_name: string
@@ -122,7 +124,7 @@ export interface EventDetail extends Event {
   genres: { genre_code: string }[]
   /** 购票入口，App 上只展示 name，点击才用 url 跳出去 */
   tickets?: EventTicket[]
-  publisher?: { id: string; nickname: string }
+  publisher?: { id: string; nickname: string; avatar_url?: string }
   /** 贡献者：通过「上传情报」上报该活动、被运营核实采用的粉丝 */
   contributors?: EventContributor[]
   notice?: string

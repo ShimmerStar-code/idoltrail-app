@@ -3,10 +3,10 @@
   ─────────────────────────────────────────────
   入口:
     - 个人中心「我的主页」→ 自己的主页（可编辑社交链接）
-    - 友人帐点某人 → 「查看 TA 的主页」→ 他人主页（只读）
+    - 星火录点某人→ 他人主页（只读）
 
   这页是「引流工具」的落点:
-    1. 成绩(收录条数 / 星币 / 名次) —— 让贡献被看见
+    1. 成绩(收录条数 / 星币 / 发布活动) —— 让贡献被看见
     2. 个性化(头像 / 昵称 / 签名 / 加入时间)
     3. 社交主页链接(小红书 / 微博 / B站 / 公众号 / 抖音 / 其他) —— 粉丝的出口
 
@@ -14,7 +14,7 @@
     - 社交链接是**用户主动填写**的公开信息，默认不填 = 不展示
     - 链接的合法性(平台白名单 / 域名白名单)由服务端校验，前端只做提示
     - 未登录也能看别人的主页（公开可读）
-    - 星币只是友人帐的记分，不兑换任何实物或权益，文案里不要写成「赚星币」
+    - 星币记录采纳情况，不兑换任何实物或权益，文案里不要写成「赚星币」
 -->
 <template>
   <PageLayout>
@@ -99,8 +99,8 @@
             </view>
             <view class="stat__divider" />
             <view class="stat">
-              <text class="stat__num stat__num--rank">{{ rankText }}</text>
-              <text class="stat__label">总榜名次</text>
+              <text class="stat__num">{{ profile.stats.published_count ?? 0 }}</text>
+              <text class="stat__label">发布活动</text>
             </view>
           </view>
 
@@ -108,7 +108,7 @@
           <view v-if="(profile.stats.pending_count ?? 0) > 0" class="pending-tip">
             <uni-icons type="info" size="14" color="#FEA500" />
             <text class="pending-tip__text"
-              >还有 {{ profile.stats.pending_count }} 条情报在审核中，采纳后会计入成绩</text
+              >还有 {{ profile.stats.pending_count }} 条情报在审核中</text
             >
           </view>
 
@@ -173,7 +173,7 @@
           <!-- 收录的演出 -->
           <view class="section">
             <view class="section-head">
-              <text class="section-title">{{ isMe ? '我收录的演出' : 'TA 收录的演出' }}</text>
+              <text class="section-title">{{ isMe ? '我参与分享的演出' : 'TA 参与分享的演出' }}</text>
               <text class="section-tip">{{ profile.contributions.length }} 场</text>
             </view>
 
@@ -193,14 +193,14 @@
                 <view v-else class="contrib__poster contrib__poster--empty" />
                 <view class="contrib__main">
                   <text class="contrib__title">{{ c.title || '（未命名演出）' }}</text>
-                  <text class="contrib__date">{{ dateOf(c) }}</text>
+                  <text class="contrib__date">{{ c.is_publisher ? '发布者' : '参与补充' }} · {{ dateOf(c) }}</text>
                 </view>
                 <uni-icons type="right" size="10" color="#ccc" />
               </view>
             </view>
             <view v-else class="empty-hint">
               <text class="empty-hint__text">{{
-                isMe ? '还没有被收录的情报，去上传第一条吧' : 'TA 还没有收录过演出'
+                isMe ? '还没有公开的演出分享，去上传第一条吧' : 'TA 暂时没有公开的演出分享'
               }}</text>
             </view>
           </view>
@@ -355,11 +355,6 @@ const genderIcon = computed(() => {
 
 /** 兴趣标签（用户自己勾选的音乐风格） */
 const profileTags = computed(() => interestTags(profile.value?.user.interests))
-
-const rankText = computed(() => {
-  const r = profile.value?.stats.rank ?? 0
-  return r > 0 ? `#${r}` : '未上榜'
-})
 
 /**
  * 采纳率。
@@ -530,11 +525,7 @@ function goSubmit() {
 
 function onShare() {
   if (!profile.value) return
-  const r = profile.value.stats.rank
-  const summary =
-    r > 0
-      ? `我在 idoltrail 友人帐排第 ${r} 名，已帮 App 收录 ${profile.value.stats.adopted_count} 场演出`
-      : `我在 idoltrail 上传演出情报，已帮 App 收录 ${profile.value.stats.adopted_count} 场演出`
+  const summary = `我在 idoltrail 分享了 ${profile.value.stats.published_count ?? 0} 个活动，来看看我的主页吧`
   sharePage(
     '/pages/profile/homepage',
     { uid: profile.value.user.id },

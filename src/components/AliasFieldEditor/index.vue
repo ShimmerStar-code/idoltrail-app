@@ -30,7 +30,9 @@ function removeAlias(index: number) {
 <style scoped>
 .alias-editor { width: 100%; }
 .alias-input-row { display: flex; gap: 12rpx; align-items: center; }
-.alias-input { flex: 1; min-width: 0; height: 76rpx; box-sizing: border-box; padding: 0 20rpx; border: 1rpx solid #e8e8e8; border-radius: 12rpx; background: #fff; font-size: 25rpx; }
+/* ⚠️ 禁止给 input 设 box-sizing: border-box（H5 端会导致无法聚焦、无法输入，见 CLAUDE.md）。
+   上下 padding 为 0，所以去掉 border-box 不影响高度；宽度由 flex 布局决定，也不受影响。 */
+.alias-input { flex: 1; min-width: 0; height: 76rpx; padding: 0 20rpx; border: 1rpx solid #e8e8e8; border-radius: 12rpx; background: #fff; font-size: 25rpx; }
 .alias-add { flex-shrink: 0; padding: 18rpx 22rpx; border-radius: 12rpx; background: #fff0cc; color: #8b5a00; font-size: 24rpx; }
 .alias-tags { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 14rpx; }
 .alias-tag { display: flex; align-items: center; gap: 12rpx; max-width: 100%; padding: 8rpx 16rpx; border-radius: 28rpx; background: #f5f5f5; color: #555; font-size: 23rpx; }

@@ -36,8 +36,21 @@ export type NotificationPushStatus = 'sent' | 'failed' | 'skipped'
 /** 送达结论 */
 export type NotificationPushDeliveryStatus = 'delivered' | 'ignored' | 'failed' | 'unknown'
 
+export interface TicketSale {
+  id: string
+  event_id: number
+  session_id: number
+  title: string
+  session_name: string
+  place_name: string
+  city: string
+  local_minute: string
+  sale_at: number // Unix 秒，与设备时区无关
+}
+
 export type NotificationType =
   | 'venue_change'   // 场地变更
+  | 'ticket_sale_reminder' // 开票提醒
   | 'time_change'    // 时间变更
   | 'artist_change'  // 阵容变更
   | 'event_cancel'   // 活动取消（活动仍可见，详情页标记「已取消」）
@@ -81,6 +94,7 @@ export interface NotificationSettings {
 /** 服务端 `push_types` 字段缺失时的兜底值：默认全部开启 */
 export const DEFAULT_NOTIFICATION_TYPES: NotificationTypeSettings = {
   venue_change: true,
+  ticket_sale_reminder: true,
   time_change: true,
   artist_change: true,
   event_cancel: true,

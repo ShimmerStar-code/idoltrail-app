@@ -12,11 +12,32 @@
  *   直接打包执行，拿到的是**渲染完成**的最终文本。
  */
 import { build } from 'esbuild'
+import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 /** 仓库根目录（scripts/lib → 上两级） */
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+/**
+ * 服务端 content.json 的候选路径。
+ *
+ * ⚠️ 为什么是**候选列表**而不是单个路径：
+ *   本机把服务端仓放在 `../idoltrail-server-main`，而 CI 里 checkout 的是
+ *   `../idoltrail-server`（见 scripts/check-event-contract.mjs 的 SERVER_ROOTS）。
+ *   导出与校验各写死一个目录名 ⇒ 必然出现「导出的地方和校验的地方不是同一个」
+ *   ⇒ 跨仓同源校验被**静默跳过**，三处正文是否一致全靠人工自觉。
+ *   ⇒ 统一在这里探测，导出与校验共用。
+ */
+export const SERVER_CONTENT_PATHS = [
+  path.resolve(root, '../idoltrail-server/internal/agreements/content.json'),
+  path.resolve(root, '../idoltrail-server-main/internal/agreements/content.json'),
+]
+
+/** 已存在的候选（导出写入全部，校验逐个比对）。 */
+export function existingServerContents() {
+  return SERVER_CONTENT_PATHS.filter((p) => existsSync(p))
+}
 
 /** 协议正文源文件 */
 export const entry = path.join(root, 'src/constants/agreements.ts')

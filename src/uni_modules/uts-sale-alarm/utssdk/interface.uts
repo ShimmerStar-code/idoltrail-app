@@ -1,0 +1,2 @@
+export type ReplaceAlarms = (json: string, done: (status: string) => void) => void
+export type OpenAlarmSettings = () => void

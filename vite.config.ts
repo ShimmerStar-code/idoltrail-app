@@ -259,11 +259,20 @@ function checkApiBaseUrl(mode: string, env: ConfigEnv) {
   // 测试服地址绝不能进生产包。此前守卫只拦 localhost，103.24.218.69 直接放行，
   // 于是 npm run build:app 产出的包会连测试数据库——真机上表现为
   // 「数据都是测试数据」或直接连不上，很难第一时间联想到构建配置。
-  // 测试环境地址一律不许进生产包：只认 localhost、103.24.218.69 直连、测试域名
-  // （*.idolact.cn，DNS 指向 103.24.218.69）与 apitest/admintest 三个域名。
+  // 测试环境地址一律不许进生产包：只认 localhost、测试机直连 IP、测试域名
+  // （*.idolact.cn，DNS 指向测试机）与 apitest/admintest 三个域名。
   // 误进 npm run build:app 的后果是「把 App 发到应用市场，却连着测试服/本机」：
   // 线上 App 全部请求失败，而本地构建日志一切正常，很难第一时间定位。
-  const TEST_HOSTS = ["103.24.218.69", "apitest.idoltrail.com", "admintest.idoltrail.com", "idolact.cn"];
+  //
+  // ⚠️ **换测试机时必须同步这个名单**（新机裸 IP + 旧机裸 IP 都要留着，
+  //    直到旧机彻底下线）：漏了新机 ⇒ 生产包可以直连测试机 ⇒ 上架后全部流量打测试库。
+  const TEST_HOSTS = [
+    "47.113.177.46", // 当前测试机
+    "103.24.218.69", // 旧测试机（下线后可移除）
+    "apitest.idoltrail.com",
+    "admintest.idoltrail.com",
+    "idolact.cn",
+  ];
   const hit = TEST_HOSTS.find((h) => baseUrl.includes(h));
   if (hit) {
     throw new Error(

@@ -130,6 +130,7 @@ const refreshing = ref(false)
 const TYPE_LIST: Array<{ value: NotificationType }> = [
   { value: 'new_event' },
   { value: 'time_change' },
+  { value: 'ticket_sale_reminder' },
   { value: 'venue_change' },
   { value: 'artist_change' },
   { value: 'session_change' },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
 import { watch } from 'vue'
+import { setAlarmOwner } from '@/utils/ticketAlarms'
 import { useUserStore } from '@/stores/user'
 import { setAuthExpiredHandler, setTokenRefreshedHandler, refreshSessionIfStale } from '@/utils/request'
 import { ensureAuthStorageReady } from '@/utils/storage'
@@ -65,6 +66,11 @@ async function afterPrivacyConsent() {
   // 内存镜像，没灌好会误判成未登录（见 utils/storage.ts 文件头红线）。
   await ensureAuthStorageReady()
   userStore.hydrateFromStorage()
+  watch(
+    () => userStore.privacyGranted && userStore.isLoggedIn ? userStore.user?.id || '' : '',
+    uid => setAlarmOwner(uid),
+    { immediate: true, flush: 'sync' },
+  )
 
   // 推送（uni-push 2.0）。未安装插件 / 开关关闭时为 no-op。
   // 通知触达的唯一通道：前台由 pushMessageReceived 回调刷新，

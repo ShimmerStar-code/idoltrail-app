@@ -82,6 +82,25 @@
         </view>
       </view>
 
+      <!-- #ifdef APP -->
+      <view v-if="pushEnabled && pushTypes.ticket_sale_reminder" class="item">
+        <view class="item-left">
+          <text class="item-label">开票前 5 分钟 · 本机提醒</text>
+          <text class="item-sub">每轮开票前 1 天、1 小时推送。打开 App 会同步最新开票安排，关闭开票提醒会撤销本机闹钟。</text>
+          <text v-if="alarmStatus === 'permission'" class="item-sub item-sub--warn">请允许「闹钟和提醒」，否则本机提醒可能延迟。</text>
+          <text v-else-if="alarmStatus === 'notification'" class="item-sub">本机使用有声通知提醒，受系统通知及静音设置影响。</text>
+          <text v-else-if="alarmStatus === 'partial'" class="item-sub item-sub--warn">受系统数量限制，已优先安排最近的开票提醒。</text>
+          <text v-else-if="alarmStatus === 'error'" class="item-sub item-sub--warn">本机提醒未同步完成，请检查网络和系统通知权限。</text>
+        </view>
+        <view v-if="alarmStatus === 'permission'" class="settings-btn" @click="openAlarmSettings">
+          <text class="settings-btn-text">去授权</text>
+        </view>
+        <view v-else class="settings-btn" @click="syncTicketAlarms()">
+          <text class="settings-btn-text">同步</text>
+        </view>
+      </view>
+      <!-- #endif -->
+
       <!-- 按类型细分开关 -->
       <view v-if="pushEnabled" class="group">
         <text class="group-title">接收以下类型的提醒</text>
@@ -122,6 +141,7 @@ import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notification'
 import { useSubscribeStore } from '@/stores/subscribe'
 import { notificationTypeColor, notificationTypeLabel } from '@/api/notification'
+import { alarmStatus, openAlarmSettings, syncTicketAlarms } from '@/utils/ticketAlarms'
 import { syncPushToken } from '@/composables/usePush'
 import { getSystemPermission, openAppAuthorizeSetting } from '@/utils/privacy'
 import { goBackOrTab } from '@/utils/pages'
@@ -149,6 +169,7 @@ function goBack() { goBackOrTab('/pages/profile/index'); }
 const TYPE_LIST: Array<{ value: NotificationType }> = [
   { value: 'new_event' },
   { value: 'time_change' },
+  { value: 'ticket_sale_reminder' },
   { value: 'venue_change' },
   { value: 'artist_change' },
   { value: 'session_change' },
@@ -186,6 +207,7 @@ const ALWAYS_ON_TYPES: NotificationType[] = ['security_alert']
  */
 const CITY_ONLY_DIMMED: Partial<Record<NotificationType, string>> = {
   venue_change: '仅在演出迁出该城市时提醒',
+  ticket_sale_reminder: '仅城市订阅不会提醒',
   time_change: '仅城市订阅不会提醒',
   artist_change: '仅城市订阅不会提醒',
   info_change: '仅城市订阅不会提醒',
@@ -200,6 +222,7 @@ const statusBarHeight = ref(20)
 const pushEnabled = ref(true)
 const pushTypes = ref<Record<NotificationType, boolean>>({
   venue_change: true,
+  ticket_sale_reminder: true,
   time_change: true,
   artist_change: true,
   event_cancel: true,

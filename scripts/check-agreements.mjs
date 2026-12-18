@@ -40,6 +40,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
   AGREEMENT_TYPES,
+  existingServerContents,
   HTML_TARGETS,
   buildPayload,
   renderHtml,
@@ -51,13 +52,11 @@ const LOCKED_VERSION = 'v1.0.0'
 
 /** 服务端 content.json 路径（跨仓，CI 中可能不存在） */
 //
-// ⚠️ 目录名是 idoltrail-server（**不是** idoltrail-server-main）。
-//    写错时 existsSync 判定为「缺仓」⇒ 跨仓同源校验**静默跳过**，
-//    协议正文三处是否一致就完全靠人工自觉了。
-const SERVER_CONTENT = path.resolve(
-  root,
-  '../idoltrail-server/internal/agreements/content.json',
-)
+// ⚠️ 目录名有**两个**：本机把服务端仓放在 ../idoltrail-server-main，
+//    CI 里 checkout 的是 ../idoltrail-server（与 check-event-contract 的 SERVER_ROOTS 一致）。
+//    只探测一个 ⇒ 另一个仓里的 content.json 永远不被校验 ⇒ 跨仓同源形同虚设。
+//    候选列表统一放在 scripts/lib/agreements.mjs，导出与校验共用。
+const serverContents = existingServerContents()
 
 const problems = []
 
@@ -130,16 +129,18 @@ for (const t of HTML_TARGETS) {
 }
 
 // ── 4) 服务端 content.json 与 App 端同源（跨仓，缺仓则跳过） ──────
-if (!existsSync(SERVER_CONTENT)) {
-  console.log(`[agreement-check] 未找到后端仓库，跳过跨仓校验（${SERVER_CONTENT}）`)
+if (!serverContents.length) {
+  console.log('[agreement-check] 未找到后端仓库，跳过跨仓校验')
 } else {
-  let server = null
-  try {
-    server = JSON.parse(readFileSync(SERVER_CONTENT, 'utf8'))
-  } catch (e) {
-    fail(`服务端 content.json 不是合法 JSON：${e.message}`)
-  }
-  if (server) {
+  for (const serverContentPath of serverContents) {
+    console.log(`[agreement-check] 校验服务端正文：${serverContentPath}`)
+    let server = null
+    try {
+      server = JSON.parse(readFileSync(serverContentPath, 'utf8'))
+    } catch (e) {
+      fail(`服务端 content.json 不是合法 JSON（${serverContentPath}）：${e.message}`)
+    }
+    if (!server) continue
     if (server.privacy_version !== LOCKED_VERSION) {
       fail(
         `服务端 content.json 的 privacy_version = "${server.privacy_version}"，` +

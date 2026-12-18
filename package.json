@@ -7,10 +7,10 @@
     "dev:app-android": "uni -p app-android --mode=dev",
     "dev:app-ios": "uni -p app-ios --mode=dev",
     "dev:h5": "uni --mode=dev",
-    "build:app": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build -p app --mode=prod",
-    "build:app:debug": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build -p app --mode=dev",
-    "build:app-android": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build -p app-android --mode=prod",
-    "build:app-ios": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build -p app-ios --mode=prod",
+    "build:app": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:ticket-alarms && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build -p app --mode=prod",
+    "build:app:debug": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:ticket-alarms && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build -p app --mode=dev",
+    "build:app-android": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:ticket-alarms && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build -p app-android --mode=prod",
+    "build:app-ios": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:ticket-alarms && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build -p app-ios --mode=prod",
     "build:h5": "npm run check:env && npm run check:agreements && npm run check:version && npm run check:region-dict && npm run check:region-dict-coverage && npm run check:region-dict-fallback && uni build --mode=prod",
     "check:env": "node scripts/check-env-files.mjs",
     "check:agreements": "node scripts/check-agreements.mjs",
@@ -30,7 +30,8 @@
     "type-check": "vue-tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "format": "prettier --write \"src/**/*.{ts,vue,scss,css,json}\""
+    "format": "prettier --write \"src/**/*.{ts,vue,scss,css,json}\"",
+    "check:ticket-alarms": "node scripts/check-ticket-alarms.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-alpha-5030620261106001",

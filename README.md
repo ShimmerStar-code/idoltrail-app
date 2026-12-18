@@ -25,7 +25,7 @@ npx uni -p app-android
 npx uni -p app-ios
 ```
 
-后端已部署到测试环境 `https://api.idolact.cn/api/v1`（DNS 指向测试机 103.24.218.69，HTTPS 证书由该机 Caddy 自动签发与续期），手机与本机均可直连，`.env.dev` 默认即指向该地址。
+后端已部署到测试环境 `https://api.idolact.cn/api/v1`（DNS 指向测试机 47.113.177.46，HTTPS 证书由该机 Caddy 自动签发与续期），手机与本机均可直连，`.env.dev` 默认即指向该地址。
 
 只有在本地用 WSL 起后端服务时才需要改地址：Windows 侧 `localhost:8081` 转发不通，用 `wsl hostname -I` 查 WSL IP 填进 `.env.dev.local`。后端部署方式见 `../idoltrail-server/DEPLOY.md`。
 

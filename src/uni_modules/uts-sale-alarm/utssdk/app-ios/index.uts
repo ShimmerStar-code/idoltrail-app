@@ -1,0 +1,15 @@
+// iOS 端开票闹钟入口。
+//
+// ⚠️ TicketSaleNative 是同目录的 Swift 实现（TicketSaleNative.swift），
+//    Swift 侧优先用 AlarmKit（iOS 26+），不支持时回落本地通知。
+//    ⚠️ **iOS 的原生混编绑定方式尚未在真机构建中验证**：
+//       本工程没有 macOS 环境，无法跑 iOS 云打包。
+//       上架 iOS 前必须先在 HBuilderX 里做一次「发行 - 原生App-云打包 (iOS)」，
+//       确认 TicketSaleNative 能被链接、且 replaceAlarms 回调能被触发。
+//       若混编绑定失败，改法是把 Swift 逻辑整体搬进 index.uts（UTS 的 Swift 子集）。
+export function replaceAlarms(json: string, done: (status: string) => void): void {
+  TicketSaleNative.replace(json, done)
+}
+
+// iOS 没有「精确闹钟授权」设置页（AlarmKit 的授权走系统弹窗）⇒ 空实现。
+export function openAlarmSettings(): void {}

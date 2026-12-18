@@ -83,8 +83,12 @@
               <!-- 勾选后才渲染编辑器 -->
               <view v-if="enabled[def.field]" class="field-row__edit">
                 <!-- 图片字段：单独走图片选择 -->
+                <template v-if="def.field === 'sale_times'">
+                  <SaleSlotsEditor v-model="saleSlots" />
+                  <text v-if="currentValue(def.field) && !saleSlots.length" class="field-hint">{{ t('submit.saleClear') }}</text>
+                </template>
                 <EvidenceUploader
-                  v-if="def.kind === 'image'"
+                  v-else-if="def.kind === 'image'"
                   :model-value="values[def.field] ? [values[def.field]] : []"
                   :max="1"
                   immediate
@@ -177,6 +181,8 @@ import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onLoad } from '@dcloudio/uni-app'
 import PageLayout from '@/components/PageLayout/index.vue'
+import SaleSlotsEditor from '@/components/SaleSlotsEditor/index.vue'
+import { saleIssue, saleMinutes } from '@/utils/submissionSession'
 import FieldEditor from '@/components/FieldEditor/index.vue'
 import EvidenceUploader from '@/components/EvidenceUploader/index.vue'
 import ReasonCard from '@/components/ReasonCard/index.vue'
@@ -222,6 +228,7 @@ const loading = ref(true)
 const loadError = ref('')
 const recordTitle = ref('')
 const targetSession = ref<EventSession>()
+const saleSlots = ref<Array<{ date: string; time: string }>>([])
 const eventTitle = ref('')
 const displayTitle = computed(() => {
   const sess = targetSession.value
@@ -359,6 +366,8 @@ async function loadRecord() {
 function fillSession(sess: EventSession) {
   const t0 = sess.times?.[0]
   set('session_name', sess.session_name || '')
+  set('sale_times', (sess.sale_times || []).join(','))
+  saleSlots.value = (sess.sale_times || []).map(minute => ({ date: minute.slice(0, 10), time: minute.slice(11) }))
   set('date', t0?.event_date || '')
   set('start_time', t0?.start_time || '')
   set('end_time', t0?.end_time || '')
@@ -540,7 +549,18 @@ async function submit() {
   if (submitting.value) return
   clearErrors()
 
-  const changed = fieldDefs.value.filter((f) => enabled[f.field])
+  if (enabled.sale_times) {
+    const session = { sale_slots: saleSlots.value }
+    const issue = saleIssue(session)
+    if (issue) {
+      errors.step = t('submit.' + issue, { n: 1 })
+      return
+    }
+    values.sale_times = saleMinutes(session).join(',')
+    labels.sale_times = ''
+  }
+  const changed = fieldDefs.value.filter(f => enabled[f.field] &&
+    (f.field !== 'sale_times' || values.sale_times !== currentValue(f.field)))
   if (!changed.length) {
     errors.step = t('correction.needOneField')
     return

@@ -86,12 +86,6 @@
       </text>
     </view>
 
-    <!--
-      场次名：**由城市名自动推导**，不单独给输入框。
-      ⚠️ 早期版本这里有个「场次名」输入框，默认填城市名、允许改写 ——
-        结果用户分不清「场次名」和「城市」是什么关系（填错了也不知道）。
-        现在城市是唯一事实来源，场次名直接用城市名（draft.session_name）。
-    -->
 
     <!--
       场馆：**直接在这里从库里挑**（与 admin-web 的场次弹窗一致）。
@@ -110,6 +104,13 @@
         <uni-icons type="right" size="8" color="#999" />
       </view>
       <text class="sc-hint">{{ t('submit.sessionVenueHint') }}</text>
+    </view>
+
+    <view v-if="!fields.length" class="sc-field">
+      <text class="sc-label">{{ t('submit.sessionTitle') }}</text>
+      <FieldEditor kind="text" :value="modelValue.session_name || ''" :maxlength="100"
+        :placeholder="modelValue.city_label || modelValue.city || t('submit.phOptional')"
+        @update:value="set('session_name', $event)" />
     </view>
 
     <view v-if="has('address')" class="sc-field">
@@ -182,6 +183,20 @@
           </view>
         </view>
 
+        <view v-if="!fields.length" class="time-point__split">
+          <view class="sc-half">
+            <text class="sc-label">{{ t('submit.doorsOpen') }}</text>
+            <FieldEditor kind="time" :value="tm.door_time || ''" :placeholder="t('submit.phOptional')"
+              @update:value="setTime(ti, 'door_time', $event)" />
+            <text v-if="tm.door_time" class="time-point__del" @tap="setTime(ti, 'door_time', '')">{{ t('submit.clearTime') }}</text>
+          </view>
+          <view class="sc-half">
+            <text class="sc-label">{{ t('submit.endAt') }}</text>
+            <FieldEditor kind="time" :value="tm.end_override || endTimeFromDuration(tm.start_time, tm.duration) || ''"
+              :placeholder="t('submit.phOptional')" @update:value="setTime(ti, 'end_override', $event)" />
+            <text v-if="tm.end_override" class="time-point__del" @tap="setTime(ti, 'end_override', '')">{{ t('submit.autoEnd') }}</text>
+          </view>
+        </view>
         <view v-if="isTimeDuplicate(tm.date)" class="sc-warn">
           <text class="sc-warn-text">{{ t('submit.duplicateHint') }}</text>
         </view>
@@ -190,6 +205,10 @@
       <view class="btn btn--ghost btn--block sc-add-time" @click="addTime">
         <text class="btn-text">{{ t('submit.addTimePoint') }}</text>
       </view>
+    </view>
+
+    <view v-if="!fields.length" class="sc-field">
+      <SaleSlotsEditor :model-value="modelValue.sale_slots || []" @update:model-value="updateSales" />
     </view>
 
     <view v-if="has('status')" class="sc-field">
@@ -208,10 +227,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import SaleSlotsEditor from '@/components/SaleSlotsEditor/index.vue'
 import FieldEditor from '@/components/FieldEditor/index.vue'
 import { SESSION_STATUS_LABEL } from '@/constants/eventMeta'
 import {
   DEFAULT_SESSION_DURATION,
+  endTimeFromDuration,
   SESSION_DURATION_OPTIONS,
 } from '@/utils/sessionTime'
 import type { DraftSession, DraftVenueRef } from '@/types/submission'
@@ -244,7 +265,7 @@ const emit = defineEmits<{
  * ⚠️ 与 admin-web 的场次弹窗对齐、也符合「这场演出在哪、什么时候」的自然写法：
  *    城市 → 场馆 → 演出日期时间 → 地址 → 状态。
  *
- * ⚠️ 不再有 `session_name`（场次名由城市名推导）与 `end_time`（结束时间由时长推算）。
+ * 可选场次名默认使用城市，结束时间默认按时长推算。
  */
 const ALL_FIELDS = [
   'city',
@@ -359,7 +380,7 @@ const cityMismatch = computed(() => {
 })
 
 function set(
-  key: 'city_id' | 'address' | 'status',
+  key: 'city_id' | 'address' | 'status' | 'session_name',
   value: string,
 ) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
@@ -368,13 +389,17 @@ function set(
 /** 改某一个时间点的字段 */
 function setTime(
   index: number,
-  key: 'date' | 'start_time' | 'duration',
+  key: 'date' | 'start_time' | 'duration' | 'end_override' | 'door_time',
   value: string | number,
 ) {
   const times = props.modelValue.times.map((tm, i) =>
     i === index ? { ...tm, [key]: value } : tm,
   )
   emit('update:modelValue', { ...props.modelValue, times })
+}
+
+function updateSales(sale_slots: DraftSession['sale_slots']) {
+  emit('update:modelValue', { ...props.modelValue, sale_slots })
 }
 
 /** 加一个时间点（同一场馆的连演日期） */

@@ -32,7 +32,13 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { buildPayload, HTML_TARGETS, renderHtml, root } from './lib/agreements.mjs'
+import {
+  buildPayload,
+  existingServerContents,
+  HTML_TARGETS,
+  renderHtml,
+  root,
+} from './lib/agreements.mjs'
 
 const args = process.argv.slice(2)
 const outIdx = args.indexOf('--out')
@@ -63,12 +69,21 @@ if (htmlOnly) {
 } else if (toStdout) {
   process.stdout.write(json)
 } else {
-  const target =
-    outFile ||
-    path.resolve(root, '../idoltrail-server-main/internal/agreements/content.json')
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, json, 'utf8')
-  console.log(`[export:agreements] 已写入 ${target}`)
+  // ⚠️ 写入**所有**存在的服务端仓（../idoltrail-server 与 ../idoltrail-server-main）。
+  //    本机用 -main、CI 用非 -main，写死一个就会漏同步另一个。
+  const targets = outFile ? [outFile] : existingServerContents()
+  if (!targets.length) {
+    console.error(
+      '[export:agreements] 未找到服务端仓（../idoltrail-server 或 ../idoltrail-server-main），' +
+        '无法写入 content.json —— 请用 --out <path> 显式指定输出位置。',
+    )
+    process.exit(1)
+  }
+  for (const target of targets) {
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, json, 'utf8')
+    console.log(`[export:agreements] 已写入：${target}`)
+  }
   for (const t of payload.types) {
     console.log(`  - ${t.type} ${t.version}  ${t.title}  ${t.content.length} 字`)
   }

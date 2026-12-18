@@ -14,6 +14,7 @@
 //    所以本函数统一剥掉 query。
 
 import { syncTabBarText } from './locale'
+import { i18n } from '@/locale'
 
 export const TAB_PAGES = [
   'pages/home/index',
@@ -80,6 +81,42 @@ export function switchTabPage(url: string): void {
   // 原生 tabBar 文案兜底：pages.json 的 `%tabBar.xxx%` 由原生层解析，
   // 解析不到会回落英文（鸿蒙踩过）。切 tab 后原生可能重新渲染一遍文案 ⇒ 这里再下发一次。
   syncTabBarText()
+}
+
+/**
+ * 带失败提示的页面跳转（navigateTo）。
+ *
+ * ⚠️ 为什么不让它静默失败：
+ *   `uni.navigateTo` 失败时 App 端只在控制台打一行 `navigateTo:fail`，
+ *   **界面上没有任何反馈** ⇒ 用户看到的就是「点了没反应 / 点不开」，
+ *   既不知道发生了什么，也不知道该做什么。
+ *
+ *   典型触发场景（2026-12 加「关于 idoltrail」页时踩到）：
+ *   **新增页面后没有重新编译 / 没有重启基座** ⇒ 设备上的路由表里
+ *   还没有这个页面 ⇒ navigateTo 直接失败。此时包里根本没有目标页，
+ *   任何前端补救都无济于事，所以提示里要写明「重启 App 后重试」。
+ *
+ * 用法：把裸 `uni.navigateTo({ url })` 换成 `navigateToPage(url)`。
+ */
+export function navigateToPage(url: string, failMessage?: string): void {
+  uni.navigateTo({
+    url,
+    fail: () => {
+      let text = failMessage || ''
+      if (!text) {
+        try {
+          text = String(i18n.global.t('common.pageOpenFailed'))
+        } catch {
+          text = ''
+        }
+      }
+      // i18n 键解析失败会原样返回 key，别把 'common.pageOpenFailed' 显示给用户
+      if (!text || text === 'common.pageOpenFailed') {
+        text = '页面打开失败，请重启 App 后重试'
+      }
+      uni.showToast({ title: text, icon: 'none' })
+    },
+  })
 }
 
 /**

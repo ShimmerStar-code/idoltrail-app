@@ -189,7 +189,7 @@ $adb = "C:\Users\trunk\Downloads\HBuilder\HBuilderX\plugins\launcher-tools\tools
 实测输出（决定你能不能在服务端查到这次测试的数据）：
 
 ```
-https://api.idolact.cn/api/v1     ← 测试环境（.env.dev / .env.dev.local，DNS 指向 103.24.218.69）
+https://api.idolact.cn/api/v1     ← 测试环境（.env.dev / .env.dev.local，DNS 指向 47.113.177.46）
 https://api.idoltrail.com/api/v1  ← 生产 v2 隔离栈（.env.prod）
 ```
 
@@ -213,7 +213,7 @@ Start-Sleep -Seconds 10
 前置约定：
 - `$adb` / `$exe` 见 §1.4 / §2.2
 - 设备已唤醒、App 已启动（§3.4）
-- 服务端核对用测试服 `103.24.218.69`（**可写可改**）；
+- 服务端核对用测试服 `47.113.177.46`（**可写可改**）；
   `47.94.165.221` 是线上正式机，**只读**，只允许 `ls/cat/docker ps/curl` 这类只读探测
 
 | # | 功能点 | 设备动作 | 断言（`device ui` 看得到什么） | 服务端核对 |

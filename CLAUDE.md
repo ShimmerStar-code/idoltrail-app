@@ -880,7 +880,7 @@ src/
 | `.env` | 否 | **不是给 Vite 用的**，是 uniCloud 云函数的环境变量（见下） |
 
 ```bash
-VITE_API_BASE_URL=https://api.idolact.cn/api/v1     # .env.dev：**测试环境**（DNS 指向 103.24.218.69，
+VITE_API_BASE_URL=https://api.idolact.cn/api/v1     # .env.dev：**测试环境**（DNS 指向 47.113.177.46，
                                                 #   Caddy 自动签发 Let's Encrypt 证书）；必填，
                                                 #   生产构建缺失或指向 localhost 会 fail build
 VITE_API_BASE_URL=https://api.idoltrail.com/api/v1  # .env.prod：生产 v2 隔离栈
@@ -939,7 +939,7 @@ Vite 也会加载该文件，但只取 `VITE_` 前缀，而这些变量没有该
 
 ## 隐调试页（调试面板）
 
-真机联调时需要把 App 指向**测试环境**（`https://api.idolact.cn`，DNS 指向 103.24.218.69）。
+真机联调时需要把 App 指向**测试环境**（`https://api.idolact.cn`，DNS 指向 47.113.177.46）。
 入口是隐藏的（「关于我们」页连点 5 次版本号）。
 
 > ⚠️ **2026-12 口径变更**：「切换后端地址」的能力**不再区分构建模式** ——
@@ -1026,13 +1026,13 @@ ALLOW_DEBUG_IN_RELEASE=1 cli pack --project . --platform android ...  # 云打�
 - 换服务器后旧 token 不被认可 ⇒ 调试面板提供「清除登录态」（调试版才有）。
 - 切到 `https://api.idolact.cn/api/v1`（测试环境域名，HTTPS + 自动续期证书）
   是**默认路径**，不再依赖 DCloud 打包模板放开明文 HTTP。
-  真要填 `http://103.24.218.69:8081/api/v1` 这种明文 IP 地址才需要那项放开。
+  真要填 `http://47.113.177.46:8081/api/v1` 这种明文 IP 地址才需要那项放开。
 - ⚠️ **误触风险**（已知取舍）：连点 5 次版本号即可切到任意地址，
   正式用户也能做到。上架前评估是否要再加一道二次确认。
 
 ## 后端
 
-Go 服务在 `../idoltrail-server`，当前对接的测试环境为 `103.24.218.69`（香港，**全 Docker 化**，无 systemd 单元、无裸二进制部署），对外域名 `https://api.idolact.cn`（DNS 指向该机，TLS 由 Caddy 自动签发）。部署一律走 `../idoltrail-server/deploy/test-server.sh` 或打 `dev-v*.*.*` 标签触发 GitHub Actions；服务器信息、部署方式、回滚步骤见 `../idoltrail-server/DEPLOY.md`；业务与 API 规范见同目录 `CLAUDE.md`。
+Go 服务在 `../idoltrail-server`，当前对接的测试环境为 `47.113.177.46`（香港，**全 Docker 化**，无 systemd 单元、无裸二进制部署），对外域名 `https://api.idolact.cn`（DNS 指向该机，TLS 由 Caddy 自动签发）。部署一律走 `../idoltrail-server/deploy/test-server.sh` 或打 `dev-v*.*.*` 标签触发 GitHub Actions；服务器信息、部署方式、回滚步骤见 `../idoltrail-server/DEPLOY.md`；业务与 API 规范见同目录 `CLAUDE.md`。
 
 一键登录的手机号换出链路横跨两端（App → 本服务 → uniCloud 云函数），改任一侧都要同步另一侧，密钥必须三处一致。
 
@@ -1056,7 +1056,7 @@ Go 服务在 `../idoltrail-server`，当前对接的测试环境为 `103.24.218.
 
 | 主机 | 定位 | 允许的操作 |
 |------|------|-----------|
-| `103.24.218.69`（香港） | **测试服务器**（对外域名 `api.idolact.cn` / `admin.idolact.cn`） | 可部署、可改代码、可重启服务 |
+| `47.113.177.46`（香港） | **测试服务器**（对外域名 `api.idolact.cn` / `admin.idolact.cn`） | 可部署、可改代码、可重启服务 |
 | `47.94.165.221`（阿里云） | **线上正式服务器** | **仅只读排查** |
 
 `47.94.165.221` 同时是 `idoltrail.com` / `apitest.idoltrail.com` / `admintest.idoltrail.com` 的解析目标，承载生产流量与生产数据库。
@@ -1076,7 +1076,21 @@ Go 服务在 `../idoltrail-server`，当前对接的测试环境为 `103.24.218.
 
 > 已发生过一次误部署：admin-web 曾按 `../idoltrail-admin-web/scripts/upload-and-deploy.sh` 里的 `SERVER="47.94.165.221"` 被部署到正式机（该脚本会清空并覆盖 `/home/dev/idoltrail-admin`），已从备份 `/home/dev/idoltrail-admin.bak.<ts>` 回滚。**不要照搬脚本里的主机常量，先确认该主机定位。**
 
-测试前端 admin-web 部署在 **`103.24.218.69`** 的容器 `idoltrail-admin`（nginx:alpine，站点文件 `/home/dev/idoltrail-admin`，`/api/`、`/static/` 反代 `idoltrail-backend-api:8081`），对外入口 **`https://admin.idolact.cn/`**（Caddy 按 Host 分流，TLS 自动签发），连的是 69 的后端。
+> ⚠️ **该脚本已于 2026-12 删除**（它按「宿主级 nginx」预检，与现在的容器化测试机拓扑脱节，
+> 失败提示还会诱导人装第二个 nginx 去抢 80 端口）。
+> **admin-web 的发布一律走 CI**（`deploy-dev.yml` → `scripts/install-test-site.sh`）。
+
+测试前端 admin-web 部署在 **`47.113.177.46`** 的容器 `idoltrail-admin`（nginx:alpine，站点文件 `/home/dev/idoltrail-admin`，`/api/`、`/static/` 反代 `idoltrail-backend-api:8081`），对外入口 **`https://admin.idolact.cn/`**（Caddy 按 Host 分流，TLS 自动签发），连的是 69 的后端。
+
+> ⚠️ **2026-12-18 测试机已更换**：测试环境由 `103.24.218.69` 换到 `47.113.177.46`
+> （下文沿用的「69」这个简称现在指的是新机）。
+> ⚠️ **换机只同步了 admin-web 单仓**，下面这些必须人工确认，否则会出现
+> 「后台写的库 ≠ App 读的库」这种极难定位的问题：
+> ① GitHub secret `TEST_SERVER_HOST` 是否已改；
+> ② `admin.idolact.cn` / `api.idolact.cn` 的 A 记录是否都指向新机；
+> ③ 旧机是否已下线。
+> ⇒ 服务端仓与 App 仓的部署脚本（`deploy/test-server.sh`、`docker-compose.test.yml`、
+> `deploy/Caddyfile.test`）**都是按旧机写的，新机是否一致尚未核对**。
 
 v2 隔离环境的 admin-web 部署在同机的 v2 vhost（`https://admin.idoltrail.com/` 为后台主入口，`https://api.idoltrail.com/` 根路径也挂同一份，站点文件 `/home/dev/idoltrail-admin-v2/`，`/api/` 反代 `idoltrail-backend-api2`），连的是 v2 隔离库。
 
@@ -1285,6 +1299,63 @@ uni build -p app-harmony --mode=prod
 - App 端「清空全部消息」依赖后端新接口 `DELETE /notifications`，
   **后端没部署前该按钮会失败并回滚**（不会丢数据）。发布顺序见
   **[`docs/message-push.md`](docs/message-push.md)**。
+
+## 开票提醒（场次开售时间 + 站内/系统推送 + 本机闹钟）
+
+一条活动可以有**多轮开票**（预售 / 补票 / 二次开售）。开票时间挂在**场次**上。
+
+### 数据与口径
+
+| 层 | 位置 | 说明 |
+|---|---|---|
+| 表 | `event_session_sales`（migration 0120） | `local_minute` = **场馆当地时间** `YYYY-MM-DD HH:mm`；`sale_at` = UTC Unix 秒（调度用） |
+| 时区 | 服务端 `timezone.ForPlace(place_id, country, city)` | 场馆当地时间 → 绝对时刻；跨时区活动不偏移 |
+| 载荷 | `SubmissionSessionPayload.sale_times` | **session 级**的 `[]string`，与 `sessions[].times[]`（演出时间点）**不是一回事** |
+| 通知类型 | `ticket_sale_reminder` | 站内 + 系统推送 + 本机闹钟共用 |
+
+⚠️ **本地时间 ↔ 绝对时刻必须双向写清**：
+`local_minute` 是给运营/用户看的墙上时间，`sale_at` 是给调度用的绝对时刻。
+两者**不经过设备时区**（App 端 `ticketAlarmPlan` 只用 `sale_at`）。
+
+### 服务端的两轮提醒与可靠性
+
+- 触发时刻：开票前 **24 小时**（`day_done`）与 **1 小时**（`hour_done`）。
+- ⚠️ **站内信与系统推送的完成标记是分开的**（2026-12-18 上线前修）：
+  | 列 | 含义 | 何时写 |
+  |---|---|---|
+  | `day_done` / `hour_done` | 站内信**已写入** | 与写站内信**同一事务** ⇒ 天然不重复 |
+  | `day_pushed` / `hour_pushed` | 系统推送**已外发** | 外发**完成之后**写 |
+  ⇒ 进程在「站内信已写」与「推送已发出」之间挂掉时，`*_pushed` 仍是 false，
+  下一轮 worker 的 `retryPending` 会**只重发推送**（不重写站内信）。
+  ⇒ 改这两个字段的语义前先读 `internal/repository/ticket_reminder.go` 的注释。
+- 触发窗口容差 **10 分钟**（`saleTolerance`）：窗口 `[end-10min, end]` **只向后延、不提前**
+  （`end = now + lead`）⇒ worker 抖动漏跑一分钟不会永久错过，也不会提前打扰。
+
+### 本机闹钟（UTS 插件 `uts-sale-alarm`）
+
+- App 端入口：`src/utils/ticketAlarms.ts`
+  （`setAlarmOwner(uid)` / `syncTicketAlarms()` / `clearTicketAlarms()` / `openAlarmSettings()`）。
+- ⚠️ **排程窗口必须 ≥ 1 天**（服务端 `alarmWindow = 24h`）：
+  设备闹钟要**提前排好**，App 关闭后系统闹钟才会响。
+  若后端只在「开票前 5 分钟内」才把这轮开票发给设备，
+  用户必须**恰好在那 5 分钟内打开过 App**，闹钟才排得上 ⇒ 功能形同虚设。
+- 三端实现与条数上限：
+  | 端 | 实现 | 上限 | 权限 |
+  |---|---|---|---|
+  | Android | `AlarmManager.setAlarmClock`（无精确闹钟权限时降级 `setAndAllowWhileIdle`） | 100 | `SCHEDULE_EXACT_ALARM`（**特殊权限**，要去设置授权）+ `RECEIVE_BOOT_COMPLETED`；`POST_NOTIFICATIONS` 在 `src/manifest.json` |
+  | 鸿蒙 | `reminderAgentManager.publishReminder`（`REMINDER_TYPE_TIMER`） | 30 | `ohos.permission.PUBLISH_AGENT_REMINDER`（在 `harmony-configs/entry/src/main/module.json5`） |
+  | iOS | AlarmKit（iOS 26+），回落 `UNUserNotificationCenter` | 64 | 系统通知授权 |
+- 状态值：`ok` / `partial`（超出上限）/ `permission`（缺精确闹钟权限）/ `error` / `notification`（iOS 走本地通知）。
+  `src/pages/profile/notifications.vue` 按状态给对应文案与「去授权 / 同步」按钮。
+- ⚠️ **iOS 的原生混编绑定方式尚未验证**（本机无 macOS，跑不了 iOS 云打包）：
+  上架 iOS 前必须先做一次 iOS 云打包，确认 `TicketSaleNative` 能被链接。
+
+### 守卫
+
+- `npm run check:ticket-alarms`（`scripts/check-ticket-alarms.mjs`）校验
+  `src/utils/ticketAlarmPlan.ts` 的时刻计算（提前 5 分钟、去重、已过期不排）。
+  **已串进 `build:app` / `build:app:debug` / `build:app-android` / `build:app-ios`**。
+
 
 ## 用户情报上传（快速上报 / 结构化上报 / 信息修正）
 
@@ -1500,20 +1571,38 @@ App 的情报向导在「场次数据」步多了一块**购票入口**（名称
   没选场馆时城市才可手选。
   挑场馆时城市是从**搜索命中的 `city`** 带出来的（服务端保证命中带 `city`/`city_id`，
   索引陈旧时会现查 MySQL 补）。
-- ⚠️ **场次名不再手填**（2026-12-13）：由城市名推导
-  （`session_name = city_label || city`，提交时算，见 `toPayloadSession`）。
-  用户认知里「上海那一场」就是场次名；给一个独立输入框只会让人分不清它和「城市」
-  的区别（填错了也不知道）。`DraftSession` 里不再有 `session_name` 字段，
-  老草稿残留的值会被忽略。
-  ⇒ **场次卡的标题也是城市名**（不是「场次名 1」/「场次 1」——
-  那是数据库的自增序号，对用户毫无意义）。
-- ⚠️ **结束时间不再手填**（2026-12-13）：只填「开始时间 + 时长」，
-  时长默认 **120 分钟**（绝大多数演出就是两小时左右），用 picker 选
-  （60/90/120/150/180/240，见 `src/utils/sessionTime.ts` 的 `SESSION_DURATION_OPTIONS`）。
-  结束时间在**客户端推算**（`endTimeFromDuration(start, duration)`），
-  载荷里仍然只送 `start_time` / `end_time`（HH:mm）⇒ **服务端契约不变**。
-  草稿里存的是 `duration`（分钟），老草稿存的 `end_time` 在恢复时换算
-  （`durationFromTimes`，换算不出就用 120）。
+- ⚠️ **场次名默认由城市名推导，但允许改写**（2026-12-13 起只读 → **2026-12-18 改为可改**）：
+   提交时 `session_name = 草稿里的 session_name || city_label || city`
+   （见 `src/utils/submissionSession.ts` 的 `toPayloadSession`）。
+   用户认知里「上海那一场」就是场次名；但巡演时「第 1 场 / 第 2 场」这类**分场名**
+   是真实需求（同一城市多场），只给城市名会全部撞名 ⇒ 允许**选填**改名，
+   留空则回落城市名（老草稿里残留的 `session_name` 也会被用上）。
+   ⇒ **场次卡的标题仍然是城市名**（不是「场次名 1」/「场次 1」——
+   那是数据库的自增序号，对用户毫无意义）；改名入口是卡片里的可编辑字段。
+- ⚠️ **结束时间默认按时长推算，但允许改写**（2026-12-18）：
+   默认仍是「开始时间 + 时长」（时长 picker，60/90/120/150/180/240，
+   见 `src/utils/sessionTime.ts` 的 `SESSION_DURATION_OPTIONS`），
+   结束时间在**客户端推算**（`endTimeFromDuration(start, duration)`），
+   载荷里仍然只送 `start_time` / `end_time`（HH:mm）⇒ **服务端契约不变**。
+   ⇒ 新增 `DraftSessionTime.end_override`：用户手填的结束时间**优先**于推算值
+   （`toPayloadSession` 里 `tm.end_override || endTimeFromDuration(...)`）。
+   清空「散场时间」即回到按时长推算。
+   ⚠️ `end_override` 只在**信息修正**模式出现（向导模式 `fields` 为空 ⇒ 全字段表单，
+   修正模式 `fields` 非空 ⇒ 只显示勾选的字段）。
+- ⚠️ **入场时间（`door_time`）**（2026-12-18 新增）：可选字段，
+   载荷 `times[].door_time`（HH:mm），服务端 `event_times.door_time` 落库 ✓。
+   同样只在信息修正模式出现。
+- ⚠️ **开票时间（`sale_times` / `sale_slots`）**（2026-12-18 新增）：
+   - 向导模式：`SaleSlotsEditor`（`src/components/SaleSlotsEditor/index.vue`）填
+     `sale_slots[] = {date, time}`，提交时转成 `sale_times[] = 'YYYY-MM-DD HH:mm'`
+     （**场馆当地时间**，字符串不经设备时区转换），见 `utils/submissionSession.ts` 的
+     `saleMinutes()`；
+   - 信息修正模式：`correction/index.vue` 用同一个 `SaleSlotsEditor`，
+     提交时 `values.sale_times = saleMinutes(...).join(',')`（逗号分隔，服务端同口径 ✓）；
+   - 校验：`saleIssue()` 拦「格式不全」与「同一场次内重复」（正则要求补零 `HH:mm`）；
+   - 载荷字段名是 **`sale_times`**（不是 `sale_slots`）⇒ 与服务端
+     `SubmissionSessionPayload.SaleTimes` 一致；
+   - 服务端会按**场馆时区**（`timezone.ForPlace`）把当地时间解析成绝对时刻存储。
 - ⚠️ **时间点以日期为主**：标题行直接写日期（没选写「未选日期」），
   **不再用「第 N 天」**（「第几天」同样是数据库的自增序号）。
 - ⚠️ **参演偶像只能从库里选**（2026-12-13）：
@@ -1794,5 +1883,22 @@ CI 与发版流程见 **[DEPLOY.md](./DEPLOY.md)**：普通推送只构建与测
    包名与正式签名登记、商户号绑定、支付证书配置及真机验收。
 5. 一键登录依赖 3 件外部条件，缺一则入口静默消失（不会崩，但功能等于没上线）：
    DCloud 后台已为 `__UNI__F1F9279` 开通一键登录服务、云函数 `univerify-exchange`
-   已上传并 URL 化、后端已填 `UNIVERIFY_*`。真机验证必须用**含 OAuth 模块的基座或云打包**，
+   已上传并 URL化、后端已填 `UNIVERIFY_*`。真机验证必须用**含 OAuth 模块的基座或云打包**，
    且设备处于移动数据下。
+6. **开票闹钟的原生代码必须经云打包验证**（`src/uni_modules/uts-sale-alarm`）：
+   `npm run build:app` **只产 JS 资源、不编译 UTS 原生码** ⇒ 本地构建通过
+   **不代表** `TicketAlarmNative.kt` / `SaleTimers.ets` / `TicketSaleNative.swift`
+   被打进包。上架前必须各做一次 Android / 鸿蒙 / iOS 云打包，并确认：
+   ① 闹钟能被排上（通知管理页「同步」后状态为 `ok`）；
+   ② 到点真的响（Android 用 `AlarmManager.setAlarmClock`，鸿蒙用代理提醒）。
+   ⚠️ iOS 侧的 Swift 混编绑定方式**本机无法验证**（无 macOS）⇒ iOS 必须单独验证。
+7. **开票提醒依赖服务端 migration 0120 / 0121**：
+   表不存在时活动详情接口会 500 ⇒ **必须先发后端**（`pkg/migrator` 启动时自动执行）。
+   ⚠️ 0121 会改 `events` 表的索引，而该表挂着函数索引 `idx_events_score_start_func`
+   ⇒ 迁移必须按 `0114` 的三段式（先 DROP 函数索引 → 改表 → 原样重建）执行，
+   否则在 Percona MySQL 8.0 上报 1067 且**永久 crash-loop**。
+8. **隐私政策正文的「星光致谢墙」章节已随榜单改口径同步**（2026-12-18）：
+   榜单从「被收录的情报条数 / 名次」改成「发布的公开活动数」，**名次不再展示**。
+   改政策正文后必须跑 `npm run export:agreements`（服务端 `content.json` + 包内静态 HTML），
+   并用 `npm run check:agreements` 验证跨仓同源（该脚本现在**同时**校验
+   `../idoltrail-server` 与 `../idoltrail-server-main` 两个仓）。

@@ -7,7 +7,7 @@
  * all 桶同名不同义）。本脚本把「必须一致」从人工纪律变成机器保证：
  *
  *   1. idoltrail-app 与 idoltrail-wechat 的 src/constants/eventMeta.ts
- *      必须逐字节一致（两端无共享代码，靠手工核对过 MD5）。
+ *      必须统一换行符后逐字节一致（两端无共享代码，靠手工核对过 MD5）。
  *   2. 状态取值域：服务端 internal/pkg/enum/enum.go 是权威，
  *      App / Admin-web 的常量必须与之完全相等。
  *   3. 筛选桶名：服务端 internal/repository/event_status.go 是权威，
@@ -96,25 +96,21 @@ function expectEqualSet(label, actual, expected) {
   if (a !== b) fail(`${label}：\n  实际 [${a}]\n  规范 [${b}]`)
 }
 
-/* ── 1. App ↔ Wechat 共享文件逐字节一致 ──────────────────────────── */
+/* ── 1. App ↔ Wechat 共享文件统一换行符后逐字节一致 ──────────────────────────── */
 
 // 两端无共享代码、靠手工同步的文件清单。eventMeta.ts 是状态契约本体；
 // useEventStatus / sessionStatus 是徽章与过期判定的收敛实现（P1-3）。
 //
-// ⚠️ 允许**两端路径不同**（[app 路径, wechat 路径]）：
-//   sessionStatus 在小程序端被挪进了 pages/event 分包 ——
-//   它只被分包页面引用，留在 src/utils/ 会被微信扫描判成
-//   「主包内不应存在主包未使用的JS文件」（上传被拦）。
-//   内容仍必须**逐字节一致**，只是放的位置不同。
+// 按当前两端真实引用路径检查，内容必须一致。
 const PAIRED_FILES = [
   ['src/constants/eventMeta.ts', 'src/constants/eventMeta.ts'],
   ['src/composables/useEventStatus.ts', 'src/composables/useEventStatus.ts'],
-  ['src/utils/sessionStatus.ts', 'src/pages/event/utils/sessionStatus.ts'],
+  ['src/utils/sessionStatus.ts', 'src/utils/sessionStatus.ts'],
   ['src/utils/subscriptionVo.ts', 'src/utils/subscriptionVo.ts'],
 ]
 
 {
-  const h = s => createHash('md5').update(s).digest('hex')
+  const h = s => createHash('md5').update(s.replace(/\r\n/g, '\n')).digest('hex')
   const wechatRoot = path.resolve(root, '../idoltrail-wechat')
   if (existsSync(wechatRoot)) {
     for (const [appRel, wechatRel] of PAIRED_FILES) {

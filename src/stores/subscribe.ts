@@ -1,3 +1,4 @@
+import { syncTicketAlarms } from '@/utils/ticketAlarms'
 // 订阅 Pinia store。
 // 后端 P0 已上线，去掉所有 mock；按"id 集合 + 富列表"双轨：
 //
@@ -385,6 +386,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
         await subscriptionApi.subscribeArtist(id)
         promptXiaomiSubscribe()
       }
+      void syncTicketAlarms()
       trackSubscribe('artist', id, had ? 'unsubscribe' : 'subscribe', true)
       return !had
     } catch (e) {
@@ -437,6 +439,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
         await subscriptionApi.subscribeEvent(id)
         promptXiaomiSubscribe()
       }
+      void syncTicketAlarms()
       trackSubscribe('event', String(id), had ? 'unsubscribe' : 'subscribe', true)
       return !had
     } catch (e) {
@@ -466,6 +469,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
         await subscriptionApi.subscribeVenue(id)
         promptXiaomiSubscribe()
       }
+      void syncTicketAlarms()
       trackSubscribe('venue', id, had ? 'unsubscribe' : 'subscribe', true)
       return !had
     } catch (e) {

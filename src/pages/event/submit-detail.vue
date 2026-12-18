@@ -216,6 +216,10 @@
                 <view v-if="draft.event.artists.length" class="chip-list">
                   <view v-for="(a, i) in draft.event.artists" :key="i" class="chip">
                     <text class="chip-text">{{ a.artist_name }}</text>
+                    <picker mode="selector" :range="roleLabels" :value="Math.max(0, roleCodes.indexOf(a.role_type))"
+                      @change="a.role_type = roleCodes[Number($event.detail.value)]">
+                      <text class="chip-tag">{{ roleLabels[Math.max(0, roleCodes.indexOf(a.role_type))] }} ▾</text>
+                    </picker>
                     <!--
                       「重新选择」只在**老草稿**里出现（老版本允许在向导里
                       本地新建偶像，库里没有对应记录 ⇒ artist_id 为空）。
@@ -573,6 +577,7 @@ import { useI18n } from 'vue-i18n'
 import { onBackPress, onLoad, onHide } from '@dcloudio/uni-app'
 import PageLayout from '@/components/PageLayout/index.vue'
 import SubmitSteps from '@/components/SubmitSteps/index.vue'
+import { saleIssue, saleMinutes, toPayloadSession } from '@/utils/submissionSession'
 import SessionFieldCard from '@/components/SessionFieldCard/index.vue'
 import VenueFieldCard from '@/components/VenueFieldCard/index.vue'
 import ArtistFieldCard from '@/components/ArtistFieldCard/index.vue'
@@ -591,7 +596,6 @@ import { savePreviewSnapshot } from '@/utils/submissionPreview'
 import {
   DEFAULT_SESSION_DURATION,
   durationFromTimes,
-  endTimeFromDuration,
 } from '@/utils/sessionTime'
 import { EVENT_TYPE_OPTIONS } from '@/constants/eventMeta'
 import { GENRES } from '@/constants/genres'
@@ -607,13 +611,14 @@ import type {
   DraftVenue,
   DraftVenueRef,
   SubmissionPayload,
-  SubmissionSession,
   SubmissionTargetType,
 } from '@/types/submission'
 
 const { statusBarHeight } = getNavBarMetrics()
 const { t } = useI18n()
 const userStore = useUserStore()
+const roleCodes = ['PERFORMER', 'SPECIAL_GUEST', 'HOST']
+const roleLabels = computed(() => [t('submit.performer'), t('submit.specialGuest'), t('submit.hostRole')])
 
 const DRAFT_KEY_PREFIX = 'submission:draft:v2'
 /** 分区改造之前的老 key（只用于一次性搬迁） */
@@ -750,6 +755,8 @@ function emptySession(): DraftSession {
     city_label: '',
     country: '',
     venue_index: -1,
+    session_name: '',
+    sale_slots: [],
     address: '',
     // ⚠️ 默认「待定」而不是「售票中」：
     //   用户报的是一场还没开卖的演出，默认售票中会让活动的聚合有效态直接
@@ -1255,6 +1262,13 @@ function validateStep(): boolean {
           errors.sessionIndex = String(i)
           break
         }
+        const issue = saleIssue(s)
+        if (issue) {
+          errors.sessions = t('submit.' + issue, { n: no })
+          errors.step = errors.sessions
+          errors.sessionIndex = String(i)
+          break
+        }
         if (s.venue_index < 0 || s.venue_index >= draft.venues.length) {
           errors.sessions = t('submit.sessionVenueMissing', { n: no })
           errors.step = errors.sessions
@@ -1701,31 +1715,6 @@ async function openPreview() {
 
 /* ── 提交 ──────────────────────────────────────────────────────────── */
 
-function toPayloadSession(s: DraftSession): SubmissionSession {
-  return {
-    // 场次名：**由城市名推导**（表单里不再单独填）。
-    // ⚠️ 用户视角里「上海那一场」就是场次名；给一个独立输入框
-    //   只会让人分不清它和「城市」的区别。
-    session_name: (s.city_label || s.city || '').trim(),
-    address: s.address.trim() || undefined,
-    city: s.city,
-    country: s.country || '',
-    status: s.status || 'TBD',
-    venue_index: s.venue_index,
-    // ⚠️ 多个时间点：一场多日期（三晚连演 = 1 场 3 时间点），
-    //    与 event_sessions + event_times 的数据模型一致。
-    //    没填日期的时间点直接丢掉（服务端要求至少一个有效时间点）。
-    times: s.times
-      .filter((tm) => !!tm.date)
-      .map((tm) => ({
-        event_date: tm.date,
-        start_time: tm.start_time || undefined,
-        // 结束时间 = 开始时间 + 时长（客户端推算，服务端契约不变）。
-        end_time: endTimeFromDuration(tm.start_time, tm.duration) || undefined,
-      })),
-  }
-}
-
 /** 已备场馆 → 载荷里的 venues 清单（下标与场次的 venue_index 一一对应） */
 function toPayloadVenues() {
   return draft.venues.map((v) => ({
@@ -1935,7 +1924,9 @@ async function sharePartial() {
   const isSession = draft.target_type === 'event_session'
   const key = 'submission:partial:' + (userStore.user?.id || 0)
   const dates = draft.sessions.flatMap(s => s.times.map(tm => [s.city_label || s.city, tm.date].filter(Boolean).join(' ')))
-  const content = [draft.note, ...dates, draft.event.description].filter(Boolean).join('\n')
+  const sales = draft.sessions.flatMap(s => saleMinutes(s).map(minute =>
+    [s.session_name || s.city_label || s.city, t('submit.correctionField.event_session.sale_times'), minute].join(' ')))
+  const content = [draft.note, ...dates, ...sales, draft.event.description].filter(Boolean).join('\n')
   await setKv(key, {
     title: isSession ? draft.target.title : draft.event.title,
     topic: isSession ? 'session' : 'new',

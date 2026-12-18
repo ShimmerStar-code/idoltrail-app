@@ -20,6 +20,7 @@
       "@/uni_modules/uts-harmony-openurl": [
         "./src/types/harmony-openurl.d.ts"
       ],
+      "@/uni_modules/uts-sale-alarm": ["./src/types/uts-sale-alarm.d.ts"],
       "@/uni_modules/uts-calendar": [
         "./src/types/uts-calendar.d.ts"
       ]

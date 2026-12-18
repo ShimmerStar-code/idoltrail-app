@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-18 测试环境验收记录
+
+本次服务端与管理后台已部署到 47.113.177.46；App 是原生安装包，不作为测试机静态站部署。当前源码通过 type-check、活动契约、开票闹钟计划检查和 build:app。真机验收需使用含 uts-sale-alarm 和 uni-push 的自定义基座或云打包，并切换到 https://api.idolact.cn/api/v1。测试机当前未启用 uni-push，因此厂商推送与系统闹钟的设备行为尚无测试结论。
+
+---
+
 ## 1. 分发形态
 
 App 的安装包通过 GitHub Actions 调用 HBuilderX CLI 云打包，链路是：
@@ -26,7 +32,7 @@ DCloud 返回的临时地址不能直接录入后台，APK 必须先转存为永
 
 | 文件 | 入库 | 说明 |
 |------|------|------|
-| `.env.dev` | 是 | `VITE_API_BASE_URL=https://api.idolact.cn/api/v1`（**测试环境**域名，DNS 指向 103.24.218.69，TLS 由 Caddy 自动签发） |
+| `.env.dev` | 是 | `VITE_API_BASE_URL=https://api.idolact.cn/api/v1`（**测试环境**域名，DNS 指向 47.113.177.46，TLS 由 Caddy 自动签发） |
 | `.env.prod` | 是 | `VITE_API_BASE_URL=https://api.idoltrail.com/api/v1`（v2 隔离栈） |
 | `.env.dev.local` / `.env.prod.local` | 否 | 个人覆盖，优先级高于同名文件 |
 | `.env` | 否 | **不是给 Vite 用的**，是 uniCloud 云函数的环境变量（`UNIVERIFY_SECRET` / `UNIPUSH_SECRET`） |

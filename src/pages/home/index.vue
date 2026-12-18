@@ -8,7 +8,7 @@
   这是「安装后大量卸载」的主要成因之一。
 
   新版结构（自上而下）：
-    1. 城市行 + 友人帐 + 通知铃铛
+    1. 城市行 + 星火录 + 通知铃铛
     2. 搜索框（聚焦后展开历史 / 热门词面板）
     3. 区域 tab（本地/全国/全球）+ 排序胶囊 + 分类入口
     4. 个性化入口行（登录转化钩子）
@@ -35,7 +35,7 @@
             <image class="city-arrow" src="/static/icons/arrow-down.svg" mode="aspectFit" />
           </view>
           <view class="head-actions">
-            <!-- 友人帐入口：让用户从首页一眼就能进排行榜 -->
+            <!-- 星火录入口：让用户从首页一眼就能进排行榜 -->
             <view class="rank-btn" @click="goRanking">
               <image class="rank-btn__icon" src="/static/icons/rank_icon.svg" mode="aspectFit" />
               <text class="rank-btn__text">{{ t("home.ranking") }}</text>
@@ -1142,7 +1142,7 @@ function toggleNotifPanel() {
 function goEventList() {
   uni.navigateTo({ url: "/pages/event/list" });
 }
-/** 友人帐 */
+/** 星火录 */
 function goRanking() {
   uni.navigateTo({ url: "/pages/profile/ranking" });
 }
@@ -1220,7 +1220,7 @@ function goSubmit() {
   height: 12rpx;
   margin-left: 4rpx;
 }
-/* 右侧操作区：友人帐入口 + 通知铃铛 */
+/* 右侧操作区：星火录入口 + 通知铃铛 */
 .head-actions {
   display: flex;
   align-items: center;

@@ -1,15 +1,11 @@
-// 友人帐（GET /public/rankings）
-//
-// 榜单口径：按「被运营核实收录的情报条数」排序，每收录 1 条计 10 星币。
-// 星币（= 贡献值，同一个概念）是 App 里唯一的记分口径，只用于排名，不可兑换、不提现，
-// 文案里不要写成「赚星币」。
-// 昵称 / 头像会展示给其他用户 —— 对应的披露说明见隐私政策「四之二、关于友人帐」。
-
-/** 榜单周期：总榜（累计）/ 本月榜 / 本周榜 */
+// 星火录按当前公开、由用户原投稿创建的活动统计，每个活动只计一次。
 export type RankingPeriod = 'all' | 'month' | 'week'
 
 /** 榜单行 */
 export interface RankingItem {
+  published_count: number
+  latest_event_id: number
+  latest_event_title: string
   /** 名次，从 1 开始，连续无空洞 */
   rank: number
   /**
@@ -25,7 +21,7 @@ export interface RankingItem {
   nickname: string
   avatar_url: string
   gender: 0 | 1 | 2
-  /** 本期被收录的情报条数（排序依据） */
+  /** 兼容字段，同 published_count */
   adopted_count: number
   /** 本期记入的星币（每条 10 星币，仅用于排名） */
   star_coins: number
@@ -35,9 +31,10 @@ export interface RankingItem {
 
 /** 我的榜况 */
 export interface RankingMe {
+  published_count: number
   /** 本期名次；0 = 未上榜（本期还没有情报被收录） */
   rank: number
-  /** 本期收录条数 */
+  /** 兼容字段，同 published_count */
   adopted_count: number
   /** 本期记入的星币（仅用于排名） */
   star_coins: number

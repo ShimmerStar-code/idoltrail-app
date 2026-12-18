@@ -37,7 +37,7 @@ export type SubmissionTargetType = '' | 'event' | 'event_session' | 'artist' | '
 /** 单条上报记录 */
 export interface Submission {
   id: number
-  user_id: number
+  user_id: string
   title: string
   content: string
   /** 海报图 URL 数组；快速上报最多 3 张，结构化上报最多 9 张 */
@@ -137,6 +137,7 @@ export interface SubmissionVenue {
 
 /** 一个场次 */
 export interface SubmissionSession {
+  sale_times?: string[]
   session_name: string
   address?: string
   city: string
@@ -355,6 +356,8 @@ export interface DraftVenueRef {
  *    C 端变成 3 个同名场次 tab —— 语义错了。
  */
 export interface DraftSessionTime {
+  door_time?: string
+  end_override?: string
   /** YYYY-MM-DD */
   date: string
   /** HH:mm，开演时间 */
@@ -377,13 +380,9 @@ export interface DraftSessionTime {
 
 /** 场次草稿 */
 export interface DraftSession {
-  /**
-   * 城市英文写法
-   *
-   * ⚠️ 场次名（session_name）**不再单独存**：由城市名推导
-   *   （提交时 session_name = city_label || city）。
-   *   老草稿里残留的 session_name 字段会被忽略。
-   */
+  session_name?: string
+  sale_slots?: Array<{ date: string; time: string }>
+  /** 城市英文写法 */
   city: string
   /** region.id */
   city_id: string

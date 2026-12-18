@@ -80,7 +80,7 @@ import { useI18n } from 'vue-i18n'
 import { onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { getEffectiveVersion } from '@/utils/agreementContent'
-import { goBackOrTab } from '@/utils/pages'
+import { goBackOrTab, navigateToPage } from '@/utils/pages'
 import { getLanguagePref, setLanguage, type LanguagePref } from '@/utils/locale'
 
 const userStore = useUserStore()
@@ -120,7 +120,7 @@ function chooseLanguage() {
 function goBack() { goBackOrTab('/pages/profile/index'); }
 const statusBarHeight = ref(20)
 onMounted(() => { statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 20 })
-function nav(url: string) { uni.navigateTo({ url }) }
+function nav(url: string) { navigateToPage(url) }
 
 // 协议版本取**当前生效版本**（服务端版本比包内新时以服务端为准），
 // 不用包内常量 —— 否则 App 已经拉到新政策，这里还显示旧版本号。

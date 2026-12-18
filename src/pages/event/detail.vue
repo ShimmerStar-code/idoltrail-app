@@ -140,8 +140,8 @@
               />
               <text class="card-type-text card-type-text--ellipsis">举办方：{{ d.organizer }}</text>
             </view>
-            <view v-if="!isPreview" class="card-attribution-row" @tap="goPublisher">
-              <image class="card-type-icon card-publisher-icon" src="/static/logo.png" mode="aspectFit" />
+            <view v-if="!isPreview || d.publisher" class="card-attribution-row" @tap="goPublisher">
+              <image class="card-type-icon card-publisher-icon" :src="publisher.id === PLATFORM_PUBLISHER_ID ? '/static/logo.png' : getUserAvatarSrc(publisher)" mode="aspectFill" />
               <text class="card-type-text card-type-text--ellipsis">发布者：{{ publisher.nickname }}</text>
               <uni-icons type="right" size="12" color="#777" />
             </view>
@@ -348,6 +348,21 @@
                 <text class="dtxt">{{
                   formatCityCountry(currentSession.city, currentSession.country) || "待定"
                 }}</text>
+              </view>
+
+              <view v-if="currentSession.sale_times?.length" class="detail-row detail-row--times">
+                <view class="detail-icon-wrap">
+                  <image class="dico-img" src="/static/detail_icon/date.svg" mode="aspectFit" />
+                </view>
+                <view class="stime-list">
+                  <text class="stime-local-label">开票时间（场馆当地时间）</text>
+                  <text v-for="sale in currentSession.sale_times" :key="sale" class="stime-row">{{ sale }}</text>
+                  <text v-if="!['CANCELLED', 'ENDED'].includes(currentSession.status)" class="stime-local-label">
+                    订阅活动、参演偶像或本场馆后，开票前 1 天、1 小时推送，前 5 分钟由已授权的设备提醒。
+                  </text>
+                  <text v-if="alarmStatus === 'permission' && !['CANCELLED', 'ENDED'].includes(currentSession.status)"
+                    class="alarm-settings-link" @tap="openAlarmSettings">允许精确闹钟，避免提醒延迟 ›</text>
+                </view>
               </view>
 
               <!-- 时间列表：点击打开场次日历（看今天在哪、这场活动哪天演） -->
@@ -622,8 +637,9 @@
 import PageLayout from "@/components/PageLayout/index.vue";
 import SessionCalendar from "@/components/SessionCalendar/index.vue";
 import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
-import { getArtistAvatarSrc } from "@/utils/avatar";
+import { getArtistAvatarSrc, getUserAvatarSrc } from "@/utils/avatar";
 import { useEventStore } from "@/stores/event";
+import { alarmStatus, openAlarmSettings } from "@/utils/ticketAlarms";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
 import { useNotificationStore } from "@/stores/notification";
@@ -963,7 +979,12 @@ onLoad(async (options) => {
     try {
       const draft = await readPreviewSnapshot();
       if (draft) {
-        previewDetail.value = buildPreviewDetail(draft);
+        const preview = buildPreviewDetail(draft);
+        if (draft.target_type === "event" && userStore.user) {
+          const { id, nickname, avatar_url } = userStore.user;
+          preview.publisher = { id: String(id), nickname: nickname || "热心粉丝", avatar_url };
+        }
+        previewDetail.value = preview;
         return;
       }
       // 没有快照（直接打开预览路由）⇒ 按普通详情页处理，但 id 缺失会提示
@@ -2236,6 +2257,11 @@ const noticeItems = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 8rpx;
+}
+.alarm-settings-link {
+  font-size: 24rpx;
+  color: #ad3968;
+  padding: 8rpx 0;
 }
 .stime-local-label {
   color: #666;

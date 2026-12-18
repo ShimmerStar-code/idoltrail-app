@@ -17,6 +17,7 @@ export interface SocialLink {
 export interface PublicUserStats {
   /** 被收录的情报总数（总榜口径） */
   adopted_count: number
+  published_count: number
   /**
    * 上传过的情报总数（含待审核、含被驳回）。
    *
@@ -43,6 +44,7 @@ export interface PublicUserStats {
 
 /** 一条贡献 = 一个被收录的演出 */
 export interface PublicContribution {
+  is_publisher?: boolean
   id: number
   event_id: number | null
   title: string

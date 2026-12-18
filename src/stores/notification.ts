@@ -1,3 +1,4 @@
+import { syncTicketAlarms, clearTicketAlarms } from '@/utils/ticketAlarms'
 // Pinia store：通知状态管理（未读数 + 通知列表）
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
@@ -460,6 +461,8 @@ export const useNotificationStore = defineStore('notification', () => {
     settings.value.pushEnabled = enabled
     try {
       await notificationApi.updatePushEnabled(enabled)
+      if (enabled) void syncTicketAlarms()
+      else clearTicketAlarms()
     } catch {
       settings.value.pushEnabled = prev
       throw new Error('更新失败，请重试')
@@ -472,6 +475,10 @@ export const useNotificationStore = defineStore('notification', () => {
     settings.value.pushTypes[type] = enabled
     try {
       await notificationApi.updatePushTypes({ [type]: enabled } as NotificationTypeSettings)
+      if (type === 'ticket_sale_reminder') {
+        if (enabled) void syncTicketAlarms()
+        else clearTicketAlarms()
+      }
     } catch {
       settings.value.pushTypes[type] = prev
       throw new Error('更新失败，请重试')
@@ -497,6 +504,7 @@ export const useNotificationStore = defineStore('notification', () => {
    * 重置成第 1 页会让滚动位置与内容错位。消息页自己在 onShow 时决定要不要重拉。
    */
   async function refreshAfterPush() {
+    void syncTicketAlarms()
     const jobs: Promise<unknown>[] = [fetchUnreadCount()]
     if (panelList.value.length > 0) jobs.push(fetchPanelList())
     await Promise.all(jobs)

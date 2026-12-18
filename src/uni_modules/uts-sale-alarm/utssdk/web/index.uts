@@ -1,0 +1,2 @@
+export function replaceAlarms(json: string, done: (status: string) => void): void { done('unsupported') }
+export function openAlarmSettings(): void {}

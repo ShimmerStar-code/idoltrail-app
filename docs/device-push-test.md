@@ -160,7 +160,7 @@
 adb shell "grep -o -E 'https?://[a-zA-Z0-9.:/_-]*api[a-zA-Z0-9.:/_-]*' \
   /storage/emulated/0/Android/data/io.dcloud.HBuilder/apps/HBuilder/www/app-service.js | sort -u"
 # => http://localhost:8081/api/v1        ← env.ts 的 FALLBACK_BASE_URL（兜底，正常不生效）
-# => https://api.idolact.cn/api/v1       ← .env.dev 的真实取值（测试环境，DNS 指向 103.24.218.69）
+# => https://api.idolact.cn/api/v1       ← .env.dev 的真实取值（测试环境，DNS 指向 47.113.177.46）
 ```
 
 **后果**：设备上的 App 打的是 `.env.dev` 指向的那一套数据。
@@ -223,7 +223,7 @@ BACK 取消后走短信验证码即可，**不影响**短信路径。
 
 | # | 环节 | 证据 |
 |---|------|------|
-| 1 | 明文 HTTP 到后端可用 | view 层 XHR 打 `http://103.24.218.69:8081/...` 返回后端 404（说明请求到达） |
+| 1 | 明文 HTTP 到后端可用 | view 层 XHR 打 `http://47.113.177.46:8081/...` 返回后端 404（说明请求到达） |
 | 2 | 首页数据加载 | 首页渲染出深圳 5 个活动（`event-card`），城市 IP 定位失败不影响列表 |
 | 3 | 短信登录 | profile 页从「点击登录」变为「用户_8000」，LoginModal 关闭 |
 | 4 | **取 2.0 cid** | `[push] getPushClientId 成功 {"keys":["cid","errMsg"]}` |

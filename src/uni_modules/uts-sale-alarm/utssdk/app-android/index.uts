@@ -1,0 +1,9 @@
+import { TicketAlarmNative } from 'uts.sdk.modules.utsSaleAlarm'
+
+export function replaceAlarms(json: string, done: (status: string) => void): void {
+  done(TicketAlarmNative.replace(json))
+}
+
+export function openAlarmSettings(): void {
+  TicketAlarmNative.openSettings()
+}

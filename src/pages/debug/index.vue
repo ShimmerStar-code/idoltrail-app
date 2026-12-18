@@ -121,7 +121,7 @@ import { useUserStore } from '@/stores/user'
  *     （VITE_DEBUG_ENABLED，.env.dev=true / .env.prod=false）。
  */
 
-/** 预设地址：生产 v2 隔离栈 / 测试环境（香港，DNS 指向 103.24.218.69） */
+/** 预设地址：生产 v2 隔离栈 / 测试环境（香港，DNS 指向 47.113.177.46） */
 const PRESET_PRODUCTION = 'https://api.idoltrail.com/api/v1'
 const PRESET_TEST = 'https://api.idolact.cn/api/v1'
 

@@ -159,6 +159,7 @@ export const CORRECTION_FIELDS: Record<CorrectionScope, CorrectionFieldDef[]> = 
   ],
   event_session: [
     { field: 'session_name', kind: 'text', maxLength: 100 },
+    { field: 'sale_times', kind: 'text' },
     { field: 'date', kind: 'date' },
     { field: 'start_time', kind: 'time' },
     { field: 'end_time', kind: 'time' },

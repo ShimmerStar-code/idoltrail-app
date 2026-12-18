@@ -11,9 +11,12 @@ import type {
   NotificationSettings,
   NotificationType,
   NotificationTypeSettings,
+  TicketSale,
 } from '@/types/notification'
 
 export const notificationApi = {
+  ticketAlarms: () => request<TicketSale[]>('/notifications/ticket-alarms', { silent: true }),
+
   /** 分页获取通知列表；type 非空时只返回该类型（消息页的类型筛选） */
   list: (page = 1, page_size = 20, type?: NotificationType | '') =>
     request<NotificationListEnvelope>('/notifications', {
@@ -76,6 +79,7 @@ export const notificationTypeLabel: Record<NotificationType, string> = {
   event_removed: '活动移除',
   new_event:     '新活动',
   info_change:   '信息变更',
+  ticket_sale_reminder: '开票提醒',
   session_change: '场次变更',
   submission_result:   '投稿结果',
   subscription_result: '订阅回执',
@@ -93,6 +97,7 @@ export const notificationTypeColor: Record<NotificationType, string> = {
   event_removed: 'rgba(255,156,171,1)',
   new_event:     'rgba(128,219,121,1)',
   info_change:   'rgba(180,162,255,1)',
+  ticket_sale_reminder: 'rgba(255,196,120,1)',
   session_change: 'rgba(151,217,216,1)',
   submission_result:   'rgba(180,162,255,1)',
   subscription_result: 'rgba(151,217,216,1)',
