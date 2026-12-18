@@ -81,8 +81,6 @@ export const notificationTypeLabel: Record<NotificationType, string> = {
   info_change:   '信息变更',
   ticket_sale_reminder: '开票提醒',
   session_change: '场次变更',
-  // 历史类型（0120 旧开票提醒方案）：服务端已不再产生，仅供旧消息显示标签
-  ticket_reminder: '开票提醒',
   submission_result:   '投稿结果',
   subscription_result: '订阅回执',
   announcement:        '平台公告',
@@ -101,8 +99,6 @@ export const notificationTypeColor: Record<NotificationType, string> = {
   info_change:   'rgba(180,162,255,1)',
   ticket_sale_reminder: 'rgba(255,196,120,1)',
   session_change: 'rgba(151,217,216,1)',
-  // 历史类型（0120 旧开票提醒方案）：与现行开票提醒同色
-  ticket_reminder: 'rgba(255,196,120,1)',
   submission_result:   'rgba(180,162,255,1)',
   subscription_result: 'rgba(151,217,216,1)',
   announcement:        'rgba(255,196,120,1)',

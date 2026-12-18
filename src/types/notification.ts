@@ -59,12 +59,6 @@ export type NotificationType =
   | 'new_event'      // 新活动
   | 'info_change'    // 活动信息变更
   | 'session_change' // 场次变更（新增/取消场次或演出时间点）
-  // ── 历史类型（只读兼容）─────────────────────────────────────────
-  // ⚠️ 'ticket_reminder' 是服务端 0120 旧开票提醒方案（单开票时刻 + 60/30 分钟）
-  //    留下的历史通知类型。新方案用 'ticket_sale_reminder'（多轮 + 24h/1h），
-  //    服务端已删除旧类型登记，**不会再产生**该类型的通知。
-  //    这里保留仅为让库里已存在的旧消息在消息中心显示正常标签（而不是空白）。
-  | 'ticket_reminder'
   // ── 用户自身行为产生的消息（2026-11 新增）────────────────────
   | 'submission_result'   // 投稿审核结果
   | 'subscription_result' // 订阅 / 退订回执（**仅站内**，不外发）
@@ -114,7 +108,4 @@ export const DEFAULT_NOTIFICATION_TYPES: NotificationTypeSettings = {
   subscription_result: true,
   announcement: true,
   security_alert: true,
-  // 历史类型：仅占位满足 Record 全量，**不在通知设置页展示、也不会上行**
-  //（提交开关时按 pages/profile/notifications.vue 的 TYPE_LIST 白名单构造）。
-  ticket_reminder: true,
 }

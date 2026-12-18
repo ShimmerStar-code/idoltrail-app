@@ -235,9 +235,6 @@ const pushTypes = ref<Record<NotificationType, boolean>>({
   subscription_result: true,
   announcement: true,
   security_alert: true,
-  // 历史类型（0120 旧开票提醒方案）：仅占位满足 Record 全量，
-  // 不在下方 TYPE_LIST 里展示，也不会随开关提交上行。
-  ticket_reminder: true,
 })
 /** 防并发：上一次切换还未落库时忽略后续点击 */
 const saving = ref(false)
