@@ -2,7 +2,7 @@
     "version" : "v1.0.0",
     "prompt" : "template",
     "title" : "服务协议和隐私政策",
-    "message" : "　　欢迎使用 idoltrail。请你务必审慎阅读、充分理解<a href=\"static/user-agreement.html\">《用户协议》</a>和<a href=\"static/privacy.html\">《隐私政策》</a>各条款，包括但不限于：为了更好的向你提供服务，我们需要收集你的手机号、设备标识等信息，用于账号登录与消息推送服务；位置信息仅在你主动点击定位并授权后获取，用于预选所在城市的演出活动。本应用使用的第三方 SDK 均在你点击同意之后才会初始化并读取上述信息。如果你同意，请点击下面按钮开始接受我们的服务。",
+    "message" : "　　欢迎使用 idoltrail。请阅读<a href=\"static/user-agreement.html\">《用户协议》</a>和<a href=\"static/privacy.html\">《隐私政策》</a>。我们使用手机号、设备标识提供登录和推送服务，仅在你主动定位并授权后获取位置信息。第三方 SDK 在你同意后才会初始化。<br/>　　你同意并订阅后，即使已退出应用，系统也可能通过自启动或关联启动唤醒后台组件，投递通知或恢复开票提醒。「系统推送通知」和「开票提醒」默认开启，可在「Me - 通用设置 - 推送设置」关闭。详情见隐私政策「二之一」。",
     "buttonAccept" : "同意并接受",
     "buttonRefuse" : "暂不同意",
     "hrefLoader" : "default",

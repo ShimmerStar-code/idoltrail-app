@@ -140,7 +140,7 @@ export function renderHtml(title, version, content) {
 <body>
   <h1>${escapeHtml(title)}</h1>
   <div class="ver">${escapeHtml(version)}</div>
-  <div class="doc">${escapeHtml(content)}</div>
+  <div class="doc">${escapeHtml(content).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')}</div>
 </body>
 </html>
 `
