@@ -316,7 +316,9 @@
     "quickapp" : {},
     "uniStatistics" : {
         "enable" : true,
-        "reportInterval" : "60"
+        "reportInterval" : "60",
+        "version" : "2",
+        "type" : "public"
     },
     "vueVersion" : "3",
     "locale" : "zh-Hans",
