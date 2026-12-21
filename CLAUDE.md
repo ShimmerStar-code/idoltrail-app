@@ -470,9 +470,21 @@ LoginModal 打开 → preLoginOneKey() 后台探测（成功才可能在勾选�
 6. 构建并部署生产官网 → 冒烟里「协议页与发布包逐字一致」通过才算完成
 7. 复验四处正文一致（发布日期 / 字节数 / 关键条款）
 
-> **官网发布必须 `--force-recreate` nginx**：站点目录是整份替换（inode 变了），
-> 而容器里的 bind mount 绑的是旧 inode；compose 配置没变时 `up -d nginx` 会 no-op，
-> 脚本全绿、冒烟也过，线上返回的还是上一版正文。已修进 `install-prod-site.sh`。
+> **官网发布用 `rsync` 保目录 inode，不要换目录**（2026-12-21 起）：
+> 站点目录 `/home/dev/idoltrail-web` 是被 nginx 容器 **bind mount** 的
+> （→ `/var/www/idoltrail-web`，ro）。**目录 inode 变了容器就还挂着旧目录** ——
+> 2026-10-28 踩过：脚本全绿、冒烟也过，线上返回的还是上一版正文
+> （发布包 36055 字节 vs 线上 29407 字节）。
+> 现在 `idoltrail-web/scripts/install-prod-site.sh` 改为
+> `rsync -a --delete` **同步目录内容**（目录 inode 不变）⇒ 容器 bind mount 继续有效
+> ⇒ **不需要重建容器、不需要改 vhost、不需要动 compose、不碰任何后端/数据库容器**。
+> 回滚：`cp -a /home/dev/.idoltrail-web.bak.<时间戳>/. /home/dev/idoltrail-web/`。
+>
+> ⛔ **旧版安装脚本的行为已在 2026-12-21 移除**，不要再照抄：
+> 它会重写 vhost 的 `/api/` 指向 `idoltrail-backend-api2`（该容器已停机，
+> 现网 vhost 早已切回 `idoltrail-backend-api1`）、修改 `fans-backend/docker-compose.yml`、
+> 并 `docker compose up -d --force-recreate nginx`（现网 `nginx-idoltrail` 是手工
+> `docker run` 起的、无 compose 标签 ⇒ compose 会把它删掉重建）。
 
 **商店审核的隐私政策 URL 只能是 `https://www.idoltrail.com/privacy`**：
 
@@ -1804,9 +1816,13 @@ python ..\serena\serena_mcp.py find \
 - **内置 serena MCP 的项目根是 monorepo 根**（不是本仓库），
   用它查本仓库文件时相对路径要带 `idoltrail-app/` 前缀；
   直连客户端默认按 cwd 自动探测仓根，路径不用加前缀。
-- 完整说明见 `../serena/README.md`（含各仓语言服务器对照表与故障排查表）；
-  server 仓另有一份早期副本 `../idoltrail-server/scripts/tools/serena_mcp.py`，
-  缺 `--agent-interface tools`，在 serena 2.x 下会报 `Unknown tool`，统一以 `../serena/` 为准。
+- 完整说明见 `../serena/README.md`（含各仓语言服务器对照表与故障排查表）。
+- ⚠️ **server 仓那份 `../idoltrail-server-main/scripts/tools/serena_mcp.py` 不是「早期副本」**
+  （2026-12-21 实测修正）：它是**另一套实现** —— 直连 MCP stdio 协议自己发 `tools/call`，
+  不走 `serena start-mcp-server` 子进程，因此**没有** `--agent-interface tools` 参数，
+  也**不会**报 `Unknown tool`（实测能正常调通 `get_symbols_overview`）。
+  两套都能用；`../serena/` 那份带 `--agent-interface tools`、参数更全，**优先用它**。
+  ⚠️ 它的路径是 `idoltrail-server-main`（不是 `idoltrail-server`）。
 
 ### Go 后端改动的验证
 
