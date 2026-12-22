@@ -153,11 +153,6 @@ export function notificationTargetUrl(msg: {
       return `/pages/artist/detail?id=${id}&source=notification`
     case 'place':
       return `/pages/place/detail?id=${id}&source=notification`
-    case 'city':
-      // 城市订阅回执：跳该城市的活动列表
-      // ⚠️ 之前没有 city 分支 ⇒ 落到 default「event」，
-      //   拿 region uuid 去跳活动详情（必然跳错）。
-      return `/pages/subscribe/city-events?id=${id}&source=notification`
     default:
       return `/pages/event/detail?id=${id}&source=notification`
         + (msg.changeId && /^[1-9]\d*$/.test(msg.changeId) ? `&changeId=${msg.changeId}` : "")

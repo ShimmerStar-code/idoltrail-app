@@ -750,7 +750,6 @@ const emptyTitle = computed(() => {
 const subCount = computed(
   () =>
     subscribeStore.subscribedArtistIds.size +
-    subscribeStore.subscribedCityIds.size +
     subscribeStore.subscribedEventIds.size,
 );
 const personalTitle = computed(() => {

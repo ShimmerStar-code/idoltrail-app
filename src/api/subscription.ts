@@ -4,7 +4,6 @@
 import { request } from '@/utils/request'
 import type {
   ArtistCardVO,
-  CityCardVO,
   EventCardVO,
   EventListEnvelope,
   PageEnvelope,
@@ -27,29 +26,6 @@ export const subscriptionApi = {
     request<PageEnvelope<EventCardVO>>('/subscriptions/artists/related-events', {
       method: 'GET', data: { page, page_size },
     }),
-
-  // ── 城市 ──
-  myCityIds: () => request<{ ids: string[] }>('/subscriptions/cities?ids_only=true'),
-  myCities: () => request<{ list: CityCardVO[] }>('/subscriptions/cities'),
-  subscribeCity: (city_id: string, extra?: Record<string, any>) =>
-    request<SubscribeResult>('/subscriptions/cities', { method: 'POST', data: { city_id, extra } }),
-  /** 修改城市卡的 type/tag 筛选偏好 */
-  updateCityExtra: (id: string, extra: Record<string, any>) =>
-    request<{ ok: boolean }>(`/subscriptions/cities/${id}`, { method: 'PATCH', data: { extra } }),
-  unsubscribeCity: (id: string) =>
-    request<SubscribeResult>(`/subscriptions/cities/${id}`, { method: 'DELETE' }),
-  /** 城市 tab "已关联的活动"分页（city-events 页面用） */
-  cityRelatedEvents: (
-    city_id: string,
-    status: 'ongoing' | 'expired' = 'ongoing',
-    page = 1,
-    page_size = 20,
-    extra?: { type?: string; tag?: string },
-  ) =>
-    request<EventListEnvelope>(
-      `/subscriptions/cities/${city_id}/related-events`,
-      { method: 'GET', data: { status, page, page_size, ...(extra ?? {}) } },
-    ),
 
   // ── 活动 ──
   /** 只取已订阅活动 id 数组（最快路径，给全站星标反显用）。

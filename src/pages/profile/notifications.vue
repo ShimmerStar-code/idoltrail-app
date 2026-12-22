@@ -109,12 +109,11 @@
             <view class="type-dot" :style="{ background: typeColor(t.value) }" />
             <view class="label-col">
               <text class="item-label">{{ typeLabel(t.value) }}</text>
-              <text v-if="isDimmed(t.value)" class="item-note">{{ dimmedReason(t.value) }}</text>
             </view>
           </view>
           <view
             class="toggle toggle--sm"
-            :class="{ 'toggle--on': pushTypes[t.value], 'toggle--off': isDimmed(t.value) || isAlwaysOn(t.value) }"
+            :class="{ 'toggle--on': pushTypes[t.value], 'toggle--off': isAlwaysOn(t.value) }"
             @click="togglePushType(t.value)"
           >
             <view class="toggle-pill">
@@ -190,30 +189,6 @@ const TYPE_LIST: Array<{ value: NotificationType }> = [
  * 一旦出事，用户往往正是靠这条消息才知道的。
  */
 const ALWAYS_ON_TYPES: NotificationType[] = ['security_alert']
-
-/**
- * 只有**城市订阅**时不会收到的类型（服务端「强信号闸门」）。
- *
- * 城市订阅是批量订阅（订了「北京」＝ 订阅北京所有活动），
- * 运营每改一次时间/场地就给整座城市的人推一条 ⇒ 刷屏。
- * 所以服务端只给城市订阅者推「新活动」与「活动取消」两种强信号，
- * 唯一的例外是活动**迁出**该城市时的场地变更（见 DispatchOpts.ForceCity）。
- *
- * 这些开关此时对用户是「摆设」⇒ 置灰并说明原因，
- * 而不是让用户以为自己关了没用、开了也没用。
- *
- * ⚠️ 只列**确实受订阅结构影响**的类型：投稿结果 / 公告 / 安全提醒
- * 与订阅关系无关，不该被置灰。
- */
-const CITY_ONLY_DIMMED: Partial<Record<NotificationType, string>> = {
-  venue_change: '仅在演出迁出该城市时提醒',
-  ticket_sale_reminder: '仅城市订阅不会提醒',
-  time_change: '仅城市订阅不会提醒',
-  artist_change: '仅城市订阅不会提醒',
-  info_change: '仅城市订阅不会提醒',
-  // 场次的新增、取消与城市迁移对城市订阅者是强信号（服务端 ForceCity），照常提醒
-  session_change: '仅场次新增、取消或城市调整时提醒',
-}
 
 const userStore = useUserStore()
 const notifStore = useNotificationStore()
@@ -295,35 +270,16 @@ const hasPreciseSubscription = computed(() =>
   subscribeStore.subscribedVenueIds.size > 0,
 )
 
-/** 只有城市订阅、没有任何精确订阅 —— 此时细分类开关才需要置灰说明 */
-const hasCityOnly = computed(() =>
-  !hasPreciseSubscription.value && subscribeStore.subscribedCityIds.size > 0,
-)
-
 /** 该类型是否「固定开启、不可关闭」（安全提醒） */
 function isAlwaysOn(type: NotificationType): boolean {
   return ALWAYS_ON_TYPES.includes(type)
 }
 
-/** 该类型在当前订阅结构下是否「用不上」（只有城市订阅时收不到细分类提醒） */
-function isDimmed(type: NotificationType): boolean {
-  if (isAlwaysOn(type)) return false
-  if (!hasCityOnly.value) return false
-  return !!CITY_ONLY_DIMMED[type]
-}
-
-function dimmedReason(type: NotificationType): string {
-  if (isAlwaysOn(type)) return '安全提醒不可关闭'
-  return CITY_ONLY_DIMMED[type] || ''
-}
-
 const hintText = computed(() => {
   const parts: string[] = []
   parts.push('类型开关只控制「系统通知（通知栏）」；消息中心里仍会保留这些消息，方便你随时回看。')
-  if (hasCityOnly.value) {
-    parts.push('你目前只订阅了城市，城市订阅只推送强信号：新活动上线、场次新增/取消、活动取消/下架/移除，以及演出迁出该城市；订阅具体活动、偶像或场馆后，时间、场地、阵容等细分类变更才会提醒你。')
-  } else if (!hasPreciseSubscription.value) {
-    parts.push('你还没有任何订阅；订阅具体活动、偶像、场馆或城市后，相关变更会按上面的类型提醒你。')
+  if (!hasPreciseSubscription.value) {
+    parts.push('你还没有任何订阅；订阅具体活动、偶像或场馆后，相关变更会按上面的类型提醒你。')
   }
   parts.push('iOS 需在「设置 - 通知」中允许 idoltrail 发送通知；Android 13 需在首次弹窗时允许通知权限；HarmonyOS 需在系统弹窗里选择「允许」，若已拒绝过可在「设置 - 应用和元服务 - idoltrail - 通知」里重新打开。')
   if (xiaomiVisible.value) {
@@ -350,7 +306,7 @@ onLoad(async () => {
   settingsReady.value = true
   pushEnabled.value = notifStore.settings.pushEnabled
   pushTypes.value = { ...notifStore.settings.pushTypes }
-  // 订阅关系决定哪些类型开关有意义（城市订阅只收强信号）
+  // 订阅关系决定哪些类型开关有意义
   subscribeStore.fetchMySubscribedIds()
 })
 
@@ -415,12 +371,6 @@ async function togglePushType(type: NotificationType) {
   // 安全提醒不可关闭：出问题时用户往往正是靠这条消息才知道。
   if (isAlwaysOn(type)) {
     uni.showToast({ title: '安全提醒不可关闭', icon: 'none', duration: 2000 })
-    return
-  }
-  // 当前订阅结构下用不上的类型：不切换，明确告知原因
-  // （让用户以为「开了没用」比直接说明更让人困惑）。
-  if (isDimmed(type)) {
-    uni.showToast({ title: dimmedReason(type) || '当前订阅方式下不会收到该类型提醒', icon: 'none', duration: 2500 })
     return
   }
   const next = !pushTypes.value[type]

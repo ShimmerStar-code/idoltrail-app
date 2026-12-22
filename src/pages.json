@@ -49,13 +49,6 @@
          }
       },
       {
-         "path": "pages/subscribe/city-events",
-         "style": {
-            "navigationBarTitleText": "",
-            "navigationStyle": "custom"
-         }
-      },
-      {
          "path": "pages/profile/index",
          "style": {
             "navigationBarTitleText": "",

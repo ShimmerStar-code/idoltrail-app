@@ -158,11 +158,8 @@
 
           <!-- ── Tab 2 场馆 ── -->
           <!--
-            这一 tab 原来叫「城市」，页面主体是「已订阅城市」的一堆卡片，
-            每张卡片又重复一遍同样的提示（tab 顶部 + 面板里各写了一遍
-            「不直接订阅城市…」），用户看到的是一屏重复文案。
-            现在改成「场馆」：按城市浏览场馆 → 点进场馆详情页 → 在那边决定要不要订阅。
-            老的城市订阅（存量）收在页面最下方，默认收起，仍可退订。
+            按城市浏览场馆 → 点进场馆详情页 → 在那边决定要不要订阅。
+            （城市订阅已下架，存量区块已移除。）
           -->
           <template v-if="activeTab === 2">
             <view class="tab-tip">{{ TAB_TIPS[2] }}</view>
@@ -191,33 +188,6 @@
               @unsubscribe="onUnsubscribeVenue"
             />
 
-            <!-- 存量城市订阅：默认收起，别再占据页面主体 -->
-            <view v-if="store.myCities.length > 0" class="city-legacy">
-              <view
-                class="city-legacy-head"
-                hover-class="city-legacy-head--hover"
-                @click="cityLegacyOpen = !cityLegacyOpen"
-              >
-                <text class="city-legacy-title">{{ t("subs.citiesTitle", { n: store.myCities.length }) }}</text>
-                <uni-icons
-                  :type="cityLegacyOpen ? 'up' : 'down'"
-                  size="14"
-                  color="#999"
-                />
-              </view>
-              <view v-if="cityLegacyOpen" class="city-legacy-body">
-                <CitySubCard
-                  v-for="item in store.myCities"
-                  :key="item.city.id"
-                  :item="item"
-                  :type-options="typeOptions"
-                  :tag-options="tagOptions"
-                  @unsubscribe="onUnsubCity"
-                  @updateExtra="onUpdateCityExtra"
-                  @openRelated="onOpenCityRelated"
-                />
-              </view>
-            </view>
           </template>
           <!-- ── Tab 3 日程 ── -->
           <template v-if="activeTab === 3">
@@ -259,12 +229,10 @@
       </template>
     </view>
 
-    <!-- 城市选择 sheet（复用 CityPicker）：
-         两种用途 —— 订阅城市（老入口）与浏览某城市的场馆 -->
+    <!-- 城市选择 sheet（复用 CityPicker）：浏览某城市的场馆 -->
     <CityPicker
       :visible="cityPickerVisible"
       :selected-city="''"
-      :subscribed-ids="[...store.subscribedCityIds]"
       @update:visible="cityPickerVisible = $event"
       @select="onCityPickedForVenue"
     />
@@ -274,7 +242,6 @@
 <script setup lang="ts">
 import PageLayout from "@/components/PageLayout/index.vue";
 import ArtistGridCell from "@/components/Subscribe/ArtistGridCell.vue";
-import CitySubCard from "@/components/Subscribe/CitySubCard.vue";
 import VenueSubPanel from "@/components/Subscribe/VenueSubPanel.vue";
 import VenueSubList from "@/components/Subscribe/VenueSubList.vue";
 import ScheduleCalendar, {
@@ -287,13 +254,10 @@ import CityPicker from "@/components/CityPicker/index.vue";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { venueApi } from "@/api/venue";
 import { useUserStore } from "@/stores/user";
-import { useDictionaryStore } from "@/stores/dictionary";
-import { GENRES } from "@/constants/genres";
 import { todayYMD } from "@/constants/eventMeta";
 import { formatCity } from "@/constants/cities";
-import type { ArtistCardVO, CityCardVO, EventCardVO, VenuePlace } from "@/types/subscription";
+import type { ArtistCardVO, EventCardVO, VenuePlace } from "@/types/subscription";
 import { voToEvent } from "@/utils/subscriptionVo";
-import type { DictOption } from "@/types/dictionary";
 import { onShow } from "@dcloudio/uni-app";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -310,22 +274,11 @@ const store = useSubscribeStore();
 const pushRemindEntryRef = ref<InstanceType<
   typeof PushRemindEntry
 > | null>(null);
-const dictStore = useDictionaryStore();
 const isLoggedIn = computed(() => userStore.isLoggedIn);
 
-// CitySubCard 用的 type / tag 选项
-// type 走后端字典（event_type，5 项，与首页「演出类型」一致）。
-// tag 走本地 GENRES 常量而不是后端 event_genre 字典：后者缺 ACG/GUOFENG
-// （这两项实际有活动数据），却带着 6 个库里 0 条的项（METAL/FOLK/LATIN/
-// WORLD/RNB_SOUL/OTHER），与首页「标签」区的 10 项对不上。
-// code 两边一致，订阅已保存的 extra.tag 仍能正常回显。
-const typeOptions = computed<DictOption[]>(() => dictStore.getItems("event_type"));
-const tagOptions = computed<DictOption[]>(() =>
-  GENRES.map((g) => ({ code: g.code, name_cn: g.label })),
-);
 
 const statusBarHeight = ref(20);
-const activeTab = ref(0); // 0 偶像 / 1 活动 / 2 城市
+const activeTab = ref(0); // 0 偶像 / 1 活动 / 2 场馆 / 3 日程
 const eventStatus = ref<"ongoing" | "expired">("ongoing");
 
 // 活动列表分页尺寸，与下方 loadAllTabs / onScrollLower 保持一致
@@ -397,10 +350,6 @@ onMounted(async () => {
   } catch (e) {
     /* 忽略 */
   }
-  // 字典预加载（不 await，避免阻塞首屏）
-  dictStore.ensureLoaded(["event_type"]).catch(() => {
-    /* 静默失败，picker 兜底空数组 */
-  });
   // ⚠️ 这里不要再调 loadAllTabs()：
   // uni-app 页面生命周期是 onLoad → onShow → onReady → mounted，
   // onShow 必然先于 onMounted 触发，两处都拉就是首次进页打两遍（5 个接口 → 10 个请求）。
@@ -460,7 +409,6 @@ async function loadAllTabs() {
     store.fetchMyArtists(),
     store.fetchMyEvents("ongoing", 1, EVENT_PAGE_SIZE),
     store.fetchMyEvents("expired", 1, EVENT_PAGE_SIZE),
-    store.fetchMyCities(),
     store.fetchMyVenues(),
     store.fetchArtistRelatedEvents(1, 5),
   ]);
@@ -604,12 +552,11 @@ function onAddArtist() {
 const cityPickerVisible = ref(false);
 
 /**
- * 城市选择器目前**只有一个用途**：浏览某城市的场馆。
+ * 城市选择器**只有一个用途**：浏览某城市的场馆。
  *
- * App 端不再提供「订阅城市」的新增入口 —— 一个城市每月几十场活动，
- * 订阅城市等于订阅一座城市的公告栏，量太大、噪音高；
- * 用户真正反复关注的是常去的那几个场，所以新增订阅走「场馆」。
- * （后端的城市订阅接口保留：独立小程序代码库还在用。）
+ * 城市订阅已下架（后端 v2 栈无 /subscriptions/cities 路由）：
+ * 一个城市每月几十场活动，订阅城市等于订阅一座城市的公告栏，量太大、噪音高；
+ * 用户真正反复关注的是常去的那几个场，所以订阅走「场馆」。
  */
 const venueCity = ref<{ id: string; name: string }>({ id: "", name: "" });
 const venueList = ref<VenuePlace[]>([]);
@@ -619,15 +566,6 @@ const venuePage = ref(1);
 const venueTotal = ref(0);
 const venueLoadingMore = ref(false);
 const VENUE_PAGE_SIZE = 50;
-
-/**
- * 存量「城市订阅」区块是否展开。
- *
- * 这个 tab 现在是「场馆」页，城市订阅（老入口）收在最下面并默认收起：
- * 它们的卡片高度大、提示重复，抢在前面会把「场馆浏览」这个主任务挤没，
- * 但直接删掉又会让存量用户没法退订。
- */
-const cityLegacyOpen = ref(false);
 
 /** 场馆订阅上限（与后端 service.MaxVenueSubscriptions 保持一致） */
 const VENUE_LIMIT = 20;
@@ -775,53 +713,6 @@ function onUnsubArtist(item: ArtistCardVO) {
 
 function onTapArtist(item: ArtistCardVO) {
   uni.navigateTo({ url: `/pages/artist/detail?id=${item.artist.id}` });
-}
-
-function onUnsubCity(item: CityCardVO) {
-  userStore.requireLogin({
-    dismissible: true,
-    reason: "subscribe_city",
-    onSuccess: async () => {
-      try {
-        await store.toggleCity(item.city.id);
-        uni.showToast({ title: t("artists.unsubscribed"), icon: "success" });
-      } catch (e: any) {
-        uni.showToast({ title: e?.message || t("subs.opFailed"), icon: "none" });
-      }
-    },
-  });
-}
-
-function onUpdateCityExtra(payload: { id: string; type?: string; tag?: string }) {
-  userStore.requireLogin({
-    dismissible: true,
-    reason: "subscribe_city_extra",
-    onSuccess: async () => {
-      try {
-        await store.updateCityExtra(payload.id, {
-          type: payload.type,
-          tag: payload.tag,
-        });
-        // 必须重新拉取：卡片上的 type/tag 直接读 myCities 返回的 extra，
-        // 只改本地会让关闭弹窗后的卡片仍是旧标签，直到下次进页面才对上。
-        await store.fetchMyCities();
-      } catch (e: any) {
-        uni.showToast({ title: e?.message || t("subs.saveFailed"), icon: "none" });
-      }
-    },
-  });
-}
-
-function onOpenCityRelated(item: CityCardVO) {
-  // type/tag 是订阅卡上设置的二次过滤;传给 city-events 让列表与卡片过滤保持一致
-  const ex = item.extra || {};
-  const typePart = ex.type ? `&type=${encodeURIComponent(ex.type)}` : "";
-  const tagPart = ex.tag ? `&tag=${encodeURIComponent(ex.tag)}` : "";
-  uni.navigateTo({
-    url: `/pages/subscribe/city-events?id=${encodeURIComponent(
-      item.city.id
-    )}&name=${encodeURIComponent(item.city.name)}${typePart}${tagPart}`,
-  });
 }
 
 // 模板里的调用点目前是注释状态（"已关联的活动 → 查看全部"入口还没上线），
@@ -1027,31 +918,6 @@ function onTapEvent(id: number) {
 .section-all {
   font-size: 26rpx;
   color: rgba(35, 34, 39, 1);
-}
-
-/* 存量城市订阅（老入口）：收在「场馆」tab 最下面，默认收起 */
-.city-legacy {
-  margin: 24rpx 30rpx 40rpx;
-  background: #fff;
-  border-radius: 24rpx;
-  border: 1rpx solid rgba(236, 236, 236, 1);
-  padding: 8rpx 24rpx 24rpx;
-}
-.city-legacy-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 22rpx 0;
-}
-.city-legacy-head--hover {
-  opacity: 0.7;
-}
-.city-legacy-title {
-  font-size: 26rpx;
-  color: #666;
-}
-.city-legacy-body {
-  padding-top: 4rpx;
 }
 
 .empty {

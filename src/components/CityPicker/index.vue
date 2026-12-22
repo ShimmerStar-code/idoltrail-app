@@ -15,7 +15,6 @@
     visible           boolean
     selectedCity      string   当前选中（中文名，用于高亮）
     availableCities   string[] 可选，英文城市名数组（动态过滤后的）
-    subscribedIds     string[] 可选，已订阅的 region.id，显示"已订阅"标记
 
   emits:
     update:visible
@@ -91,8 +90,7 @@
               <HighlightText :text="c.displayName" :keyword="keyword" />
             </view>
             <view class="city-row-right">
-              <text v-if="isSubscribed(c.id)" class="subscribed-badge">已订阅</text>
-              <text v-else class="city-row-region">{{ c.region }}</text>
+              <text class="city-row-region">{{ c.region }}</text>
               <uni-icons type="right" size="12" color="rgba(220,80,80,1)" />
             </view>
           </view>
@@ -126,7 +124,7 @@ import { useHotStore } from "@/stores/hot"
 import { isInsidePopup, preventOutsidePopup, stopPropagation } from "@/utils/event"
 
 interface CityOption {
-  id: string        // 用于 isSubscribed 判断；动态模式下复用英文名
+  id: string        // 动态模式下复用英文名
   displayName: string  // 当前语言展示名
   matchNames: string[] // 中文 / 英文等名称，只用于匹配，不用于展示
   region: string    // 省份 / 国家标签
@@ -153,7 +151,6 @@ const props = defineProps<{
   visible: boolean
   selectedCity: string       // 中文城市名，用于高亮当前行
   availableCities?: string[] // 英文城市名（由 list.vue 动态传入），非空时跳过 regions API
-  subscribedIds?: string[]   // 已订阅的 region.id，显示"已订阅"标记
 }>()
 
 const emit = defineEmits<{
@@ -435,10 +432,6 @@ function onSearch() {
   }, 300)
 }
 
-function isSubscribed(id: string): boolean {
-  return props.subscribedIds ? props.subscribedIds.includes(id) : false
-}
-
 function close() {
   emit("update:visible", false)
 }
@@ -675,13 +668,6 @@ async function reLocate() {
 .city-row-region {
   font-size: 22rpx;
   color: rgba(220, 80, 80, 1);
-}
-.subscribed-badge {
-  font-size: 20rpx;
-  color: #fea500;
-  background: rgba(254, 165, 0, 0.12);
-  border-radius: 20rpx;
-  padding: 4rpx 14rpx;
 }
 .city-loading {
   padding: 60rpx 0;

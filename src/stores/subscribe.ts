@@ -2,13 +2,13 @@ import { syncTicketAlarms } from '@/utils/ticketAlarms'
 // 订阅 Pinia store。
 // 后端 P0 已上线，去掉所有 mock；按"id 集合 + 富列表"双轨：
 //
-// 1) subscribedArtistIds / subscribedCityIds / subscribedEventIds：Set 集合，
+// 1) subscribedArtistIds / subscribedEventIds / subscribedVenueIds：Set 集合，
 //    给 artist/list / event/list / detail 页判断"是否已订阅"按钮反显用，O(1)。
 //
-// 2) myArtists / myCities / myEventsOngoing / myEventsExpired / artistRelatedEvents：
+// 2) myArtists / myEventsOngoing / myEventsExpired / artistRelatedEvents：
 //    完整 VO 列表，给订阅页 3 个 tab 直接渲染。
 //
-// 写操作（toggle*/updateCityExtra）走真实 API；成功后同时更新两轨。
+// 写操作（toggle*）走真实 API；成功后同时更新两轨。
 // userStore.clear() 仍会调本 store 的 reset()，登出后状态干净。
 
 import { defineStore } from 'pinia'
@@ -23,7 +23,6 @@ import {
 } from '@/utils/xiaomiSubscribe'
 import type {
   ArtistCardVO,
-  CityCardVO,
   EventCardVO,
   VenueCardVO,
 } from '@/types/subscription'
@@ -41,7 +40,7 @@ import type {
  * @param ok     接口是否成功
  */
 function trackSubscribe(
-  target: 'artist' | 'city' | 'event' | 'venue',
+  target: 'artist' | 'event' | 'venue',
   id: string,
   action: 'subscribe' | 'unsubscribe',
   ok: boolean,
@@ -112,7 +111,6 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   //     .add(k)/.delete(k) 只通知依赖 k 的那些 .has(k)。
   //     因此只要原地增删，只有真正变化的那个 id 的卡片会重渲染。
   const subscribedArtistIds = ref<Set<string>>(new Set())
-  const subscribedCityIds = ref<Set<string>>(new Set())
   const subscribedEventIds = ref<Set<number>>(new Set())
   /** 已订阅场馆 id（places.id，UUID 字符串） */
   const subscribedVenueIds = ref<Set<string>>(new Set())
@@ -122,7 +120,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
    *
    * 不能写成 target.value = next：整体替换会让所有 .has(id) 的依赖全部失效。
    * 也不能写成 clear() 再 add：clear() 触发的是 ITERATE_KEY，
-   * 而迭代方（subscribe/index.vue 的 [...subscribedCityIds]）依赖的正是它，
+   * 而迭代方（subscribe/index.vue 的 [...subscribedArtistIds]）依赖的正是它，
    * 那样仍然会整页失效；逐 key delete 则不会误伤未变化的 id。
    */
   function applyIdSetDiff<T>(target: Ref<Set<T>>, next: Set<T>): void {
@@ -139,13 +137,10 @@ export const useSubscribeStore = defineStore('subscribe', () => {
 
   // ── 富列表（订阅页使用） ──
   //
-  // myCities 必须保持 ref：updateCityExtra() 会就地写 c.extra 做乐观更新与回滚
-  // （L301/L307），shallowRef 下这类嵌套写入不会触发更新。
-  // 其余四个是纯只读消费（页面只渲染，不改元素），用 shallowRef 省掉几百个 VO
+  // 全部是纯只读消费（页面只渲染，不改元素），用 shallowRef 省掉几百个 VO
   // 及其嵌套 artist/event 子对象的 Proxy 开销 —— 翻页时整份数组重建不再需要
   // 把所有字段重新代理一遍。数组整体的替换（赋值 new Array）照常触发响应式。
   const myArtists = shallowRef<ArtistCardVO[]>([])
-  const myCities = ref<CityCardVO[]>([])
   /** 已订阅场馆（订阅页「场馆订阅」区） */
   const myVenues = shallowRef<VenueCardVO[]>([])
   const myEventsOngoing = shallowRef<EventCardVO[]>([])
@@ -159,7 +154,6 @@ export const useSubscribeStore = defineStore('subscribe', () => {
 
   const loading = ref({
     artists: false,
-    cities: false,
     eventsOngoing: false,
     eventsExpired: false,
     related: false,
@@ -173,7 +167,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
 
   /**
    * 拉所有 type 的 id 集合，给 artist/list 等列表页判断订阅态用。
-   * 四路并发（活动含 ongoing + expired，否则已结束/已取消订阅的 id 缺失，
+   * 三路并发（活动含 ongoing + expired，否则已结束/已取消订阅的 id 缺失，
    * 已结束卡片上的书签退订会被误隐藏）；任一类失败不影响其他。
    */
   /**
@@ -182,17 +176,16 @@ export const useSubscribeStore = defineStore('subscribe', () => {
    * 每个读方法发出请求前 ++，响应回来后先校验 seq 是否仍是最新。
    * reset() 也必须全部 ++（登出 / 切号），否则**登出前发出、登出后返回**的响应
    * 会把 A 账号的订阅列表写回 store —— 用户切号后直接看到上一个账号的关注清单。
-   * fetchMyEvents 早就有自己的 _eventsSeq，这里补的是其余 4 个读方法。
+   * fetchMyEvents 早就有自己的 _eventsSeq，这里补的是其余 3 个读方法。
    *
    * ⚠️ 必须每个数据域一个独立计数器，早前共用单个 _readSeq 会导致：
    * 订阅页 loadAllTabs() 用 Promise.all 并发拉取，seq 被连续 +3，
-   * 于是除最后一个外全部 `seq !== _readSeq` 而被丢弃 —— myArtists / myCities
+   * 于是除最后一个外全部 `seq !== _readSeq` 而被丢弃 —— myArtists / myVenues
    * 永远写不进 store（对应 tab 恒空白），且 loading 也永远不复位。
    * 序号的意义是"同一数据域内后发先到"的防护，跨域并发不应互相作废。
    */
   let _idsSeq = 0
   let _artistsSeq = 0
-  let _citiesSeq = 0
   let _relatedSeq = 0
   let _venuesSeq = 0
 
@@ -223,19 +216,17 @@ export const useSubscribeStore = defineStore('subscribe', () => {
       // 早前活动侧为了拿 id 集合，拉的是 ongoing + expired 各 100 条完整
       // EventCardVO（每条都带偶像/场次/时间等嵌套结构），为了几十个 id 传回
       // 几百 KB JSON —— 这是订阅态反显最大的开销来源，且在 App 端表现为进页卡顿。
-      const [a, c, e, v] = await Promise.allSettled([
+      const [a, e, v] = await Promise.allSettled([
         subscriptionApi.myArtistIds(),
-        subscriptionApi.myCityIds(),
         subscriptionApi.myEventIds(),
         subscriptionApi.myVenueIds(),
       ])
       // 已登出 / 已有更新的请求 → 丢弃本次响应
       if (seq !== _idsSeq) return
       if (a.status === 'fulfilled') applyIdSetDiff(subscribedArtistIds, readIdSet(a.value))
-      if (c.status === 'fulfilled') applyIdSetDiff(subscribedCityIds, readIdSet(c.value))
       if (v.status === 'fulfilled') applyIdSetDiff(subscribedVenueIds, readIdSet(v.value))
       if (e.status === 'fulfilled') {
-        // 后端 user_subscriptions.target_id 是字符串列（artist/city 用 uuid），
+        // 后端 user_subscriptions.target_id 是字符串列（artist 用 uuid），
         // 活动 id 存进去也是字符串；而 subscribedEventIds 全 App 按 number 查
         // （isEventSubscribed(ev.id) 传的是 number），所以这里必须转。
         // Number('') === 0，脏数据会静默变成 id 0，用 isSafeInteger 挡掉。
@@ -264,19 +255,6 @@ export const useSubscribeStore = defineStore('subscribe', () => {
       applyIdSetDiff(subscribedArtistIds, new Set(r.list.map((x) => x.artist.id)))
     } finally {
       if (seq === _artistsSeq) loading.value.artists = false
-    }
-  }
-
-  async function fetchMyCities(): Promise<void> {
-    const seq = ++_citiesSeq
-    loading.value.cities = true
-    try {
-      const r = await subscriptionApi.myCities()
-      if (seq !== _citiesSeq) return
-      myCities.value = r.list
-      applyIdSetDiff(subscribedCityIds, new Set(r.list.map((x) => x.city.id)))
-    } finally {
-      if (seq === _citiesSeq) loading.value.cities = false
     }
   }
 
@@ -359,7 +337,6 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   // ─────────────────────── 判定 ───────────────────────
 
   const isArtistSubscribed = (id: string): boolean => subscribedArtistIds.value.has(id)
-  const isCitySubscribed = (id: string): boolean => subscribedCityIds.value.has(id)
   const isEventSubscribed = (id: number): boolean => subscribedEventIds.value.has(id)
   const isVenueSubscribed = (id: string): boolean => subscribedVenueIds.value.has(id)
 
@@ -395,31 +372,6 @@ export const useSubscribeStore = defineStore('subscribe', () => {
       if (had) rollback.add(id); else rollback.delete(id)
       applyIdSetDiff(subscribedArtistIds, rollback)
       trackSubscribe('artist', id, had ? 'unsubscribe' : 'subscribe', false)
-      throw e
-    }
-  }
-
-  async function toggleCity(id: string, extra?: Record<string, any>): Promise<boolean> {
-    const had = subscribedCityIds.value.has(id)
-    const next = new Set(subscribedCityIds.value)
-    if (had) next.delete(id); else next.add(id)
-    applyIdSetDiff(subscribedCityIds, next)
-
-    try {
-      if (had) {
-        await subscriptionApi.unsubscribeCity(id)
-        myCities.value = myCities.value.filter((x) => x.city.id !== id)
-      } else {
-        await subscriptionApi.subscribeCity(id, extra)
-        promptXiaomiSubscribe()
-      }
-      trackSubscribe('city', id, had ? 'unsubscribe' : 'subscribe', true)
-      return !had
-    } catch (e) {
-      const rollback = new Set(subscribedCityIds.value)
-      if (had) rollback.add(id); else rollback.delete(id)
-      applyIdSetDiff(subscribedCityIds, rollback)
-      trackSubscribe('city', id, had ? 'unsubscribe' : 'subscribe', false)
       throw e
     }
   }
@@ -481,35 +433,14 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     }
   }
 
-  /** 城市卡的"类型/标签"筛选偏好；本地+远端同步
-   *  乐观更新：先写本地状态让 UI 立即响应，API 失败则回滚。
-   *  避免"选全部后立即点已关联活动"时读到旧 extra 的竞态问题。
-   */
-  async function updateCityExtra(id: string, extra: Record<string, any>): Promise<void> {
-    const c = myCities.value.find((x) => x.city.id === id)
-    const prevExtra = c ? { ...c.extra } : null
-
-    // 乐观更新本地状态
-    if (c) c.extra = { ...c.extra, ...extra }
-
-    try {
-      await subscriptionApi.updateCityExtra(id, extra)
-    } catch (e) {
-      // API 失败回滚
-      if (c && prevExtra !== null) c.extra = prevExtra
-      throw e
-    }
-  }
-
   // ─────────────────────── 重置 ───────────────────────
 
   function reset(): void {
     // 先让所有在途响应失效，再清 state —— 顺序不能反，
     // 否则登出/切号前发出的请求回来后会重新写回上一个账号的数据。
-    // 4 个独立计数器必须全部 ++，漏掉任何一个都会留下串号窗口
+    // 各数据域的独立计数器必须全部 ++，漏掉任何一个都会留下串号窗口
     _idsSeq++
     _artistsSeq++
-    _citiesSeq++
     _relatedSeq++
     _venuesSeq++
     _eventsSeq.ongoing++
@@ -517,11 +448,9 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     _fetchingIds.value = false
 
     applyIdSetDiff(subscribedArtistIds, new Set())
-    applyIdSetDiff(subscribedCityIds, new Set())
     applyIdSetDiff(subscribedEventIds, new Set())
     applyIdSetDiff(subscribedVenueIds, new Set())
     myArtists.value = []
-    myCities.value = []
     myVenues.value = []
     myEventsOngoing.value = []
     myEventsExpired.value = []
@@ -531,7 +460,6 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     // loading 不复位会让登出后的页面永远停在骨架屏
     loading.value = {
       artists: false,
-      cities: false,
       eventsOngoing: false,
       eventsExpired: false,
       related: false,
@@ -549,12 +477,10 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   return {
     // id 集合
     subscribedArtistIds,
-    subscribedCityIds,
     subscribedEventIds,
     subscribedVenueIds,
     // 富列表
     myArtists,
-    myCities,
     myVenues,
     myEventsOngoing,
     myEventsExpired,
@@ -564,23 +490,19 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     loading,
     // 判定
     isArtistSubscribed,
-    isCitySubscribed,
     isEventSubscribed,
     isVenueSubscribed,
     // 读
     fetchMySubscribedIds,
     fetchMyArtists,
-    fetchMyCities,
     fetchMyVenues,
     fetchMyEvents,
     fetchArtistRelatedEvents,
     hasMoreEvents,
     // 写
     toggleArtist,
-    toggleCity,
     toggleEvent,
     toggleVenue,
-    updateCityExtra,
     // 重置
     reset,
   }

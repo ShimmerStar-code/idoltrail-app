@@ -125,7 +125,7 @@ export default {
   },
   subs: {
     loginTitle: '登录后查看你的订阅',
-    loginSub: '订阅偶像、活动和城市，有变动时第一时间通知你',
+    loginSub: '订阅偶像、活动和场馆，有变动时第一时间通知你',
     title: '我的订阅',
     addArtist: '订阅偶像',
     emptyArtists: '还没有订阅的偶像',
@@ -134,7 +134,6 @@ export default {
     ended: '已失效',
     emptyOngoing: '暂无进行中的活动',
     emptyEnded: '暂无已失效的活动',
-    citiesTitle: ({ named }: any) => `已订阅的城市（${named('n')}）`,
     emptySchedule: '还没有可放进日程的订阅',
     addToCalendar: '加入日历',
     tabArtists: '偶像',

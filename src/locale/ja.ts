@@ -123,7 +123,7 @@ export default {
   },
   subs: {
     loginTitle: 'ログインしてフォローを見る',
-    loginSub: 'アイドル・公演・都市をフォローして、変更をいち早く受け取る',
+    loginSub: 'アイドル・公演・会場をフォローして、変更をいち早く受け取る',
     title: 'マイフォロー',
     addArtist: 'アイドルをフォロー',
     emptyArtists: 'フォロー中のアイドルがいません',
@@ -132,7 +132,6 @@ export default {
     ended: '終了',
     emptyOngoing: '開催中の公演がありません',
     emptyEnded: '終了した公演がありません',
-    citiesTitle: ({ named }: any) => `フォロー中の都市（${named('n')}）`,
     emptySchedule: 'スケジュールに入る公演がありません',
     addToCalendar: 'カレンダーに追加',
     tabArtists: 'アイドル',

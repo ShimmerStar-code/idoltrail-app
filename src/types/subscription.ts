@@ -22,26 +22,6 @@ export interface ArtistCardVO {
   subscribed_at: string
 }
 
-/** 城市主数据（来自 regions 表） */
-export interface CityRegion {
-  id: string
-  name: string
-  pid: string
-  level: number
-  type: string
-  iso: string
-  lon: number
-  lat: number
-}
-
-/** 城市 tab 列表项 */
-export interface CityCardVO {
-  city: CityRegion
-  event_count: number
-  extra: { type?: string; tag?: string } & Record<string, any>
-  subscribed_at: string
-}
-
 /** 场馆主数据（来自 places 表） */
 export interface VenuePlace {
   id: string

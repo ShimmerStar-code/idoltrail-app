@@ -123,7 +123,7 @@ export default {
   },
   subs: {
     loginTitle: '로그인 후 내 구독 보기',
-    loginSub: '아이돌, 공연, 도시를 구독하고 변경 소식을 가장 먼저 받으세요',
+    loginSub: '아이돌, 공연, 공연장을 구독하고 변경 소식을 가장 먼저 받으세요',
     title: '내 구독',
     addArtist: '아이돌 구독',
     emptyArtists: '구독 중인 아이돌이 없습니다',
@@ -132,7 +132,6 @@ export default {
     ended: '종료됨',
     emptyOngoing: '진행 중인 공연이 없습니다',
     emptyEnded: '종료된 공연이 없습니다',
-    citiesTitle: ({ named }: any) => `구독 중인 도시 (${named('n')})`,
     emptySchedule: '일정에 넣을 공연이 없습니다',
     addToCalendar: '캘린더에 추가',
     tabArtists: '아이돌',

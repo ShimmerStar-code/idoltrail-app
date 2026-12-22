@@ -126,7 +126,7 @@ export default {
   },
   subs: {
     loginTitle: 'Log in to view your subscriptions',
-    loginSub: 'Subscribe to artists, events and cities, and get notified of any changes',
+    loginSub: 'Subscribe to artists, events and venues, and get notified of any changes',
     title: 'My Subscriptions',
     addArtist: 'Subscribe to Artists',
     emptyArtists: 'No subscribed artists yet',
@@ -135,7 +135,6 @@ export default {
     ended: 'Ended',
     emptyOngoing: 'No ongoing events',
     emptyEnded: 'No ended events',
-    citiesTitle: ({ named }: any) => `Subscribed cities (${named('n')})`,
     emptySchedule: 'No subscribed shows for the schedule yet',
     addToCalendar: 'Add to Calendar',
     tabArtists: 'Artists',
