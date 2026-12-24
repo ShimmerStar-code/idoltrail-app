@@ -3,24 +3,27 @@
 // App 端没有小程序那样的 openid，登录/推送/风控都依赖一个**稳定的设备 ID**：
 //   - 首次启动生成 UUID 落 storage，之后不再变
 //   - 清缓存 / 换机后会重新生成，属于预期行为（后端按 device_id 建 user_devices 记录）
+//
+// ⚠️ 2026-12-24：device_id 改为**纯本地持久化 UUID**，不再取 plus.device.uuid。
+//    原因：部分国产 ROM 上 plus.device.uuid 每次冷启动都可能变 ⇒ 同一部手机
+//    在服务端 user_devices 里堆出多行、每行一个 cid ⇒ 下发时被当成多个目标，
+//    同一部手机一天收到多条重复通知（生产实测某用户一天 106 条厂商回执）。
+//    key 也随之升到 v2：老 key 里存的是旧的（可能不稳定的）plus uuid，
+//    继续沿用就等于没改；换 key 后老用户会新增一行 device_id ——
+//    同一台设备的旧行会被「僵尸通道清理」任务在闲置 7 天后收掉，
+//    而同一 cid 在两行并存期间由服务端的「同 cid 去重」挡住重复下发。
 
 import { APP_VERSION_NAME } from '@/constants/appInfo'
 import { DEBUG_BUILD } from '@/utils/env'
 import type { DeviceType } from '@/types/auth'
 import type { PushVendor } from '@/types/push'
 
-const KEY_DEVICE_ID = 'fans:device:id'
+const KEY_DEVICE_ID = 'fans:device:id:v2'
 
 function randomUUID(): string {
-  // #ifdef APP-PLUS
-  // plus 提供了设备级 UUID，比 JS 随机数更稳定（重装应用后不变）
-  try {
-    const id = plus.device.uuid as string
-    if (id) return id
-  } catch {
-    /* fallthrough */
-  }
-  // #endif
+  // ⚠️ 刻意**不**使用 plus.device.uuid：它在部分国产 ROM 上不稳定
+  //    （每次冷启动可能变）⇒ 同机多行 ⇒ 同机重复推送。
+  //    这里只用本地生成的 UUID，写进 storage 后就不再变。
 
   // 标准兜底：RFC4122 v4。crypto.randomUUID 在旧 WebView 上不一定有
   const c: any = globalThis.crypto
