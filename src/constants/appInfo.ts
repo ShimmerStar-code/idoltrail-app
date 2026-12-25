@@ -44,7 +44,7 @@ export const ICP_FILING_NO = '京ICP备2024102003号-2A'
  * `npm run check:version` 会在构建期断言两侧一致（打 tag 发版时
  * 由 `scripts/ci/set-release-version.mjs` 统一改写，不必手动）。
  */
-export const APP_VERSION_NAME = '0.1.6'
+export const APP_VERSION_NAME = '0.1.7'
 
 // ⚠️ 这里**不要**再加「版本渠道标签」之类的编译期常量。
 //
