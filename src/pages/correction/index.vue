@@ -177,6 +177,7 @@
 </template>
 
 <script setup lang="ts">
+import { useSubmissionRedirect } from '@/composables/useSubmissionRedirect'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onLoad } from '@dcloudio/uni-app'
@@ -239,6 +240,7 @@ const displayTitle = computed(() => {
   return [eventTitle.value, label].filter(Boolean).join(' · ')
 })
 const submitting = ref(false)
+const { submitted, finishSubmission } = useSubmissionRedirect()
 
 /** 当前值：字段 → { value, label } */
 const current = reactive<Record<string, { value: string; label: string }>>({})
@@ -355,8 +357,8 @@ async function loadRecord() {
       set('latitude', d.latitude ? String(d.latitude) : '')
       set('longitude', d.longitude ? String(d.longitude) : '')
     }
-  } catch (e: any) {
-    loadError.value = e?.message || t('correction.loadFailed')
+  } catch (e) {
+    loadError.value = (e as Error)?.message || t('correction.loadFailed')
   } finally {
     loading.value = false
   }
@@ -546,7 +548,7 @@ function onEvidenceError(msg: string) {
 }
 
 async function submit() {
-  if (submitting.value) return
+  if (submitting.value || submitted.value) return
   clearErrors()
 
   if (enabled.sale_times) {
@@ -607,15 +609,9 @@ async function submit() {
       payload,
     })
 
-    uni.showToast({ title: t('correction.submitSuccess'), icon: 'success' })
-    setTimeout(() => {
-      // ⚠️ 必须 redirectTo 到回执页，**不能**用 goBackOrTab：它的语义是
-      //    「页面栈 >1 就 navigateBack」，而用户总是从活动 / 偶像 / 场馆详情页
-      //    navigateTo 进来的（栈 ≥2）⇒ 提交后只会退回详情页，永远看不到回执。
-      uni.redirectTo({ url: '/pages/profile/submissions' })
-    }, 800)
-  } catch (e: any) {
-    errors.step = e?.message || t('submit.submitFailed')
+    finishSubmission(t('correction.submitSuccess'))
+  } catch (e) {
+    errors.step = (e as Error)?.message || t('submit.submitFailed')
   } finally {
     submitting.value = false
   }
@@ -646,23 +642,8 @@ function placeTypeLabel(v: string) {
 </script>
 
 <style scoped>
-.page {
-  /*
-    页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。
-    ⚠️ 为什么不能是 `min-height: 100vh`：
-      那样页面本身也能滚（内容超出视口时），内层 scroll-view 又是一个滚动容器
-      ⇒ 「页面 + scroll-view」双滚动，触摸手势被两套容器抢走
-      ⇒ 表现为「偶尔上下滑动失效、卡在半路」。
-      同款修法见 event/list.vue、home/index.vue、pages/event/submit-detail.vue。
-    ⚠️ border-box 只针对 view，不影响 input / textarea（本项目的禁令只在那两类）。
-  */
-  height: 100vh;
-  box-sizing: border-box;
-  overflow: hidden;
-  background: #f5f5f5;
-  display: flex;
-  flex-direction: column;
-}
+@import "../../styles/submission-page.css";
+
 
 .nav {
   flex-shrink: 0;

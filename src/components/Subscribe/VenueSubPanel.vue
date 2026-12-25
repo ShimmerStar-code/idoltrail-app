@@ -57,26 +57,19 @@
     <view v-else-if="!venues.length" class="empty">该城市暂无可浏览的场馆</view>
 
     <view v-else class="venue-list">
-      <view
+      <VenueRow
         v-for="v in venues"
         :key="v.id"
-        class="venue-row"
-        hover-class="venue-row--hover"
-        @click="onOpen(v)"
+        :venue="v"
+        :count="v.event_count"
+        @open="onOpen"
       >
-        <view class="venue-main">
-          <text class="venue-name">{{ v.name }}</text>
-          <text class="venue-meta">
-            <text v-if="v.event_count" class="venue-count">{{ v.event_count }} 场活动</text>
-            <text v-if="v.address" class="venue-addr">{{ v.address }}</text>
-          </text>
-        </view>
         <!-- 带文字的订阅按钮：只放一个图标的话用户认不出这是「订阅场馆」 -->
         <view
           class="venue-btn"
           :class="{ 'venue-btn--on': isSubscribed(v.id) }"
           hover-class="venue-btn--hover"
-          @click="onToggleTap(v)"
+          @click="onToggleTap($event, v)"
         >
           <image
             class="venue-btn-icon"
@@ -89,7 +82,7 @@
           />
           <text class="venue-btn-text">{{ isSubscribed(v.id) ? "已订阅" : "订阅" }}</text>
         </view>
-      </view>
+      </VenueRow>
 
       <!--
         列表尾部：总数 + 加载状态。
@@ -106,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import VenueRow from "./VenueRow.vue";
 import { computed } from "vue";
 import type { VenuePlace } from "@/types/subscription";
 import { stopProp } from "@/utils/event";
@@ -146,12 +140,12 @@ function isSubscribed(id: string): boolean {
   return props.subscribedIds.has(id);
 }
 
-/** 点场馆行 → 进详情页，在那边决定要不要订阅 */
+/** 点整行打开详情，按钮操作由各自的点击事件处理 */
 function onOpen(venue: VenuePlace) {
   emit("open", { venue });
 }
 
-const onToggleTap = stopProp((v: any) => onToggle(v));
+const onToggleTap = stopProp((_event: unknown, v: VenuePlace) => onToggle(v));
 
 function onToggle(venue: VenuePlace) {
   if (isSubscribed(venue.id)) {
@@ -238,51 +232,6 @@ function onToggle(venue: VenuePlace) {
   display: flex;
   flex-direction: column;
 }
-.venue-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
-  padding: 20rpx 0;
-  border-bottom: 1rpx solid rgba(240, 240, 240, 1);
-}
-.venue-row:last-child {
-  border-bottom: none;
-}
-.venue-row--hover {
-  background: rgba(254, 165, 0, 0.04);
-}
-.venue-main {
-  flex: 1;
-  min-width: 0;
-}
-.venue-name {
-  font-size: 28rpx;
-  color: #222;
-  font-weight: 500;
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.venue-meta {
-  font-size: 22rpx;
-  color: #aaa;
-  margin-top: 6rpx;
-  display: flex;
-  gap: 12rpx;
-}
-.venue-count {
-  color: #8A5600;
-  flex-shrink: 0;
-}
-.venue-addr {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 订阅按钮：带文字 + 图标，一眼能看出是「订阅场馆」 */
 .venue-btn {
   display: flex;
   align-items: center;

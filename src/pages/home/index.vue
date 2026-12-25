@@ -58,15 +58,15 @@
             既没有 focus 事件、也点不到下面的热区，搜索框直接变成死区。
           -->
           <input
-            class="search-input"
             v-model="searchKeyword"
+            class="search-input"
             :placeholder="t('home.searchPlaceholder')"
             placeholder-class="search-placeholder-cls"
             :focus="searchActive"
+            confirm-type="search"
             @focus="onSearchFocus"
             @input="onSearchInput"
             @confirm="onSearchConfirm"
-            confirm-type="search"
           />
           <text v-if="searchActive" class="search-close" @click="closeSearch">✕</text>
         </view>
@@ -272,6 +272,7 @@ import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
 import CityPicker from "@/components/CityPicker/index.vue";
 import { useHomeStore } from "@/stores/home";
 import { useArtistStore } from "@/stores/artist";
+import { useSearchInput } from "@/composables/useSearchInput";
 import { useSearchStore } from "@/stores/search";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
@@ -297,7 +298,7 @@ import { countryTabLabel } from "@/constants/countries";
 import { switchTabPage } from "@/utils/pages";
 import { syncTabBarText } from "@/utils/locale";
 import { useVirtualList } from "@/composables/useVirtualList";
-import { EVENT_SORT_OPTIONS, type EventSort } from "@/api/event";
+import { EVENT_SORT_OPTIONS, type EventListParams, type EventSort } from "@/api/event";
 import { useI18n } from "vue-i18n";
 
 const { t, locale } = useI18n();
@@ -543,8 +544,8 @@ function onRegionChange(i: number) {
 /** feed 首屏条数：虚拟列表只渲染视口附近，卡片节点不会一次性铺满 */
 const FEED_PAGE_SIZE = 10;
 
-function buildFeedParams(): Record<string, any> {
-  const params: Record<string, any> = {
+function buildFeedParams(): EventListParams {
+  const params: EventListParams = {
     // 「live」= 还有未结束场次的活动（服务端按场次聚合，不再是「已发布」这个可见性）
     status: "live",
     order: sortCode.value,
@@ -747,11 +748,7 @@ const emptyTitle = computed(() => {
 });
 
 // ── 个性化入口行 ────────────────────────────────────────────────
-const subCount = computed(
-  () =>
-    subscribeStore.subscribedArtistIds.size +
-    subscribeStore.subscribedEventIds.size,
-);
+const subCount = computed(() => subscribeStore.subscriptionCount);
 const personalTitle = computed(() => {
   if (!userStore.isLoggedIn) return t("home.subTitleLogin");
   if (subCount.value > 0) return t("home.subTitleCount", { n: subCount.value });
@@ -780,7 +777,9 @@ function goSubscribe() {
 }
 
 // ── 搜索 ────────────────────────────────────────────────────────
-let searchTimer: ReturnType<typeof setTimeout> | null = null;
+const { clearSearchTimer, onSearchInput } = useSearchInput(
+  searchKeyword, (kw) => { void searchStore.searchAll(kw).catch((err) => console.warn("[home search]", err)); }, () => searchStore.clear(),
+);
 let scrollMeasureTimer: ReturnType<typeof setTimeout> | null = null;
 // 测量搜索框位置统一走这里：searchActive 打开时（0ms）与滚动停止后（100ms）
 // 是同一段逻辑，早前是两处裸 setTimeout，句柄都没保存，切页后仍会回调已卸载的节点。
@@ -816,10 +815,7 @@ function scheduleHeaderMeasure(delay: number) {
 }
 
 function clearHomeTimers() {
-  if (searchTimer) {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-  }
+  clearSearchTimer();
   if (scrollMeasureTimer) {
     clearTimeout(scrollMeasureTimer);
     scrollMeasureTimer = null;
@@ -836,21 +832,6 @@ function clearHomeTimers() {
   }
 }
 
-function onSearchInput() {
-  if (searchTimer) clearTimeout(searchTimer);
-  const kw = searchKeyword.value.trim();
-  if (!kw) {
-    searchStore.clear();
-    return;
-  }
-  searchTimer = setTimeout(() => {
-    searchTimer = null;
-    // 必须 catch：否则搜索失败会产生未处理的 Promise rejection（release 包里静默抛出）
-    void searchStore.searchAll(kw).catch((error) => {
-      console.warn("[home search] failed:", error);
-    });
-  }, 500);
-}
 
 // ── 搜索历史 ────────────────────────────────────────────────────
 const searchHistory = ref<SearchHistoryItem[]>([]);
@@ -912,10 +893,7 @@ const hotArtists = computed(() =>
 function onSearchConfirm() {
   const kw = searchKeyword.value.trim();
   if (!kw) return;
-  if (searchTimer) {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-  }
+  clearSearchTimer();
   addSearchHistory(kw);
   loadSearchHistory();
   searchStore.searchAll(kw);
@@ -933,10 +911,7 @@ function onSearchResultTap() {
 
 function onHistoryTap(q: string) {
   searchKeyword.value = q;
-  if (searchTimer) {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-  }
+  clearSearchTimer();
   // 再次写入 = 去重置顶，用户反复搜同一个词时它会保持在最前
   addSearchHistory(q);
   loadSearchHistory();
@@ -981,10 +956,7 @@ function closeSearch() {
   // **关键词还在**，遮罩不会消失 —— 88% 的全屏暗色 backdrop 盖住整页，
   // 底层什么都点不动（表现为「界面卡死」），面板里还停在「暂无结果」。
   // 偶像页 artist/list.vue 的 closeSearch 一直是这么写的，这里漏了。
-  if (searchTimer) {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-  }
+  clearSearchTimer();
   searchActive.value = false;
   searchKeyword.value = "";
   searchStore.clear();
@@ -1102,10 +1074,7 @@ onHide(() => {
   //   → 切回首页时搜索面板展开着，标题是 BLACKPINK、内容却是 BTS 的偶像，
   //     演出/场馆两栏直接消失。
   //   清掉关键词与结果 ⇒ 切回来是干净的默认视图。
-  if (searchTimer) {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-  }
+  clearSearchTimer();
   searchActive.value = false;
   searchKeyword.value = "";
   searchStore.clear();

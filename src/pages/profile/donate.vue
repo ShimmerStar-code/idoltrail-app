@@ -138,7 +138,7 @@
 
 <script setup lang="ts">
 import { donateApi } from "@/api/donate";
-import { withLogin } from "@/utils/auth-guard";
+import { withLogin } from "@/composables/withLogin";
 import { switchTabPage, goBackOrTab } from "@/utils/pages";
 import { isInsidePopup } from "@/utils/event";
 import { getStatusBarHeight } from "@/utils/system";
@@ -383,7 +383,6 @@ async function donateViaAppleIAP() {
   if (!tier?.productId) return;
 
   paying.value = true;
-  _alive = true;
   validateMsg.value = "";
 
   try {
@@ -410,7 +409,7 @@ async function donateViaAppleIAP() {
     });
 
     // 3. 以服务端返回的金额为准展示
-    showSuccess(verified.amount);
+    if (_alive) showSuccess(verified.amount);
   } catch (e: any) {
     // 用户取消不是错误，保持页面原状不打扰
     if (e?.code === NativePayErrorCode.CANCELLED) return;
@@ -451,7 +450,6 @@ async function donateViaWxApp() {
   if (!tier) return;
 
   paying.value = true;
-  _alive = true;
   validateMsg.value = "";
 
   try {
@@ -476,7 +474,7 @@ async function donateViaWxApp() {
     maskText.value = "确认支付结果...";
     const paid = await waitOrderPaid(order.out_trade_no);
 
-    showSuccess(paid.amount);
+    if (_alive && paid) showSuccess(paid.amount);
   } catch (e) {
     // 用户取消不是错误，保持页面原状不打扰
     const err = e as { code?: string; message?: string };
@@ -500,9 +498,10 @@ async function donateViaWxApp() {
 async function waitOrderPaid(outTradeNo: string) {
   const deadline = Date.now() + ORDER_CONFIRM_TIMEOUT;
 
-  for (let attempt = 0; ; attempt++) {
+  for (let attempt = 0; _alive; attempt++) {
     const order = await donateApi.queryOrder(outTradeNo, { silent: true });
 
+    if (!_alive) return
     if (order.status === 2) return order;
     if (order.status === 3) {
       throw new Error("订单已关闭，若已扣款请稍后查看余额");

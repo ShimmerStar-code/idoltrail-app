@@ -98,6 +98,7 @@
 </template>
 
 <script setup lang="ts">
+import { NOTIFICATION_TYPES as TYPE_LIST } from '@/constants/notification'
 import { ref, onMounted, nextTick, toRef, watch } from 'vue'
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
@@ -127,22 +128,7 @@ const PAGE_SIZE = 20
 const refreshing = ref(false)
 
 /** 类型筛选 chip 的取值（顺序 = 设置页的顺序，new_event 提前更好找） */
-const TYPE_LIST: Array<{ value: NotificationType }> = [
-  { value: 'new_event' },
-  { value: 'time_change' },
-  { value: 'ticket_sale_reminder' },
-  { value: 'venue_change' },
-  { value: 'artist_change' },
-  { value: 'session_change' },
-  { value: 'info_change' },
-  { value: 'event_cancel' },
-  { value: 'event_unpublish' },
-  { value: 'event_removed' },
-  { value: 'submission_result' },
-  { value: 'subscription_result' },
-  { value: 'announcement' },
-  { value: 'security_alert' },
-]
+
 
 /** 某个类型的未读数（chip 上的徽标） */
 function unreadOf(type: NotificationType): number {
@@ -191,7 +177,7 @@ onLoad(async () => {
 // 收到的离线推送：回调只在收到那一刻触发，回前台时 refreshAfterPush 只刷角标
 // 不刷列表）。这时必须重拉第 1 页，否则用户看到的是一个永远缺最新消息的列表。
 onShow(() => {
-  if (!userStore.isLoggedIn) return
+  if (!userStore.isLoggedIn || notifStore.loading) return
   if (notifStore.list.length === 0 || notifStore.hasStaleUnread) {
     currentPage.value = 1
     void notifStore.fetchList(1, PAGE_SIZE)

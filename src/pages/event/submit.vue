@@ -16,7 +16,8 @@
         </view>
 
         <view class="topics">
-          <text v-for="key in topics" :key="key" class="topic" :class="{ active: form.topic === key }"
+          <text
+            v-for="key in topics" :key="key" class="topic" :class="{ active: form.topic === key }"
             @click="form.topic = form.topic === key ? '' : key">{{ t('submit.topics.' + key) }}</text>
         </view>
         <view class="card">
@@ -66,7 +67,8 @@
             <text @click="picking = true">{{ form.target?.title || t('submit.linkEvent') }}</text>
             <text v-if="form.target" @click="form.target = undefined">{{ t('submit.unlink') }}</text>
           </view>
-          <input v-if="!form.target"
+          <input
+            v-if="!form.target"
             v-model="form.title"
             class="field-input"
             :placeholder="t('submit.quickNamePlaceholder')"
@@ -93,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+import { useSubmissionRedirect } from '@/composables/useSubmissionRedirect'
 import { ref, reactive, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onLoad, onHide } from '@dcloudio/uni-app'
@@ -115,6 +118,7 @@ const { statusBarHeight } = getNavBarMetrics()
 /** 已上传的证据图 URL（选完即上传 ⇒ 草稿里存 URL，重进页面不用重传） */
 const images = ref<string[]>([])
 const submitting = ref(false)
+const { submitted, finishSubmission } = useSubmissionRedirect()
 const errorMsg = ref('')
 const imageError = ref('')
 const uploading = ref(false)
@@ -131,7 +135,7 @@ function pickEvent(item: { id: string; name: string }) {
 const hasClue = computed(() =>
   !!((!form.target && form.title.trim()) || form.content.trim() || form.source_url.trim() || images.value.length),
 )
-const canSubmit = computed(() => hasClue.value && !submitting.value && !uploading.value)
+const canSubmit = computed(() => hasClue.value && !submitted.value && !submitting.value && !uploading.value)
 const submitBlockReason = computed(() =>
   uploading.value ? t('submit.uploading') : t('submit.quickNeedClue'),
 )
@@ -229,7 +233,7 @@ async function submit() {
       },
     })
 
-    uni.showToast({ title: t('submit.submitSuccess'), icon: 'success' })
+    finishSubmission(t('submit.submitSuccess'))
     // 清空表单 + 草稿，避免重复提交同一条
     images.value = []
     form.topic = ''
@@ -239,13 +243,8 @@ async function submit() {
     form.source_url = ''
     imageError.value = ''
     await removeKv(draftKey.value)
-    // ⚠️ 提交完必须把用户送到回执页（与结构化向导 / 信息修正一致）。
-    //    早期这里只清表单 ⇒ 快速上报的用户提交完「石沉大海」，不知道去哪看结果。
-    setTimeout(() => {
-      uni.redirectTo({ url: '/pages/profile/submissions' })
-    }, 800)
-  } catch (e: any) {
-    errorMsg.value = e?.message || t('submit.submitFailed')
+  } catch (e) {
+    errorMsg.value = (e as Error)?.message || t('submit.submitFailed')
   } finally {
     submitting.value = false
   }
@@ -253,27 +252,12 @@ async function submit() {
 </script>
 
 <style scoped>
+@import "../../styles/submission-page.css";
+
 .topics,.related { display:flex; flex-wrap:wrap; gap:14rpx; margin:20rpx 0; font-size:25rpx; }
 .topic { background:#fff; padding:12rpx 20rpx; border-radius:30rpx; color:#575368; }
 .topic.active { color:#fff; background:#8554b1; }
 .related { justify-content:space-between; color:#8051ab; }
-.page {
-  /*
-    页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。
-    ⚠️ 为什么不能是 `min-height: 100vh`：
-      那样页面本身也能滚（内容超出视口时），内层 scroll-view 又是一个滚动容器
-      ⇒ 「页面 + scroll-view」双滚动，触摸手势被两套容器抢走
-      ⇒ 表现为「偶尔上下滑动失效、卡在半路」。
-      同款修法见 event/list.vue、home/index.vue。
-    ⚠️ border-box 只针对 view，不影响 input / textarea（本项目的禁令只在那两类）。
-  */
-  height: 100vh;
-  box-sizing: border-box;
-  overflow: hidden;
-  background: #f5f5f5;
-  display: flex;
-  flex-direction: column;
-}
 
 /* ─── 导航 ─── */
 .nav {
@@ -297,9 +281,8 @@ async function submit() {
   color: #854f00;
 }
 .field-textarea {
-  width: 100%;
-  min-height: 132rpx;
-  box-sizing: border-box;
+  width: calc(100% - 32rpx);
+  min-height: 104rpx;
   padding: 14rpx 16rpx;
   background: #f7f7f7;
   border-radius: 12rpx;

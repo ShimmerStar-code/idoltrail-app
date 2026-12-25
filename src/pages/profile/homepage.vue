@@ -41,7 +41,7 @@
         </view>
 
         <view v-else-if="profileIntro" class="profile-card">
-          <image class="avatar" :src="avatarSrc" mode="aspectFill" />
+          <image class="avatar" :src="avatarSrc" mode="aspectFill" @error="markAvatarFailed(profile?.user)" />
           <view class="profile-main">
             <view class="name-row">
               <text class="name">{{ profileIntro.nickname || '未设置昵称' }}</text>
@@ -285,7 +285,7 @@ import PageLayout from '@/components/PageLayout/index.vue'
 import { publicUserApi, socialApi } from '@/api/social'
 import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
-import { getUserAvatarSrc } from '@/utils/avatar'
+import { getUserAvatarSrc, markAvatarFailed } from '@/utils/avatar'
 import { openExternalUrl } from '@/utils/openExternal'
 import { sharePage } from '@/utils/share'
 import { switchTabPage } from '@/utils/pages'

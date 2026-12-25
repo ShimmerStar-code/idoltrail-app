@@ -35,8 +35,8 @@
 // ─── 两种修法 ─────────────────────────────────────────────────────
 //
 // 1. 「点子元素不要触发父元素」→ 用 stopProp(fn) 在 script 里包一层：
-//      const onBookmarkTap = stopProp((vo: Vo) => emit('bookmark', vo))
-//      // 模板：<view @click="onBookmarkTap">
+//      const onBookmarkTap = stopProp((_event: unknown, vo: Vo) => emit('bookmark', vo))
+//      // 模板：<view @click="onBookmarkTap($event, vo)">
 //    ⚠️ 不要在模板里写内联箭头函数（每次渲染都产生新函数）。
 //
 // 2. 「只有点遮罩空白处才关弹层」→ 遮罩上用 onMaskClick + isInsidePopup(e, sel)：

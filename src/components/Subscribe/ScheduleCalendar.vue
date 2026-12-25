@@ -56,6 +56,8 @@
 </template>
 
 <script setup lang="ts">
+import { todayYMD as ymd } from '@/constants/eventMeta'
+import { monthDays, moveMonth } from '@/utils/calendarDates'
 import { computed } from "vue";
 
 export interface ScheduleItem {
@@ -84,24 +86,13 @@ const emit = defineEmits<{
 
 const WEEK_LABELS = ["日", "一", "二", "三", "四", "五", "六"];
 
-const today = (() => {
-  const n = new Date();
-  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(
-    n.getDate(),
-  ).padStart(2, "0")}`;
-})();
+const today = ymd();
 
-/** YYYY-MM-DD → Date（按本地时区解析，避免 new Date('2026-01-05') 被当成 UTC） */
 function parseYmd(s: string): Date {
   const [y, m, d] = s.split("-").map(Number);
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate(),
-  ).padStart(2, "0")}`;
-}
 
 /**
  * 日期 → 场次数。
@@ -115,14 +106,14 @@ const countByDate = computed(() => {
     const start = it.startDate ? String(it.startDate).slice(0, 10) : "";
     if (!start) continue;
     const end = String(it.endDate || start).slice(0, 10);
-    let cur = parseYmd(start);
+    const cur = parseYmd(start);
     const last = parseYmd(end);
     // 上限 31 天：脏数据里 end_date 可能是 2099 年，无脑循环会卡死 UI
     for (let i = 0; i < 31; i++) {
       const key = ymd(cur);
       map.set(key, (map.get(key) || 0) + 1);
       if (key === ymd(last)) break;
-      cur = new Date(cur.getTime() + 86400000);
+      cur.setDate(cur.getDate() + 1);
     }
   }
   return map;
@@ -143,31 +134,18 @@ const monthLabel = computed(() => {
 
 const cells = computed<Cell[]>(() => {
   const [y, m] = props.month.split("-").map(Number);
-  const first = new Date(y, (m || 1) - 1, 1);
-  // 以周日为一周起点：first.getDay() 就是当月 1 号落在周几
-  const start = new Date(first.getTime() - first.getDay() * 86400000);
-  const out: Cell[] = [];
-  for (let i = 0; i < 42; i++) {
-    const d = new Date(start.getTime() + i * 86400000);
+  return monthDays(y, m, true).map(d => {
     const date = ymd(d);
-    out.push({
-      key: date,
-      date,
-      day: d.getDate(),
-      inMonth: d.getMonth() === first.getMonth(),
+    return {
+      key: date, date, day: d.getDate(), inMonth: d.getMonth() === m - 1,
       count: countByDate.value.get(date) || 0,
-    });
-  }
-  return out;
+    };
+  });
 });
 
 function shiftMonth(delta: number) {
   const [y, m] = props.month.split("-").map(Number);
-  const d = new Date(y, (m || 1) - 1 + delta, 1);
-  emit(
-    "update:month",
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
-  );
+  emit("update:month", ymd(moveMonth(y, m, delta)).slice(0, 7));
 }
 
 function onPick(cell: Cell) {

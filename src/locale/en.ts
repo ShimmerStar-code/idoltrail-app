@@ -1,3 +1,4 @@
+import type { MessageContext } from 'vue-i18n'
 export default {
   common: {
     confirm: 'OK',
@@ -75,7 +76,7 @@ export default {
     copy: 'Copy',
     qqCopied: 'QQ group number copied',
     copyFailed: 'Copy failed',
-    version: ({ named }: any) => `Version v${named('version')}`,
+    version: ({ named }: MessageContext) => `Version v${named('version')}`,
   },
   home: {
     ranking: 'Starfire Log',
@@ -95,7 +96,7 @@ export default {
     emptyNoCity: 'No city located yet',
     emptyNoEvents: 'No events in this range yet',
     subTitleLogin: 'Subscribe to the shows you love',
-    subTitleCount: ({ named }: any) => `You have ${named('n')} subscriptions`,
+    subTitleCount: ({ named }: MessageContext) => `You have ${named('n')} subscriptions`,
     subTitleDefault: 'Subscribe to artists and cities, get notified first',
     subDescLogin: 'Never miss openings, reschedules, or lineup changes',
     subDescView: 'View your subscriptions and schedule',
@@ -132,6 +133,11 @@ export default {
     emptyArtists: 'No subscribed artists yet',
     linkedEvents: 'Linked Events',
     ongoing: 'Ongoing',
+    sessions: 'Sessions',
+    emptySessions: 'No individual session subscriptions',
+    tipSessions: 'Only individually subscribed sessions appear here. Event subscriptions cover all sessions.',
+    sessionUnavailable: 'Session unavailable',
+    retrySessions: 'Tap to retry',
     ended: 'Ended',
     emptyOngoing: 'No ongoing events',
     emptyEnded: 'No ended events',
@@ -145,8 +151,8 @@ export default {
     tipEvents: "You'll be notified when subscribed events change",
     tipVenues: 'Browse venues by city; tap a venue for details and events before deciding to subscribe',
     tipSchedule: 'Subscribed shows appear here as a calendar, add them to your system calendar in one tap',
-    cityCountOnly: ({ named }: any) => `${named('count')} cities`,
-    cityWithName: ({ named }: any) => `${named('name')} · ${named('count')} cities`,
+    cityCountOnly: ({ named }: MessageContext) => `${named('count')} cities`,
+    cityWithName: ({ named }: MessageContext) => `${named('name')} · ${named('count')} cities`,
     calendarDesc: 'Show schedule from idoltrail App',
     calendarFailed: 'Failed to add to calendar',
     cityNotFound: 'City not found',
@@ -155,7 +161,7 @@ export default {
     saveFailed: 'Save failed',
   },
   card: {
-    sessions: ({ named }: any) => `${named('n')} shows`,
+    sessions: ({ named }: MessageContext) => `${named('n')} shows`,
   },
   cityPicker: {
     title: 'Select City',
@@ -169,15 +175,15 @@ export default {
     empty: 'No matching cities',
     loadMore: 'Scroll to load more',
     locateFailed: 'Location failed, please select manually',
-    located: ({ named }: any) => `Located: ${named('name')}`,
+    located: ({ named }: MessageContext) => `Located: ${named('name')}`,
   },
   search: {
     searching: 'Searching...',
     noMatchArtist: 'No matching artists, try another name',
     noResult: 'No results',
-    matchedArtists: ({ named }: any) => `${named('n')} artists matched`,
+    matchedArtists: ({ named }: MessageContext) => `${named('n')} artists matched`,
     tapForDetail: 'Tap a card for details',
-    topResults: ({ named }: any) => `Showing the top ${named('n')} most relevant; enter a fuller name to narrow down`,
+    topResults: ({ named }: MessageContext) => `Showing the top ${named('n')} most relevant; enter a fuller name to narrow down`,
   },
   suggest: {
     history: 'Search History',
@@ -192,8 +198,8 @@ export default {
     permApp: 'In-app push switch',
     xiaomi: 'Xiaomi subscription reminders',
     xiaomiUnsupported: 'Xiaomi subscription reminders (not supported in this version, please update the App)',
-    xiaomiExhausted: ({ named }: any) => `Xiaomi subscription reminders (this month's ${named('limit')} requests used up)`,
-    missingSuffix: ({ named }: any) => `${named('list')} not enabled; you may miss event change alerts`,
+    xiaomiExhausted: ({ named }: MessageContext) => `Xiaomi subscription reminders (this month's ${named('limit')} requests used up)`,
+    missingSuffix: ({ named }: MessageContext) => `${named('list')} not enabled; you may miss event change alerts`,
     manage: 'Manage',
     goSettings: 'Open Settings',
     unavailable: 'Unavailable',
@@ -212,6 +218,7 @@ export default {
   },
   // 详细上报（结构化情报）：pages/event/submit-detail.vue 及其组件
   submit: {
+    sessionChanged: 'Your account session has changed. Please reopen the submission page.',
     existingHint: 'Possible matches. Tap to check before adding.',
     switchQuick: 'Date or venue unknown? Send a quick tip',
     topics: { new: 'New event', session: 'Extra show', change: 'Time change', ticket: 'Tickets', cancel: 'Cancelled or delayed', other: 'Other' },
@@ -451,7 +458,6 @@ export default {
     requiredSessions: 'At least one session is required',
     // 偶像/场馆没有关联到库里的记录时，挡住下一步
     chooseExistingEntities: 'Please pick an existing artist from the library in the event details step',
-    chooseAgain: 'Choose again',
     sessionNeedCity: 'Every session needs a city',
     sessionNeedDate: 'Every session needs a date',
     sessionNeedPlace: 'Every session needs a venue from the list',

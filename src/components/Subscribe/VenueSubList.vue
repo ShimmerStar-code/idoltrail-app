@@ -31,38 +31,28 @@
     </view>
 
     <view v-else class="venue-list">
-      <view
+      <VenueRow
         v-for="item in venues"
         :key="item.place.id"
-        class="venue-row"
-        hover-class="venue-row--hover"
-        @click="onOpen(item.place)"
+        :venue="item.place"
+        :count="item.event_count"
+        @open="onOpen"
       >
-        <view class="venue-main">
-          <text class="venue-name">{{ item.place.name }}</text>
-          <text class="venue-meta">
-            <text v-if="item.event_count" class="venue-count">{{
-              item.event_count
-            }} 场活动</text>
-            <text v-if="item.place.address" class="venue-addr">{{
-              item.place.address
-            }}</text>
-          </text>
-        </view>
         <!-- 退订用**文字**按钮：图标按钮用户看不出是退订还是删除 -->
         <view
           class="venue-unsub"
           hover-class="venue-unsub--hover"
-          @click="onUnsubscribeTap(item.place)"
+          @click="onUnsubscribeTap($event, item.place)"
         >
           <text class="venue-unsub-text">退订</text>
         </view>
-      </view>
+      </VenueRow>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
+import VenueRow from "./VenueRow.vue";
 import type { VenueCardVO, VenuePlace } from "@/types/subscription";
 import { stopProp } from "@/utils/event";
 
@@ -88,7 +78,7 @@ function onOpen(venue: VenuePlace) {
   emit("open", { venue });
 }
 
-const onUnsubscribeTap = stopProp((p: any) => onUnsubscribe(p));
+const onUnsubscribeTap = stopProp((_event: unknown, p: VenuePlace) => onUnsubscribe(p));
 
 function onUnsubscribe(venue: VenuePlace) {
   emit("unsubscribe", { venue });
@@ -135,51 +125,6 @@ function onUnsubscribe(venue: VenuePlace) {
   display: flex;
   flex-direction: column;
 }
-.venue-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
-  padding: 20rpx 0;
-  border-bottom: 1rpx solid rgba(240, 240, 240, 1);
-}
-.venue-row:last-child {
-  border-bottom: none;
-}
-.venue-row--hover {
-  background: rgba(254, 165, 0, 0.04);
-}
-.venue-main {
-  flex: 1;
-  min-width: 0;
-}
-.venue-name {
-  font-size: 28rpx;
-  color: #222;
-  font-weight: 500;
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.venue-meta {
-  font-size: 22rpx;
-  color: #aaa;
-  margin-top: 6rpx;
-  display: flex;
-  gap: 12rpx;
-}
-.venue-count {
-  color: #8A5600;
-  flex-shrink: 0;
-}
-.venue-addr {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 退订：文字按钮，一眼能认出是「退订」而不是「删除」 */
 .venue-unsub {
   height: 52rpx;
   padding: 0 22rpx;

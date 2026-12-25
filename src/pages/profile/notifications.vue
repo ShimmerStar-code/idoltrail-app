@@ -134,7 +134,9 @@
 
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { getStatusBarHeight } from '@/utils/system'
+import { NOTIFICATION_TYPES as TYPE_LIST } from '@/constants/notification'
+import { ref, computed, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notification'
@@ -165,22 +167,7 @@ const { schedule: scheduleRedirect } = useDelayedRedirect()
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
 function goBack() { goBackOrTab('/pages/profile/index'); }
 
-const TYPE_LIST: Array<{ value: NotificationType }> = [
-  { value: 'new_event' },
-  { value: 'time_change' },
-  { value: 'ticket_sale_reminder' },
-  { value: 'venue_change' },
-  { value: 'artist_change' },
-  { value: 'session_change' },
-  { value: 'info_change' },
-  { value: 'event_cancel' },
-  { value: 'event_unpublish' },
-  { value: 'event_removed' },
-  { value: 'submission_result' },
-  { value: 'subscription_result' },
-  { value: 'announcement' },
-  { value: 'security_alert' },
-]
+
 
 /**
  * 不可关闭的类型（安全提醒）。
@@ -193,24 +180,9 @@ const ALWAYS_ON_TYPES: NotificationType[] = ['security_alert']
 const userStore = useUserStore()
 const notifStore = useNotificationStore()
 const subscribeStore = useSubscribeStore()
-const statusBarHeight = ref(20)
-const pushEnabled = ref(true)
-const pushTypes = ref<Record<NotificationType, boolean>>({
-  venue_change: true,
-  ticket_sale_reminder: true,
-  time_change: true,
-  artist_change: true,
-  event_cancel: true,
-  event_unpublish: true,
-  event_removed: true,
-  new_event: true,
-  info_change: true,
-  session_change: true,
-  submission_result: true,
-  subscription_result: true,
-  announcement: true,
-  security_alert: true,
-})
+const statusBarHeight = getStatusBarHeight()
+const pushEnabled = computed(() => notifStore.settings.pushEnabled)
+const pushTypes = computed(() => notifStore.settings.pushTypes)
 /** 防并发：上一次切换还未落库时忽略后续点击 */
 const saving = ref(false)
 
@@ -263,12 +235,7 @@ async function onXiaomiRowTap() {
   })
 }
 
-/** 是否有「精确订阅」（活动 / 偶像 / 场馆）—— 有的话各类型开关全部有意义 */
-const hasPreciseSubscription = computed(() =>
-  subscribeStore.subscribedEventIds.size > 0 ||
-  subscribeStore.subscribedArtistIds.size > 0 ||
-  subscribeStore.subscribedVenueIds.size > 0,
-)
+const hasPreciseSubscription = computed(() => subscribeStore.subscriptionCount > 0)
 
 /** 该类型是否「固定开启、不可关闭」（安全提醒） */
 function isAlwaysOn(type: NotificationType): boolean {
@@ -279,7 +246,7 @@ const hintText = computed(() => {
   const parts: string[] = []
   parts.push('类型开关只控制「系统通知（通知栏）」；消息中心里仍会保留这些消息，方便你随时回看。')
   if (!hasPreciseSubscription.value) {
-    parts.push('你还没有任何订阅；订阅具体活动、偶像或场馆后，相关变更会按上面的类型提醒你。')
+    parts.push('你还没有任何订阅。订阅活动、场次、偶像或场馆后，相关变更会按上面的类型提醒你。')
   }
   parts.push('iOS 需在「设置 - 通知」中允许 idoltrail 发送通知；Android 13 需在首次弹窗时允许通知权限；HarmonyOS 需在系统弹窗里选择「允许」，若已拒绝过可在「设置 - 应用和元服务 - idoltrail - 通知」里重新打开。')
   if (xiaomiVisible.value) {
@@ -294,41 +261,24 @@ onLoad(async () => {
     scheduleRedirect('/pages/profile/index', 600)
     return
   }
-  // ⚠️ 必须看返回值：fetchSettings 失败时 store 保持默认（全开），
-  // 那不是用户的真实设置 —— 拿默认值渲染开关，用户改任何一项都是在
-  // 基于假状态写库（store 注释明确禁止这种用法）。失败则提示并停留，
-  // 开关不渲染（settingsReady=false），用户可点重试。
-  const ok = await notifStore.fetchSettings()
-  if (!ok) {
-    settingsReady.value = false
-    return
-  }
-  settingsReady.value = true
-  pushEnabled.value = notifStore.settings.pushEnabled
-  pushTypes.value = { ...notifStore.settings.pushTypes }
-  // 订阅关系决定哪些类型开关有意义
-  subscribeStore.fetchMySubscribedIds()
+  await loadSettings()
 })
 
-/** 设置是否已成功从服务端拉到（失败时不渲染开关，避免基于默认值误写） */
+// 加载失败不展示默认开关，重试和首次加载使用同一份 Store 状态。
 const settingsReady = ref(false)
-
-/** 拉取失败后重试 */
-async function retryLoadSettings() {
-  const ok = await notifStore.fetchSettings()
-  if (!ok) {
-    uni.showToast({ title: '加载失败，请检查网络后重试', icon: 'none' })
-    return
-  }
-  settingsReady.value = true
-  pushEnabled.value = notifStore.settings.pushEnabled
-  pushTypes.value = { ...notifStore.settings.pushTypes }
-  subscribeStore.fetchMySubscribedIds()
+watch(() => userStore.user?.id, (id) => {
+  settingsReady.value = false
+  if (id && userStore.isLoggedIn) void loadSettings()
+})
+async function loadSettings() {
+  settingsReady.value = await notifStore.fetchSettings()
+  if (settingsReady.value) void subscribeStore.fetchMySubscribedIds()
 }
 
-onMounted(() => {
-  statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 20
-})
+async function retryLoadSettings() {
+  await loadSettings()
+  if (!settingsReady.value) uni.showToast({ title: '加载失败，请检查网络后重试', icon: 'none' })
+}
 
 // 用户可能刚在系统设置里改了通知开关 ⇒ 回到本页立刻反映最新状态
 onShow(() => {
@@ -358,7 +308,6 @@ async function togglePushEnabled() {
       if (!ready) return
     }
     await notifStore.updatePushEnabled(next)
-    pushEnabled.value = next
   } catch (e) {
     uni.showToast({ title: '操作失败，请重试', icon: 'none' })
   } finally {
@@ -374,12 +323,10 @@ async function togglePushType(type: NotificationType) {
     return
   }
   const next = !pushTypes.value[type]
-  pushTypes.value[type] = next
   saving.value = true
   try {
     await notifStore.updatePushType(type, next)
   } catch {
-    pushTypes.value[type] = !next
     uni.showToast({ title: '操作失败，请重试', icon: 'none' })
   } finally {
     saving.value = false
@@ -415,7 +362,6 @@ function typeColor(type: NotificationType) {
 .item-left { display: flex; flex-direction: column; gap: 8rpx; }
 .item-icon-row { display: flex; align-items: center; gap: 12rpx; }
 .label-col { display: flex; flex-direction: column; gap: 6rpx; }
-.item-note { font-size: 20rpx; color: rgba(153,153,153,1); }
 .channel-icon { width: 36rpx; height: 36rpx; }
 .type-dot { width: 16rpx; height: 16rpx; border-radius: 50%; }
 .item-label { font-size: 26rpx; font-weight: 600; color: rgba(51,51,51,1); }
@@ -441,7 +387,7 @@ function typeColor(type: NotificationType) {
 }
 .toggle--sm { width: 100rpx; height: 52rpx; border-radius: 18rpx; }
 .toggle--on { justify-content: flex-end; }
-/* 置灰：当前订阅结构下用不上的类型（视觉上不可用） */
+/* 安全提醒固定开启 */
 .toggle--off { opacity: 0.45; }
 .toggle--off .toggle-pill { background: rgba(200,200,200,1); box-shadow: none; }
 .toggle-pill {

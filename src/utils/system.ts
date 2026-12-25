@@ -77,24 +77,6 @@ function getCutoutTop(): number {
   return 0;
 }
 
-/** 读取页面底部安全区高度（px），无全面屏时返回 0 */
-export function getBottomSafeAreaHeight(): number {
-  try {
-    const w = uni.getWindowInfo?.();
-    if (w?.safeAreaInsets?.bottom > 0) return w.safeAreaInsets.bottom;
-  } catch {
-    /* ignore */
-  }
-  try {
-    const s = uni.getSystemInfoSync?.();
-    const bottom = s?.safeAreaInsets?.bottom;
-    if (typeof bottom === 'number' && bottom > 0) return bottom;
-  } catch {
-    /* ignore */
-  }
-  return 0;
-}
-
 /** 一次性拿到页面自绘导航栏所需的全部尺寸 */
 export function getNavBarMetrics(): NavBarMetrics {
   return {

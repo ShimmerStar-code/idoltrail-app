@@ -9,34 +9,28 @@
             <text class="nav-back-label">{{ isPreview ? "预览" : "活动详情" }}</text>
           </view>
           <view class="nav-actions">
-            <!-- <text class="nav-icon">👁</text> -->
-            <!-- <text class="nav-icon">🔖</text> -->
             <!-- 分享入口：App 端没有微信那种「右上角胶囊 → 转发」的系统入口，
                  必须由业务代码主动调起分享面板（见 onShare）。
                  预览模式不显示：还没提交，没有可分享的活动。 -->
             <view
               v-if="!isPreview"
               class="nav-share-btn"
-              @click="onShareTap"
               hover-class="nav-subscribe-btn--hover"
+              @click="onShareTap"
             >
               <uni-icons type="redo" size="20" color="#333" />
             </view>
             <view
-              v-if="!isPreview"
-              class="nav-subscribe-btn"
-              @click="onToggleSubscribeTap"
+              v-if="!isPreview && d && (isSubscribed || eventSubscribable)"
+              class="subscribe-btn nav-subscribe-btn"
+              :style="subscriptionStyle(isSubscribed)"
               hover-class="nav-subscribe-btn--hover"
+              @click="onToggleSubscribeTap"
             >
-              <image
-                class="nav-subscribe-icon"
-                :src="
-                  isSubscribed
-                    ? '/static/icons/subscribed.svg'
-                    : '/static/icons/subscribe_icon.svg'
-                "
-                mode="aspectFit"
-              />
+              <uni-icons
+:type="isSubscribed ? 'checkmarkempty' : 'plusempty'"
+                :color="isSubscribed ? theme.ink : '#fff'" size="17" />
+              <text>{{ eventBusy ? "处理中…" : isSubscribed ? "已订阅活动" : "订阅活动" }}</text>
             </view>
           </view>
         </view>
@@ -75,7 +69,7 @@
         <!-- 信息卡片：底色用主偶像主题色（与活动卡片/偶像详情页同色） -->
         <view class="card" :style="{ background: theme.base }">
           <view class="avatar-wrap">
-            <image class="avatar" :src="firstArtistAvatar" mode="aspectFill" />
+            <image class="avatar" :src="firstArtistAvatar" mode="aspectFill" @error="markAvatarFailed(validArtists[0])" />
           </view>
           <view class="card-body">
             <view class="title-card">
@@ -141,7 +135,7 @@
               <text class="card-type-text card-type-text--ellipsis">举办方：{{ d.organizer }}</text>
             </view>
             <view v-if="!isPreview || d.publisher" class="card-attribution-row" @tap="goPublisher">
-              <image class="card-type-icon card-publisher-icon" :src="publisher.id === PLATFORM_PUBLISHER_ID ? '/static/logo.png' : getUserAvatarSrc(publisher)" mode="aspectFill" />
+              <image class="card-type-icon card-publisher-icon" :src="publisher.id === PLATFORM_PUBLISHER_ID ? '/static/logo.png' : getUserAvatarSrc(publisher)" mode="aspectFill" @error="markAvatarFailed(publisher)" />
               <text class="card-type-text card-type-text--ellipsis">发布者：{{ publisher.nickname }}</text>
               <uni-icons type="right" size="12" color="#777" />
             </view>
@@ -234,7 +228,7 @@
              与上面的「收藏活动」是两件事：那是业务订阅，这是系统通道授权。
              三项全满足时整块隐藏，只在个人中心保留常驻入口。
              预览模式不显示：还没提交，不该去要通知权限。 -->
-        <PushRemindEntry v-if="!isPreview" ref="pushRemindEntryRef" hide-when-satisfied />
+        <PushRemindEntry v-if="!isPreview" ref="pushRemindEntryRef" :accent="theme.ink" hide-when-satisfied />
 
         <!-- ── 场次信息 ──
              原本是 swiper 轮播，但 swiper 必须写死高度，场次时间一多内容就被
@@ -256,8 +250,8 @@
             <view class="session-tabs">
               <view
                 v-for="(s, i) in visibleSessions"
-                :key="s.id || i"
                 :id="`event-session-${s.id}`"
+                :key="s.id || i"
                 class="session-tab"
                 :class="{ 'session-tab--active': i === activeSessionIdx }"
                 :style="
@@ -281,6 +275,9 @@
                   "
                   >{{ sessionLabel(s, i, d.sessions.length) }}</text
                 >
+                <uni-icons
+v-if="!isPreview && subscribeStore.isSessionSubscribed(s.id)"
+                  type="notification-filled" size="14" :color="theme.ink" />
               </view>
             </view>
           </scroll-view>
@@ -350,18 +347,43 @@
                 }}</text>
               </view>
 
-              <view v-if="currentSession.sale_times?.length" class="detail-row detail-row--times">
-                <view class="detail-icon-wrap">
-                  <image class="dico-img" src="/static/detail_icon/date.svg" mode="aspectFit" />
+              <view class="detail-row sale-panel" :style="{ background: withAlpha(theme.ink, 0.045) }">
+                <view class="sale-header">
+                  <view class="sale-heading">
+                    <text class="sale-title">售票时间</text>
+                    <text v-if="saleRows.length" class="stime-local-label">场馆当地时间</text>
+                  </view>
+                  <view
+                    v-if="!isPreview && currentSession.id > 0 && (!sessionClosed || sessionSubscribed)"
+                    class="subscribe-btn session-subscribe-btn"
+                    :style="subscriptionStyle(sessionSubscribed || isSubscribed)"
+                    hover-class="nav-subscribe-btn--hover"
+                    @tap="onSessionSubscribe"
+                  >
+                    <uni-icons
+:type="sessionSubscribed ? 'checkmarkempty' : 'notification-filled'"
+                      :color="sessionSubscribed || isSubscribed ? theme.ink : '#fff'" size="17" />
+                    <text>{{ sessionBusy ? "处理中…" : sessionSubscribed ? "已订阅本场" : isSubscribed ? "单独订阅" : "订阅本场" }}</text>
+                  </view>
                 </view>
-                <view class="stime-list">
-                  <text class="stime-local-label">开票时间（场馆当地时间）</text>
-                  <text v-for="sale in currentSession.sale_times" :key="sale" class="stime-row">{{ sale }}</text>
-                  <text v-if="!['CANCELLED', 'ENDED'].includes(currentSession.status)" class="stime-local-label">
-                    订阅活动、参演偶像或本场馆后，开票前 1 天、1 小时推送，前 5 分钟由已授权的设备提醒。
+                <view v-for="(sale, i) in saleRows" :key="sale.minute" class="sale-row">
+                  <text v-if="saleRows.length > 1" class="sale-round" :style="{ color: theme.ink }">第 {{ i + 1 }} 轮</text>
+                  <text class="stime-date">{{ sale.date }}</text>
+                  <text class="stime-week">{{ sale.weekday }}</text>
+                  <text class="sale-clock" :style="{ color: theme.ink }">{{ sale.clock }}</text>
+                </view>
+                <text v-if="!saleRows.length" class="sale-empty">暂无售票时间</text>
+                <view v-if="!isPreview && !sessionClosed" class="sale-notes">
+                  <text class="sale-hint">{{ sessionHint }}</text>
+                  <text v-if="saleRows.length" class="sale-hint">
+                    每轮开票前 1 天、1 小时推送，已授权并同步的设备提前 5 分钟提醒。
                   </text>
-                  <text v-if="alarmStatus === 'permission' && !['CANCELLED', 'ENDED'].includes(currentSession.status)"
-                    class="alarm-settings-link" @tap="openAlarmSettings">允许精确闹钟，避免提醒延迟 ›</text>
+                  <text
+                    v-if="saleRows.length && alarmStatus === 'permission'"
+                    class="alarm-settings-link"
+                    :style="{ color: theme.ink }"
+                    @tap="openAlarmSettings"
+                  >允许精确闹钟，避免提醒延迟 ›</text>
                 </view>
               </view>
 
@@ -463,13 +485,14 @@
                 v-for="(a, i) in visibleArtists"
                 :key="`${a.artist_name}-${i}`"
                 class="artist-card"
-                @tap="a.artist_id ? goToArtist(a.artist_id) : undefined"
                 :style="a.artist_id ? 'cursor:pointer' : ''"
+                @tap="a.artist_id ? goToArtist(a.artist_id) : undefined"
               >
                 <image
                   class="artist-avatar"
                   :src="getArtistAvatarSrc(a)"
                   mode="aspectFill"
+                  @error="markAvatarFailed(a)"
                 />
                 <text class="artist-name">{{ a.artist_name }}</text>
                 <text class="artist-role">{{
@@ -508,7 +531,7 @@
         </view>
 
         <!-- 最近更新：与通知共用变更记录。 -->
-        <view v-if="!isPreview && changeList.length > 0" id="event-recent-changes" class="section">
+        <view v-if="!isPreview && changeRows.length > 0" id="event-recent-changes" class="section">
           <view
             class="change-head"
             :class="{ 'change-head--collapsed': changeCollapsed }"
@@ -637,18 +660,15 @@
 import PageLayout from "@/components/PageLayout/index.vue";
 import SessionCalendar from "@/components/SessionCalendar/index.vue";
 import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
-import { getArtistAvatarSrc, getUserAvatarSrc } from "@/utils/avatar";
+import { getArtistAvatarSrc, getUserAvatarSrc, markAvatarFailed } from "@/utils/avatar";
 import { useEventStore } from "@/stores/event";
 import { alarmStatus, openAlarmSettings } from "@/utils/ticketAlarms";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
-import { useNotificationStore } from "@/stores/notification";
-import { syncPushToken } from "@/composables/usePush";
+import { enableSubscriptionPush } from "@/composables/useSubscriptionPush";
 import { switchTabPage } from "@/utils/pages";
 import { getNavBarMetrics } from "@/utils/system";
-import { openExternalUrl } from "@/utils/openExternal";
-import { shareApp } from "@/utils/share";
-import { eventShareURL, positiveRouteID } from "@/utils/eventShare";
+import { positiveRouteID } from "@/utils/eventShare";
 import { stopProp } from "@/utils/event";
 import { track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
@@ -659,13 +679,12 @@ import { formatCityCountry } from "@/constants/countries";
 import { resolveArtistTheme, withAlpha } from "@/constants/artistTheme";
 import { DISCLAIMER_SHORT, REPORT_EMAIL } from "@/constants/disclaimer";
 import { PLATFORM_PUBLISHER_ID, PLATFORM_PUBLISHER_NAME } from "@/constants/appInfo";
-import type { EventChange, EventDetail, EventSession } from "@/types/event";
+import type { EventDetail, EventSession } from "@/types/event";
 import {
   buildPreviewDetail,
   clearPreviewSnapshot,
   readPreviewSnapshot,
 } from "@/utils/submissionPreview";
-import { eventApi } from "@/api/event";
 import {
   EVENT_TYPE_LABEL,
   SESSION_STATUS_LABEL,
@@ -673,19 +692,20 @@ import {
   todayYMD,
 } from "@/constants/eventMeta";
 import { getGenreByCode } from "@/constants/genres";
+import { useEventChanges } from "@/composables/useEventChanges";
+import { useEventActions } from "@/composables/useEventActions";
+import { selectVisibleSessions } from '@/utils/sessionSelection'
 import { useEventStatus } from "@/composables/useEventStatus";
 import {
   isSessionExpired as isSessionExpiredOn,
-  sessionRank as sessionRankOn,
   isTimeRowExpired,
 } from "@/utils/sessionStatus";
 import { onLoad, onShow, onUnload } from "@dcloudio/uni-app";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 
 const store = useEventStore();
 const subscribeStore = useSubscribeStore();
 const userStore = useUserStore();
-const notificationStore = useNotificationStore();
 const CHIP_LIMIT = 6;
 const expanded = ref(false);
 const statusBarHeight = ref(uni.getWindowInfo?.()?.statusBarHeight ?? 44);
@@ -693,180 +713,6 @@ const navRightPadding = ref(16);
 const pushRemindEntryRef = ref<InstanceType<
   typeof PushRemindEntry
 > | null>(null);
-
-/**
- * 活动最近变更（详情页「最近更新」）。
- *
- * 为什么要有它：推送只说「活动时间变了」，用户点进详情页仍然不知道
- * 是哪一场、旧值是什么 ⇒ 运营改了什么必须在这里能看见。
- */
-const changeList = ref<EventChange[]>([]);
-const focusedChangeID = ref('');
-let detailUnloaded = false;
-
-function changeSessionLabel(change: EventChange) {
-  const session = change.session_id ? d.value?.sessions.find((item) => item.id === change.session_id) : undefined;
-  const name = change.session_name?.trim() || session?.session_name?.trim();
-  const city = change.session_city || session?.city;
-  const index = d.value?.sessions.findIndex((item) => item.id === change.session_id) ?? -1;
-  return name || city || index >= 0 ? sessionTitle(name, city, index, d.value?.sessions.length ?? 1) : "";
-}
-
-function changeFieldLabel(change: EventChange) {
-  const field = change.field_name?.trim();
-  if (field === "演出日期" && change.action === "update") return "演出改期";
-  if (field && change.action !== "remove") return `${field}变更`;
-  switch (change.type) {
-    case "time_change": return change.action === "create" ? "新增演出时间" : change.action === "remove" ? "取消日期" : "演出时间变更";
-    case "venue_change": return "场馆变更";
-    case "session_change": return change.action === "create" ? "新增场次" : change.action === "remove" ? "取消场次" : "场次调整";
-    case "artist_change": return change.action === "create" ? "新增演出成员" : change.action === "remove" ? "移除演出成员" : "阵容调整";
-    default: return "活动信息更新";
-  }
-}
-
-function changeDisplayValue(value?: string, dateOnly = false) {
-  return value?.trim()
-    .replace(/(^|；)日期 (?=\d{4}-\d{2}-\d{2})/g, "$1")
-    .replace(
-      /(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})/g,
-      dateOnly ? "$1" : "$1 $2",
-    ) ?? "";
-}
-
-function sameDayScheduleChange(before: string, after: string) {
-  const [beforeDate, ...beforeTimes] = before.split(" · ");
-  const [afterDate, ...afterTimes] = after.split(" · ");
-  if (beforeDate !== afterDate || !/^\d{4}-\d{2}-\d{2}$/.test(beforeDate)) return "";
-  if ([...beforeTimes, ...afterTimes].some((item) => !/^(开演|结束|入场) \d{1,2}:\d{2}$/.test(item))) return "";
-
-  const changes = ["开演", "结束", "入场"].flatMap((label) => {
-    const time = (items: string[]) => items.find((item) => item.startsWith(`${label} `))?.slice(label.length + 1);
-    const oldTime = time(beforeTimes);
-    const newTime = time(afterTimes);
-    return oldTime === newTime ? [] : [`${label} ${oldTime || "待定"} → ${newTime || "待定"}`];
-  });
-  return changes.length ? `${beforeDate} · ${changes.join("；")}` : "";
-}
-
-function changeDetails(change: EventChange) {
-  const field = change.field_name?.trim() ?? "";
-  const compactInfo = ["活动名称", "主办方", "举办方", "场次名", "场次名称", "售票状态", "场次状态"].includes(field);
-  if (change.type === "info_change" && !compactInfo) return "";
-
-  const dateOnly = field.endsWith("日期");
-  let oldValue = changeDisplayValue(change.old_value, dateOnly);
-  let newValue = changeDisplayValue(change.new_value, dateOnly);
-  if (field === "售票状态" || field === "场次状态") {
-    oldValue = SESSION_STATUS_LABEL[oldValue] ?? oldValue;
-    newValue = SESSION_STATUS_LABEL[newValue] ?? newValue;
-  }
-  if (change.type === "time_change" && change.action === "remove") {
-    const detail = change.detail?.trim() || change.summary?.trim() || "";
-    const legacy = detail.match(/(?:取消了\s*|^)(?:日期\s*)?(\d.+?)\s*的演出(?:时间(?:已经|已)取消)?(?:[，。]|$)/)?.[1];
-    const pending = newValue === "待定" || detail.startsWith("演出日期待定");
-    return [oldValue || changeDisplayValue(legacy), pending ? "新日期待定" : ""].filter(Boolean).join(" · ");
-  }
-  if (oldValue && newValue && oldValue !== newValue) {
-    if (change.type === "time_change") {
-      const schedule = sameDayScheduleChange(oldValue, newValue);
-      if (schedule) return schedule;
-    }
-    return `${oldValue} → ${newValue}`;
-  }
-  if (newValue) return newValue;
-  if (oldValue) return change.action === "remove" ? oldValue : `原 ${oldValue}`;
-  if (change.type === "time_change" || (change.type === "session_change" && change.action === "update")) {
-    return changeDisplayValue(change.detail, dateOnly)
-      .replace(/，请留意(?:后续安排|最新场次安排|最新安排)[。]?$/, "")
-      .replace(/，该站还有 \d+ 场演出[。]?$/, "") ?? "";
-  }
-  return "";
-}
-
-const changeRows = computed(() => changeList.value.map((change) => ({
-  id: change.id,
-  title: [changeSessionLabel(change), changeFieldLabel(change)].filter(Boolean).join(" · "),
-  time: formatChangeTime(change.created_at),
-  detail: changeDetails(change),
-})));
-
-/**
- * 「最近更新」是否折叠。
- *
- * 默认展开（变更信息是这次改动的重点，不能默认藏起来），
- * 用户点标题行即可收起 / 展开。
- */
-const changeCollapsed = ref(false);
-
-/**
- * 阵容和演出介绍的变更标记取自「最近更新」记录。
- *
- * 对所有访客可见（2026-11-27 产品口径）：服务端只返回**近 7 天**的变更，
- * 「保鲜期」由服务端把关，这里无需再按入口（通知/浏览）区分。
- */
-const changedKinds = computed<Set<string>>(() => {
-  const kinds = new Set<string>();
-  for (const c of changeList.value) {
-    const k = String(c.type || "").replace(/_change$/, "");
-    if (k) kinds.add(k);
-  }
-  return kinds;
-});
-
-const derivedScheduleDateField = /^(?:start_date|end_date|(?:(?:活动|场次|演出)\s*)?(?:开始|结束)\s*日期)(?:\s*(?:已)?(?:变更|调整|更新))?$/i;
-
-function isDerivedScheduleDateChange(change: EventChange) {
-  const field = change.field_name?.trim() || (change.type === "time_change"
-    ? (change.detail || change.summary || "").trim().replace(/^(?:活动|演出)?(?:时间|日期)(?:已)?变更[：:]\s*/, "")
-    : "");
-  return !!field && field.split(/\s*[、,，/；;和及]\s*/).every((part) => derivedScheduleDateField.test(part));
-}
-
-/** 拉取变更历史。失败静默：这是增强信息，不能因为它失败就挡住整个详情页。 */
-async function loadChanges(eventId: number, changeId?: string) {
-  try {
-    const res = await eventApi.changes(eventId, 10, changeId);
-    changeList.value = (res?.list ?? []).filter((change) => !isDerivedScheduleDateChange(change));
-  } catch {
-    changeList.value = [];
-  }
-}
-
-async function focusChangeFromNotification(changeID: string) {
-  if (detailUnloaded || !changeList.value.length) return;
-  const change = changeList.value.find((item) => item.id === changeID);
-  focusedChangeID.value = change?.id || "";
-  if (change?.session_id && d.value?.sessions.some((session) => session.id === change.session_id)) {
-    selectedSessionID.value = change.session_id;
-  }
-  changeCollapsed.value = false;
-  await nextTick();
-  if (detailUnloaded) return;
-  const selector = change ? `#event-change-${change.id}` : "#event-recent-changes";
-  const query = uni.createSelectorQuery();
-  query.select(selector).boundingClientRect();
-  query.select(".navbar").boundingClientRect();
-  query.selectViewport().scrollOffset(() => {});
-  query.exec(([target, nav, viewport]) => {
-    if (detailUnloaded) return;
-    if (target && nav && viewport) {
-      uni.pageScrollTo({ scrollTop: Math.max(0, target.top + viewport.scrollTop - nav.height - 12), duration: 250 });
-    } else {
-      uni.pageScrollTo({ selector, duration: 250 });
-    }
-  });
-}
-
-/** 同一年省略年份，历史记录保留年份。 */
-function formatChangeTime(raw?: string) {
-  if (!raw) return "";
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}-`;
-  return `${year}${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 /** 复制侵权举报邮箱（详情页底部免责声明的入口） */
 function copyReportEmail() {
@@ -969,6 +815,8 @@ onMounted(() => {
   navRightPadding.value = metrics.navRightPadding;
 });
 
+const routeEventId = ref(0);
+let firstShow = true;
 onLoad(async (options) => {
   // ── 预览模式：?preview=1 ──
   // 上报向导的「预览」直接用本页渲染本地草稿（所见即所得），
@@ -1007,6 +855,7 @@ onLoad(async (options) => {
   // store.toggleLike 写回，subscribe_count 由 store.adjustSubscribeCount 就地修正。
   selectedSessionID.value = positiveRouteID(options?.sessionId);
   const changeID = /^[1-9]\d*$/.test(String(options?.changeId || "")) ? String(options?.changeId) : "";
+  routeEventId.value = numId;
   const detailRequest = store.fetchDetail(numId);
   const changesRequest = loadChanges(numId, changeID || undefined);
   if (changeID || options?.focusChanges === "1") {
@@ -1029,7 +878,8 @@ const ROLE_MAP: Record<string, string> = {
   HOST: "主持",
 };
 
-const d = computed(() => previewDetail.value ?? store.detail);
+const d = computed(() => previewDetail.value ??
+  (store.detail?.id === routeEventId.value ? store.detail : null));
 
 /**
  * 预览模式：上报向导的「预览」用本页渲染本地草稿。
@@ -1061,6 +911,8 @@ const posterSrc = computed(() => posterThumb(d.value?.poster_url ?? ""));
 // overflow-y:auto 把多出来的场次时间关在卡片内部，形成「卡片里再下拉一次」的
 // 嵌套滚动。现在改为顶部横向导航 + 只渲染当前场次，卡片高度自适应内容。
 const selectedSessionID = ref<number | null>(null);
+const { changeRows, changedKinds, focusedChangeID, changeCollapsed, loadChanges, focusChangeFromNotification } =
+  useEventChanges(d, selectedSessionID);
 
 /**
  * 各区块的展示上限。
@@ -1069,7 +921,6 @@ const selectedSessionID = ref<number | null>(null);
  * 一旦后台配错数据（导入几百场次），这一页会直接撑爆、点都点不动。
  * 加切片是零成本的防御，超过部分给出提示而不是静默丢弃。
  */
-const SESSIONS_MAX = 30;
 const SESSION_TIMES_MAX = 20;
 const ARTISTS_MAX = 12;
 
@@ -1090,6 +941,11 @@ const todayYmdStr = computed(() => {
   return todayYMD();
 });
 onShow(() => {
+  if (!firstShow && routeEventId.value && store.detail?.id !== routeEventId.value) {
+    void store.fetchDetail(routeEventId.value);
+  }
+  if (!firstShow && !isPreview.value && userStore.isLoggedIn) void subscribeStore.fetchMySubscribedIds();
+  firstShow = false;
   todayTick.value += 1;
   pushRemindEntryRef.value?.refreshState();
 });
@@ -1101,7 +957,6 @@ onShow(() => {
  * 用完即弃 ⇒ 不然下次误开预览会拿到上一次的旧草稿。
  */
 onUnload(() => {
-  detailUnloaded = true;
   if (isPreview.value) {
     clearPreviewSnapshot().catch(() => {});
   }
@@ -1113,26 +968,10 @@ function isSessionExpired(session: EventSession, now?: Date): boolean {
   return isSessionExpiredOn(session, now ? todayYMD(now) : todayYmdStr.value);
 }
 
-/**
- * 场次档位：0 有效 / 1 待定 / 2 过期。
- *
- * 待定**不算过期活动**，排在有效之后、过期之前（与后端 SessionOrderBy 同口径）。
- * 判定本体在 utils/sessionStatus；这里只接「今天」的响应式（不传时取 todayYmdStr）。
- */
-function sessionRank(session: EventSession, now?: Date): number {
-  return sessionRankOn(session, now ? todayYMD(now) : todayYmdStr.value);
-}
-
-const visibleSessions = computed(() => {
-  // 依赖 todayYmdStr：跨零点回到前台时场次的「有效/过期」排序要重排
-  void todayYmdStr.value;
-  const all = [...(d.value?.sessions ?? [])].sort((a, b) => sessionRank(a) - sessionRank(b));
-  const visible = all.slice(0, SESSIONS_MAX);
-  // A directly shared session remains available even beyond the display limit.
-  const selected = all.find((s) => s.id === selectedSessionID.value);
-  if (selected && !visible.some((s) => s.id === selected.id)) visible[visible.length - 1] = selected;
-  return visible;
-});
+// 回到前台时重新按当天日期排序，保留分享链接指定的场次。
+const visibleSessions = computed(() =>
+  selectVisibleSessions(d.value?.sessions ?? [], selectedSessionID.value, todayYmdStr.value)
+);
 
 const activeSessionIdx = computed(() =>
   Math.max(0, visibleSessions.value.findIndex((s) => s.id === selectedSessionID.value))
@@ -1140,6 +979,21 @@ const activeSessionIdx = computed(() =>
 
 const currentSession = computed<EventSession | null>(() => {
   return visibleSessions.value[activeSessionIdx.value] ?? null;
+});
+
+// 保留场馆当地时间，计算星期时不做手机时区换算。
+const saleRows = computed(() => {
+  const minutes = (currentSession.value?.sale_times ?? []).map(v => v.trim()).filter(Boolean);
+  return [...new Set(minutes)].sort().map(minute => {
+    const [date, clock] = minute.split(" ");
+    const [y, m, day] = date.split("-").map(Number);
+    return {
+      minute,
+      date: date.replace(/-/g, "."),
+      weekday: "周" + WEEKDAYS[new Date(Date.UTC(y, m - 1, day)).getUTCDay()],
+      clock,
+    };
+  });
 });
 
 const currentSessionStatus = computed(() => {
@@ -1370,76 +1224,11 @@ function goBack() {
 }
 
 // ---- 分享 ----
-/** 拼分享文案：活动标题 + 阵容 + 开演时间 + 城市 */
-function buildShareText(): string {
-  const ev = d.value;
-  if (!ev) return "";
-  const artists = validArtists.value
-    .map((a) => a.artist_name)
-    .filter(Boolean)
-    .join("、");
-  const sess = currentSession.value;
-  const time = sess?.times?.[0];
-  const datePart = time?.event_date ? String(time.event_date).slice(0, 10) : "";
-  const startTime = time?.start_time ? String(time.start_time).slice(0, 5) : "";
-  return [
-    ev.title,
-    artists ? `演出阵容：${artists}` : "",
-    datePart
-      ? `开演时间：${datePart}${startTime ? " " + startTime : ""}`
-      : "",
-    sess?.city ? `举办城市：${formatCity(sess.city)}` : "",
-    "",
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
-
-function onShare() {
-  const ev = d.value;
-  if (!ev) return;
-  const url = eventShareURL(ev.id, positiveRouteID(currentSession.value?.id));
-  const text = buildShareText();
-  uni.showActionSheet({
-    itemList: ["分享给好友", "复制活动信息"],
-    success: (res) => {
-      if (res.tapIndex === 0) {
-        track(ANALYTICS_EVENTS.SHARE_CLICK, { event_id: ev.id, channel: "friend" });
-        shareApp({
-          title: ev.title,
-          summary: text,
-          url,
-        });
-      } else {
-        track(ANALYTICS_EVENTS.SHARE_CLICK, { event_id: ev.id, channel: "copy" });
-        uni.setClipboardData({
-          data: [text, url].filter(Boolean).join("\n"),
-          success: () =>
-            uni.showToast({ title: "活动信息已复制", icon: "success" }),
-          fail: () =>
-            uni.showToast({ title: "复制失败，请稍后再试", icon: "none" }),
-        });
-      }
-    },
-    fail: () => {
-      /* 用户取消 */
-    },
-  });
-}
+const { onShare, ticketList, goTicket } = useEventActions(d, currentSession, validArtists);
 
 function goToArtist(artistId: string) {
   if (!artistId) return;
   uni.navigateTo({ url: `/pages/artist/detail?id=${artistId}` });
-}
-
-// ---- 购票 ----
-// 名称与链接都非空才算一条可用入口：只渲染名称会让用户点到一个没反应的地方
-const ticketList = computed(() =>
-  (d.value?.tickets ?? []).filter((t) => !!t.name?.trim() && !!t.url?.trim())
-);
-
-function goTicket(t: { name: string; url: string }) {
-  openExternalUrl(t.url, `购票链接（${t.name}）`);
 }
 
 // ---- 贡献者 ----
@@ -1457,10 +1246,66 @@ const isSubscribed = computed(() =>
 // 徽章规则（售票中不显示 / 查表文案 / 配色）收敛到 useEventStatus，
 // 与 EventCard 共用一份，不再各写一遍。
 const {
-  code: effStatus,
+  subscribable: eventSubscribable,
   label: statusPillText,
   style: statusPillStyle,
 } = useEventStatus(d);
+
+const eventBusy = ref(false);
+const sessionClosed = computed(() => !currentSession.value || isSessionExpired(currentSession.value));
+const sessionSubscribed = computed(() => subscribeStore.isSessionSubscribed(currentSession.value?.id ?? 0));
+const sessionBusy = computed(() => subscribeStore.pendingSessionIds.has(currentSession.value?.id ?? 0));
+const sessionHint = computed(() => {
+  if (isSubscribed.value && sessionSubscribed.value) return "已订阅活动和本场，开票提醒自动去重。";
+  if (isSubscribed.value) return "活动订阅已包含本场。单独订阅后，即使退订活动也能保留本场提醒。";
+  if (sessionSubscribed.value) return "已订阅本场，点击上方按钮可退订。";
+  return "订阅本场，接收本场开票、改期和场地变更提醒。";
+});
+
+function subscriptionStyle(active: boolean) {
+  const ink = theme.value.ink;
+  return {
+    color: active ? ink : "#fff",
+    background: active ? withAlpha(ink, 0.09) : ink,
+    borderColor: active ? withAlpha(ink, 0.26) : ink,
+  };
+}
+
+watch(() => userStore.isLoggedIn, loggedIn => {
+  if (loggedIn && !isPreview.value) void subscribeStore.fetchMySubscribedIds();
+});
+
+async function showSubscriptionResult(active: boolean, target: "活动" | "本场") {
+  if (active) {
+    const allowed = await enableSubscriptionPush().catch(() => false);
+    void pushRemindEntryRef.value?.refreshState().catch(() => {});
+    if (!allowed) {
+      uni.showToast({ title: `已订阅${target}，请在系统设置中允许通知`, icon: "none", duration: 2500 });
+      return;
+    }
+  }
+  uni.showToast({ title: (active ? "已订阅" : "已退订") + target, icon: "success" });
+}
+
+function onSessionSubscribe() {
+  const session = currentSession.value;
+  if (!session || isPreview.value || sessionBusy.value) return;
+  const subscribe = !sessionSubscribed.value;
+  if (subscribe && sessionClosed.value) return;
+  userStore.requireLogin({
+    dismissible: true,
+    reason: "event_detail_session_subscribe",
+    onSuccess: async () => {
+      try {
+        const active = await subscribeStore.setSessionSubscription(session.id, subscribe);
+        if (active === undefined) return;
+        await showSubscriptionResult(active, "本场");
+      } catch (err) {
+        uni.showToast({ title: (err as Error)?.message || "操作失败", icon: "none" });
+      }
+    },
+  });
+}
 
 /**
  * 订阅数的本地修正由 store.adjustSubscribeCount 承担（写 detail.value 即写透缓存）。
@@ -1468,40 +1313,29 @@ const {
  */
 async function onToggleSubscribe() {
   const event = d.value;
-  if (!event) return;
+  if (!event || eventBusy.value || isPreview.value) return;
 
   // 已结束：未订阅则禁止再订阅；已订阅则维持原流程（点一次 = 退订）
-  if (effStatus.value === "ENDED" && !isSubscribed.value) {
-    uni.showToast({ title: "该活动已结束", icon: "none" });
+  if (!eventSubscribable.value && !isSubscribed.value) {
+    uni.showToast({ title: "该活动已结束或取消", icon: "none" });
     return;
   }
 
+  const subscribe = !isSubscribed.value;
   userStore.requireLogin({
     dismissible: true,
     reason: "event_detail_subscribe",
     onSuccess: async () => {
+      if (eventBusy.value) return;
+      eventBusy.value = true;
       try {
-        const nowSubscribed = await subscribeStore.toggleEvent(event.id);
-        store.adjustSubscribeCount(event.id, nowSubscribed ? 1 : -1);
-        // App 端：订阅成功后确保拿到系统通知权限并上报 cid
-        if (nowSubscribed) {
-          const granted = await notificationStore.requestSystemNotifyPermission();
-          if (granted) {
-            await syncPushToken();
-          } else {
-            uni.showToast({
-              title: "已订阅，请到系统设置中允许通知",
-              icon: "none",
-              duration: 2500,
-            });
-          }
-        }
-        uni.showToast({
-          title: nowSubscribed ? "已订阅" : "已退订",
-          icon: "success",
-        });
-      } catch (e: any) {
-        uni.showToast({ title: e?.message || "操作失败", icon: "none" });
+        const result = await subscribeStore.setEventSubscription(event.id, subscribe);
+        if (!result.already) store.adjustSubscribeCount(event.id, result.subscribed ? 1 : -1);
+        await showSubscriptionResult(result.subscribed, "活动");
+      } catch (e) {
+        uni.showToast({ title: (e as Error)?.message || "操作失败", icon: "none" });
+      } finally {
+        eventBusy.value = false;
       }
     },
   });
@@ -1605,16 +1439,17 @@ const noticeItems = computed(() => {
 }
 .nav-actions {
   display: flex;
-  gap: 28rpx;
+  align-items: center;
+  gap: 16rpx;
 }
-.nav-icon {
-  font-size: 36rpx;
-}
-.nav-subscribe-btn {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 50%;
-  background: #f8f8f8;
+.subscribe-btn {
+  min-height: 76rpx;
+  padding: 0 24rpx;
+  gap: 8rpx;
+  font-size: 27rpx;
+  font-weight: 600;
+  border: 1rpx solid;
+  border-radius: 999rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1624,11 +1459,6 @@ const noticeItems = computed(() => {
 .nav-subscribe-btn--hover {
   opacity: 0.7;
 }
-.nav-subscribe-icon {
-  width: 90%;
-  height: 90%;
-}
-/* 分享按钮：与订阅按钮同规格，只是里面放的是图标而不是图片 */
 .nav-share-btn {
   width: 64rpx;
   height: 64rpx;
@@ -1938,21 +1768,8 @@ const noticeItems = computed(() => {
 }
 
 /* ── 统计信息卡片 ── */
-.stats-section {
-  background: #fff;
-  margin: 20rpx 24rpx 0;
-  border-radius: 24rpx;
-  padding: 28rpx 32rpx;
-  border: 1rpx solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.1);
-}
 
 /* 统计行 */
-.stats-row {
-  display: flex;
-  gap: 24rpx;
-  margin-bottom: 24rpx;
-}
 .stat {
   display: flex;
   align-items: center;
@@ -1962,28 +1779,6 @@ const noticeItems = computed(() => {
   background: #f5f5f5;
   border-radius: 32rpx;
   padding: 12rpx 20rpx;
-}
-.sico-img {
-  width: 32rpx;
-  height: 32rpx;
-  flex-shrink: 0;
-}
-.sval {
-  font-size: 24rpx;
-  color: #333;
-  line-height: 1.3;
-  flex: 1;
-  min-width: 0;
-  /* 短内容（数字）单行；长内容（组织者名）允许 2 行后省略 */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-all;
-}
-.sval--liked {
-  color: #fea500;
-  font-weight: 600;
 }
 .stat--clickable {
   cursor: pointer;
@@ -2007,6 +1802,9 @@ const noticeItems = computed(() => {
   white-space: nowrap;
 }
 .session-tab {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
   flex-shrink: 0;
   padding: 12rpx 28rpx;
   border-radius: 32rpx;
@@ -2141,14 +1939,6 @@ const noticeItems = computed(() => {
 }
 
 /* ── 信息 / 统计 / 地址 白色卡片 ── */
-.info-section {
-  background: #fff;
-  margin: 20rpx 24rpx 0;
-  border-radius: 24rpx;
-  padding: 28rpx 32rpx;
-  border: 1rpx solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.1);
-}
 
 /* 三列信息行 */
 .info-row {
@@ -2251,6 +2041,59 @@ const noticeItems = computed(() => {
    「周几」「时间」严格列对齐（不定宽的话，日期里的 "1" 比 "8" 窄，
    整串拼一个 <text> 时后面的列会跟着漂）。
    列内再用 tabular-nums（等宽数字）让日期的个位与时间的小时对齐。 */
+.sale-panel {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12rpx;
+  padding: 22rpx 24rpx;
+  border-color: var(--ti);
+  border-radius: 24rpx;
+}
+.sale-header, .sale-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.sale-header {
+  justify-content: space-between;
+}
+.sale-heading, .sale-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+.sale-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #292933;
+}
+.session-subscribe-btn {
+  min-height: 84rpx;
+  padding: 0 28rpx;
+}
+.sale-row {
+  padding: 14rpx 18rpx;
+  border-radius: 14rpx;
+  background: #fff;
+  color: #303039;
+  font-size: 27rpx;
+  font-variant-numeric: tabular-nums;
+}
+.sale-round {
+  min-width: 86rpx;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+.sale-clock {
+  margin-left: auto;
+  font-weight: 700;
+  font-size: 32rpx;
+}
+.sale-empty, .sale-hint {
+  color: #62626b;
+  font-size: 24rpx;
+  line-height: 1.55;
+}
 .stime-list {
   flex: 1;
   min-width: 0;
@@ -2259,9 +2102,9 @@ const noticeItems = computed(() => {
   gap: 8rpx;
 }
 .alarm-settings-link {
-  font-size: 24rpx;
-  color: #ad3968;
-  padding: 8rpx 0;
+  font-size: 26rpx;
+  font-weight: 600;
+  padding: 18rpx 0;
 }
 .stime-local-label {
   color: #666;

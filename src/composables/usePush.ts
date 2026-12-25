@@ -12,16 +12,18 @@
 //      后台由系统通知栏承接，前台由 uni.onPushMessage 与 plus.push 的 receive
 //      两条回调回查 HTTP 接口（两者会同时触发，已加去重）。
 
-import { pushApi } from "@/api/push";
+import {
+  parsePushPayload, resolvePushUrl, NOTIFICATION_CENTER_PATH,
+  type RawPushMessage, type PushPayload,
+} from "@/utils/pushPayload";
+import { createPushBinding } from "@/composables/pushBinding";
 import { PUSH_ENABLED } from "@/utils/env";
-import { getDeviceId, getPushPlatform, getPushVendor } from "@/utils/device";
 import { getAccessToken } from "@/utils/storage";
 import { isHarmonyRuntime } from "@/utils/privacy";
 import { useNotificationStore } from "@/stores/notification";
 import { isEventChangeNotification } from "@/api/notification";
 import { setAnalyticsSource, track } from "@/utils/analytics";
 import { ANALYTICS_EVENTS } from "@/constants/analytics";
-import { syncXiaomiSubscribeState } from "@/utils/xiaomiSubscribe";
 
 // 注：本文件与 stores/user.ts 曾相互 import，靠「顶层不执行」侥幸不出错，
 // 但 Vite 构建会因此告警 Circular chunk，且 chunk 求值顺序不可控。
@@ -60,7 +62,7 @@ function pushEnabled(): boolean {
  *   运行时 typeof 检查对 Android/iOS/鸿蒙/其它端**都正确**。
  */
 function pluginReady(): boolean {
-  return typeof (uni as any).getPushClientId === "function";
+  return typeof uni.getPushClientId === "function";
 }
 
 /**
@@ -250,32 +252,6 @@ function readCachedCid(): string {
  */
 let pendingCid: Promise<string> | null = null;
 
-/**
- * 本次启动已上报给后台的 cid（避免同一 cid 反复请求）。
- *
- * ⚠️ 这个去重**必须随登录态一起失效**：
- *   登出 / 换号时后端的绑定行会被 unbindPushToken 删掉，若这里的 cid 不复位，
- *   下次登录 reportCid 会走 `reportedCid === cid` 短路直接 return true，
- *   **根本不发 POST** ⇒ 后端没有该账号的设备记录 ⇒ 该账号再也收不到系统推送。
- *   复位入口见 resetPushTokenBinding()。
- */
-let reportedCid = "";
-let bindingGeneration = 0;
-let unbinding = false;
-const pendingReports = new Map<string, Promise<boolean>>();
-
-/**
- * 清空「已上报 cid」的去重状态。
- *
- * 调用点：stores/user.ts 的 clear()（登出 / 换号 / 401 清会话）、
- * unbindPushToken()（解绑后必须允许重新绑定）。
- */
-export function resetPushTokenBinding(): void {
-  bindingGeneration++;
-  reportedCid = "";
-  pendingReports.clear();
-}
-
 /** 写入本地缓存的 cid */
 function writeCachedCid(cid: string): void {
   if (!cid) return;
@@ -303,97 +279,6 @@ export function pushCapability(): {
     pluginReady: pluginReady(),
     reason: pushUnavailableReason(),
   };
-}
-
-interface RawPushMessage {
-  type?: string;
-  title?: string;
-  content?: string;
-  payload?: string | Record<string, unknown>;
-  data?: string | Record<string, unknown>;
-}
-
-interface PushPayload {
-  /** 通知类型，与站内通知一致：venue_change / time_change / ... */
-  type?: string;
-  /** 关联实体类型：event / artist / place */
-  relatedType?: string;
-  /** 关联实体 ID */
-  relatedId?: string | number;
-  changeId?: string;
-  /** 点击后要跳的页面路径，留空则由 relatedType 推导 */
-  url?: string;
-}
-
-/** 解析 uni-push 的 payload：后端约定 payload 为 JSON 字符串 */
-export function parsePushPayload(raw: RawPushMessage): PushPayload {
-  const source = raw?.payload ?? raw?.data;
-  if (!source) return {};
-  if (typeof source === "object") return source as PushPayload;
-  try {
-    const parsed = JSON.parse(source);
-    return typeof parsed === "object" && parsed ? (parsed as PushPayload) : {};
-  } catch (e) {
-    console.warn("[push] payload 解析失败", e);
-    return {};
-  }
-}
-
-/**
- * 消息中心页面路径（推送无法定位到具体内容时的**唯一**出口）。
- *
- * ⚠️ 为什么兜底是「消息中心」而不是「猜一个活动详情」：
- *   厂商通道的点击不一定带得到 payload（鸿蒙 startapp、部分安卓 ROM 丢 extras），
- *   此时若去猜「最新一条未读」⇒ 会把用户带到**另一条**通知的活动上（误导），
- *   而且那个活动还可能已下架 ⇒ 用户看到的是打不开的详情页。
- *   ⇒ 定位不到就进消息中心，让用户自己选要看哪一条。
- */
-const NOTIFICATION_CENTER_PATH = "/pages/profile/messages";
-
-/**
- * 依据 payload 计算跳转路径，与站内通知点击保持一致。
- *
- * ⚠️ 常态走**第一段**（payload.url）：服务端对活动变更类通知一律下发
- *   pages/event/detail?id=xxx（2026-11-27 产品决策：一律跳活动详情页）。
- *   下面的 relatedType 分派只是**兜底**——payload 丢了 url 时才用得上
- *   （订阅回执 related_type=artist/place/city 等）。
- */
-export function resolvePushUrl(payload: PushPayload): string {
-  const raw = payload.url || '';
-  // ⚠️ 服务端下发的 url 是**相对路径**（"pages/event/detail?id=1"，
-  //   这是微信订阅消息 page 字段的格式，服务端两处共用一个生成器）。
-  //   而 uni.navigateTo 要求 url 以 "/" 开头 —— 直接透传会报
-  //   "navigateTo:fail page pages/event/detail not found"，
-  //   点击通知**跳不动**（降级 reLaunch 同样失败，只留一行 warn）。
-  //   ⇒ 这里统一补前导斜杠。
-  if (raw) return raw.startsWith('/') ? raw : `/${raw}`;
-  // 投稿审核结果（通过 / 驳回）→ 「我的情报」回执页。
-  //
-  // ⚠️ 放在 id 早退**之前**：回执页是列表，不需要 relatedId 定位单条。
-  // ⚠️ 这里**不要**自己带 source=notification —— navigateByPush 会统一追加。
-  //
-  // 早前这里落到 default（消息中心），注释写「relatedType 未知（投稿审核结果…）」——
-  // 那是「我的情报」页还不存在时写的；现在收到「已收录」应该直接看到回执与落地记录。
-  if (payload.relatedType === "submission") {
-    return '/pages/profile/submissions';
-  }
-  const id = payload.relatedId;
-  if (id === undefined || id === null || id === "") {
-    // 没有任何可定位信息 ⇒ 消息中心（不是空字符串，也不是瞎猜的活动详情）
-    return NOTIFICATION_CENTER_PATH;
-  }
-  switch (payload.relatedType) {
-    case "event":
-      return `/pages/event/detail?id=${id}`
-        + (payload.changeId && /^[1-9]\d*$/.test(payload.changeId) ? `&changeId=${payload.changeId}` : "");
-    case "artist":
-      return `/pages/artist/detail?id=${id}`;
-    case "place":
-      return `/pages/place/detail?id=${id}`;
-    default:
-      // relatedType 未知（平台公告等）⇒ 消息中心
-      return NOTIFICATION_CENTER_PATH;
-  }
 }
 
 /**
@@ -536,7 +421,9 @@ function handleClick(raw: RawPushMessage) {
  *    取不到 payload 就让它取不到 —— parsePushPayload 兜底返回空对象，
  *    后续按「无可跳转内容」处理，比猜错链接安全得多。
  */
-function normalizeOnPushMessage(res: any): RawPushMessage {
+type PushMessage = { type?: string; data?: string | RawPushMessage }
+
+function normalizeOnPushMessage(res: PushMessage): RawPushMessage {
   const data = res?.data;
   if (data && typeof data === "object") {
     return {
@@ -599,7 +486,7 @@ function handleClickOnce(raw: RawPushMessage) {
   if (
     !payload.relatedId &&
     !payload.url &&
-    (raw as any)?.data?.click_action_type
+    typeof raw.data === "object" && raw.data?.click_action_type
   ) {
     handleClick(raw);
     return;
@@ -678,8 +565,13 @@ let lastWantKey = "";
 let lastWantAt = 0;
 
 /** 从启动参数对象里防御式地找推送 payload（string 或 object），找不到返回 undefined */
+type LaunchOptions = {
+  query?: { payload?: unknown; parameters?: { payload?: unknown } };
+  parameters?: { payload?: unknown };
+}
+
 function extractWantPayload(
-  options: any,
+  options: LaunchOptions | undefined,
 ): string | Record<string, unknown> | undefined {
   if (!options || typeof options !== "object") return undefined;
   const candidates: unknown[] = [
@@ -709,7 +601,10 @@ function extractWantPayload(
 export function handleHarmonyLaunchWant(): void {
   if (!isHarmonyRuntime()) return;
   try {
-    const uniAny = uni as any;
+    const uniAny = uni as unknown as {
+      getLaunchOptionsSync?: () => LaunchOptions;
+      getEnterOptionsSync?: () => LaunchOptions;
+    };
     const launch =
       typeof uniAny.getLaunchOptionsSync === "function"
         ? uniAny.getLaunchOptionsSync()
@@ -783,7 +678,7 @@ export function initPush() {
   // 不再触发，不要再注册它们。
   const uniPush = uni as unknown as {
     onPushMessage?: (
-      cb: (res: any) => void,
+      cb: (res: PushMessage) => void,
       options?: { requestPermission?: boolean | null } | null,
     ) => void;
   };
@@ -803,7 +698,7 @@ export function initPush() {
     //   现在统一策略：启动不申请任何权限，由常驻的「系统推送提醒」卡片
     //   （components/PushRemindEntry）按需申请 —— 可申请则拉起系统弹窗，
     //   已被永久拒绝则引导去系统设置（ensureSystemPermission 一条链路）。
-    uniPush.onPushMessage?.((res: any) => {
+    uniPush.onPushMessage?.((res: PushMessage) => {
       const raw = normalizeOnPushMessage(res);
       console.log("[push] onPushMessage", res?.type);
       if (res?.type === "click") handleClickOnce(raw);
@@ -915,8 +810,8 @@ function requestPushClientId(): Promise<string> {
       finish("");
     }, PUSH_CID_TIMEOUT_MS);
     try {
-      (uni as any).getPushClientId({
-        success: (res: any) => {
+      uni.getPushClientId({
+        success: (res: { cid?: string }) => {
           console.log("[push] getPushClientId 成功");
           if (!res?.cid) {
             pushDiagOnce(
@@ -930,7 +825,7 @@ function requestPushClientId(): Promise<string> {
           writeCachedCid(res.cid);
           finish(res.cid);
         },
-        fail: (e: any) => {
+        fail: (e: unknown) => {
           console.warn("[push] getPushClientId 失败", e);
           finish("");
         },
@@ -942,123 +837,9 @@ function requestPushClientId(): Promise<string> {
   });
 }
 
-/**
- * 把 cid 绑定到当前账号（上报后端）。必须在**已登录**状态下调用，否则 401。
- *
- * cid 来源：优先用本地缓存（上一��启动取到的），缓存为空才现场取。
- *
- * ⚠️ **每次启动都会上报**（这正是「登录后是否每次启动都上报 cid」的答案）：
- *   App.vue onLaunch → initPush（预注册，落缓存）
- *   App.vue onShow   → syncPushToken（回前台就补报）
- *   登录成功 / 协议补签 → syncPushToken
- *   bootstrapSession（冷启动带 token 进来）→ syncPushToken
- *   ⇒ 冷启动、登录、回前台、订阅成功，四条路径都会走到这里。
- *
- * ⚠️ **缓存里的 cid 可能是旧的**：
- *   cid 由厂商 SDK 在注册时分配，换机/重装/重新注册都会变。
- *   若只上报缓存里的旧 cid，后台就一直持有一个失效通道 ⇒ 通知永远到不了。
- *   ⇒ 这里的做法是：**先读缓存快速上报（保证有通道）**，
- *     再等 SDK 的本次注册结果，**若与缓存不同则再上报一次**覆盖。
- *     后台按 (user_id, device_id) 覆盖写，不需要 App 传 prev_cid。
- *
- * 幂等：后台按 (user_id, device_id) 覆盖同一行，重复上报不会产生脏数据。
- */
-export async function syncPushToken(): Promise<boolean> {
-  if (!pushEnabled()) return false;
-  // 登录态判定：读 storage 里的 access token（不依赖 user store，避免循环依赖
-  // 与动态 import —— 动态 import 会让 Vite 注入 document.baseURI 的预加载代码，
-  // 在鸿蒙逻辑层直接抛 ReferenceError，详见本文件顶部注释）。
-  //
-  // ⚠️ 口径比 user store 的 isLoggedIn 略宽（store 还要求已拉到 user 信息、
-  //   且不需要补签协议）：这里只要有有效 access token 就允许上报 cid。
-  //   上报接口本身带 token、由后端鉴权，多上报一次不会串号。
-  if (!getAccessToken()) {
-    // 未登录是正常状态（游客浏览）。注册已在 initPush 时前置完成，
-    // 这里只是「不绑定」—— 等用户登录成功后会自动补一次绑定。
-    pushDiagOnce("anon", "[push] 跳过 cid 绑定：当前未登录");
-    return false;
-  }
-
-  // 先用缓存快速上报：保证后台**马上**有一个通道可用。
-  const generation = bindingGeneration;
-  const cached = readCachedCid();
-  let ok = false;
-  if (cached) {
-    ok = await reportCid(cached, generation);
-  }
-
-  // 再取一次本次启动的真实 cid（single-flight，与 initPush 预注册共享同一个 Promise）。
-  // 缓存为空时这一步就是唯一来源；缓存非空时这一步用于发现「cid 已变」。
-  const fresh = await getPushClientId();
-  if (generation !== bindingGeneration || unbinding) return false;
-  if (fresh && (fresh !== cached || !ok)) {
-    ok = (await reportCid(fresh, generation)) || ok;
-  }
-  if (!ok && !cached && !fresh) {
-    pushDiagOnce("noCid", "[push] cid 绑定跳过：未取到 cid");
-  }
-  return ok;
-}
-
-/**
- * 上报一次 cid 绑定。
- *
- * 同一 cid 已经上报成功过就跳过：避免每次 onShow 都打一次网络请求
- * （onShow 在切后台/回前台时高频触发）。
- */
-function reportCid(cid: string, generation: number): Promise<boolean> {
-  if (!cid || unbinding || generation !== bindingGeneration || !getAccessToken()) {
-    return Promise.resolve(false);
-  }
-  if (reportedCid === cid) return Promise.resolve(true);
-  const existing = pendingReports.get(cid);
-  if (existing) return existing;
-
-  const task = submitCid(cid, generation);
-  pendingReports.set(cid, task);
-  void task.finally(() => {
-    if (pendingReports.get(cid) === task) pendingReports.delete(cid);
-  });
-  return task;
-}
-
-async function submitCid(cid: string, generation: number): Promise<boolean> {
-  try {
-    await pushApi.reportPushToken(cid, getDeviceId(), getPushPlatform(), getPushVendor());
-    if (generation !== bindingGeneration || unbinding) return false;
-    reportedCid = cid;
-    await syncXiaomiSubscribeState();
-    console.log("[push] cid 绑定成功", { platform: getPushPlatform(), vendor: getPushVendor() });
-    return true;
-  } catch (e) {
-    console.warn("[push] cid 绑定失败", e);
-    return false;
-  }
-}
-
-/**
- * 登出 / 切换账号时解绑，避免把上一个账号的通知推给本机用户。
- *
- * ⚠️ 解绑与去重状态复位必须成对：后端绑定行被删掉后，
- *   若 reportedCid 不清空，重新登录时 reportCid 会短路、不再上报。
- */
-export async function unbindPushToken(): Promise<void> {
-  unbinding = true;
-  try {
-    // 等已发送的绑定完成再解绑，避免旧请求晚于解绑写回设备记录。
-    await Promise.allSettled([...pendingReports.values()]);
-    if (pushEnabled() && getAccessToken()) {
-      await pushApi.unbindPushToken(getDeviceId());
-    }
-  } catch (e) {
-    console.warn("[push] 解绑失败", e);
-  } finally {
-    // 无论解绑成功与否都要复位：解绑失败时后端可能还留着旧绑定行，
-    // 此时重新登录仍需重新上报一次，让服务端以新账号为准。
-    resetPushTokenBinding();
-    unbinding = false;
-  }
-}
+// 注册与厂商通道由本模块处理，账号绑定独立跟踪每一轮会话。
+export const { syncPushToken, resetPushTokenBinding, unbindPushToken } =
+  createPushBinding({ getPushClientId, readCachedCid, pushDiagOnce });
 
 /**
  * Android 13+ 需要运行时申请 POST_NOTIFICATIONS 权限，否则系统通知不展示。

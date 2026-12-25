@@ -22,10 +22,10 @@
           <template v-if="artistOnly">
             <image
               class="artist-avatar"
-              :src="getArtistAvatar(item)"
+              :src="getArtistAvatarSrc(item)"
               mode="aspectFill"
               lazy-load
-              @error="onAvatarError(item)"
+              @error="markAvatarFailed(item)"
             />
             <view class="artist-main">
               <view class="row-name artist-name">
@@ -40,7 +40,7 @@
             <view
               class="subscribe-btn"
               :class="{ 'subscribe-btn--active': subscribeStore.isArtistSubscribed(item.id) }"
-              @click="onSubscribeTap(item.id)"
+              @click="onSubscribeTap($event, item.id)"
             >
               <text class="subscribe-text">
                 {{ subscribeStore.isArtistSubscribed(item.id) ? t('artists.subscribed') : '+ ' + t('artists.subscribe') }}
@@ -103,7 +103,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -113,7 +113,7 @@ import { formatCity } from '@/constants/cities'
 import { artistGenderLabel, artistTypeLabel } from '@/constants/artistLabels'
 import { artistRegionLabel } from '@/constants/artistCountries'
 import { stopProp } from '@/utils/event'
-import { getArtistAvatarSrc } from '@/utils/avatar'
+import { getArtistAvatarSrc, markAvatarFailed } from '@/utils/avatar'
 import { track } from '@/utils/analytics'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
 import type { ArtistSearchHit } from '@/types/search'
@@ -128,7 +128,7 @@ const props = withDefaults(defineProps<{ keyword: string; artistOnly?: boolean }
  * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
  * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
  */
-const onSubscribeTap = stopProp((id: any) => emit('subscribe', id));
+const onSubscribeTap = stopProp((_event: unknown, id: string) => emit('subscribe', id));
 
 const emit = defineEmits<{
   (e: 'navigate'): void
@@ -144,18 +144,8 @@ const hasResults = computed(() =>
     : store.artists.length > 0 || store.events.length > 0 || store.places.length > 0,
 )
 
-const failedAvatarIds = reactive(new Set<string>())
 function artistDisplayName(item: ArtistSearchHit): string {
   return item.artist_name || item.name || ''
-}
-function getArtistAvatar(item: ArtistSearchHit): string {
-  if (failedAvatarIds.has(item.id)) {
-    return getArtistAvatarSrc({ type: item.type, gender: item.gender })
-  }
-  return getArtistAvatarSrc(item)
-}
-function onAvatarError(item: ArtistSearchHit) {
-  failedAvatarIds.add(item.id)
 }
 
 function formatDate(d: string) {

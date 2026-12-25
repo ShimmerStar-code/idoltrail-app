@@ -10,6 +10,7 @@
               class="avatar"
               :src="userAvatarSrc"
               mode="aspectFill"
+              @error="markAvatarFailed(user ?? undefined)"
             />
           </view>
           <view class="hero-info">
@@ -72,7 +73,7 @@
 
       <!-- 账号信息三张卡片：负 margin 骑在 hero 弧线上（独立层，z-index 高于 hero） -->
       <view v-if="isLoggedIn" class="account-cards">
-        <view class="acc-card" v-for="a in accountCards" :key="a.key">
+        <view v-for="a in accountCards" :key="a.key" class="acc-card">
           <view class="acc-icon-wrap" :style="{ background: a.bg }">
             <uni-icons :type="a.icon" size="22" color="#FEA500" />
           </view>
@@ -99,9 +100,9 @@
         <!-- 菜单 -->
         <view class="menu-section">
           <view
-            class="menu-item"
             v-for="m in menuItems"
             :key="m.label"
+            class="menu-item"
             @click="m.action()"
           >
             <view class="menu-icon-wrap" :style="{ background: m.iconBg }">
@@ -180,7 +181,7 @@ import PushRemindEntry from "@/components/PushRemindEntry/index.vue";
 import { useUserStore } from "@/stores/user";
 import { getNavBarMetrics } from "@/utils/system";
 import { navigateToPage } from "@/utils/pages";
-import { getUserAvatarSrc } from "@/utils/avatar";
+import { getUserAvatarSrc, markAvatarFailed } from "@/utils/avatar";
 import { DONATE_ENABLED } from "@/utils/env";
 import { interestTags } from "@/constants/interests";
 import { APP_VERSION_NAME } from "@/constants/appInfo";

@@ -20,9 +20,16 @@
       组件必须**始终挂载**才能在 onShow 时同步状态 ——
       用户可能刚在系统设置里改了开关，回来时卡片要重新出现/消失。
   -->
-  <view v-if="!hidden" class="push-remind" :class="{ 'push-remind--flush': flush }">
+  <view
+    v-if="!hidden"
+    class="push-remind"
+    :class="{ 'push-remind--flush': flush, 'push-remind--themed': !!accent }"
+    :style="accent ? { background: withAlpha(accent, 0.06), '--remind-accent': accent } : {}"
+  >
     <view class="push-remind-left">
+      <uni-icons v-if="accent" class="push-remind-icon" type="notification-filled" size="20" :color="accent" />
       <image
+        v-else
         class="push-remind-icon"
         src="/static/icons/notice.svg"
         mode="aspectFit"
@@ -56,6 +63,7 @@ import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();;
 import { useNotificationStore } from "@/stores/notification";
+import { withAlpha } from "@/constants/artistTheme";
 import { useUserStore } from "@/stores/user";
 import { ensureSystemPermission, getSystemPermission } from "@/utils/privacy";
 import { syncPushToken } from "@/composables/usePush";
@@ -81,6 +89,7 @@ const props = withDefaults(
      *   ⇒ 由宿主页决定，组件默认保留外边距（活动详情页沿用原样）。
      */
     flush?: boolean;
+    accent?: string;
     /**
      * 全部满足时**整块隐藏**。
      *
@@ -92,7 +101,7 @@ const props = withDefaults(
      */
     hideWhenSatisfied?: boolean;
   }>(),
-  { flush: false, hideWhenSatisfied: false },
+  { flush: false, hideWhenSatisfied: false, accent: "" },
 );
 
 const flush = computed(() => props.flush);
@@ -352,6 +361,27 @@ async function onToggle() {
 }
 .push-remind-btn--on {
   background: rgba(128, 219, 121, 0.18);
+}
+.push-remind--themed .push-remind-desc {
+  color: #635f66;
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+.push-remind--themed .push-remind-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 80rpx;
+  min-width: 136rpx;
+  padding: 0 26rpx;
+  border-radius: 999rpx;
+  box-sizing: border-box;
+}
+.push-remind--themed .push-remind-btn:not(.push-remind-btn--off):not(.push-remind-btn--on) {
+  background: var(--remind-accent);
+}
+.push-remind--themed .push-remind-btn-text {
+  font-size: 27rpx;
 }
 /* 不可用（额度用完 / 包内无 API）：置灰但仍可点（点了会引导去设置或升级） */
 .push-remind-btn--off {

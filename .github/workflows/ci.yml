@@ -63,6 +63,11 @@ jobs:
       - name: 类型检查
         run: npm run type-check
 
+      - name: 未使用声明与 App 回归检查
+        run: |
+          npm run check:unused
+          npm run check:review
+
       # uni build -p app --mode=prod：产出 dist/build/app（HBuilderX 可导入的资源包）
       - name: 构建 App 资源
         run: npm run build:app

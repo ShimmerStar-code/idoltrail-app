@@ -1,7 +1,7 @@
 <template>
   <PageLayout>
     <page-layout>
-      <view class="page" v-if="store.detail">
+      <view v-if="store.detail" class="page">
         <!-- 顶部导航 -->
         <view
           class="nav-bar"
@@ -17,8 +17,8 @@
           <view class="nav-right">
             <view
               class="nav-circle-btn"
-              @click="onToggleSubscribe"
               hover-class="nav-circle-btn--hover"
+              @click="onToggleSubscribe"
             >
               <image
                 v-if="!isSubscribed"
@@ -48,7 +48,7 @@
           >
             <view class="card-row">
               <view class="avatar-wrap">
-                <image class="avatar" :src="avatarSrc" mode="aspectFill" @error="onAvatarError" />
+                <image class="avatar" :src="avatarSrc" mode="aspectFill" @error="markAvatarFailed(store.detail)" />
               </view>
               <text class="card-name" :style="{ color: theme.ink }">{{ titleWithAliases }}</text>
               <!--
@@ -116,9 +116,10 @@
               >
                 <image
                   class="member-avatar"
-                  :src="m.avatar"
+                  :src="memberAvatar(m)"
                   mode="aspectFill"
                   lazy-load
+                  @error="markAvatarFailed(m.avatar_url)"
                 />
                 <view class="member-meta">
                   <text class="member-name">{{ m.name }}</text>
@@ -162,7 +163,7 @@
           </view>
 
           <!-- 作品集 -->
-          <view class="section-pad" v-if="works.length">
+          <view v-if="works.length" class="section-pad">
             <view class="section-title-row">
               <text class="section-title section-title--highlight">作品集</text>
             </view>
@@ -171,8 +172,8 @@
                 <text class="work-title"
                   >• {{ w.title
                   }}{{
-                    formatWorkDate(w.release_date)
-                      ? "（" + formatWorkDate(w.release_date) + "）"
+                    formatArtistDate(w.release_date)
+                      ? "（" + formatArtistDate(w.release_date) + "）"
                       : ""
                   }}</text
                 >
@@ -203,15 +204,14 @@ import { artistApi } from "@/api/artist";
 import type { ArtistDetail } from "@/types/artist";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
-import { useNotificationStore } from "@/stores/notification";
-import { syncPushToken } from "@/composables/usePush";
+import { enableSubscriptionPush } from "@/composables/useSubscriptionPush";
 import EventCard from "@/components/EventCard/index.vue";
 import { resolveArtistTheme, withAlpha } from "@/constants/artistTheme";
 import { artistGenderLabel, artistTypeLabel } from "@/constants/artistLabels";
 import { artistRegionLabel } from "@/constants/artistCountries";
 import { genreLabel, pickTopGenre } from "@/constants/genres";
 import { zodiacOf } from "@/utils/zodiac";
-import { getArtistAvatarSrc, getDefaultAvatarSrc } from "@/utils/avatar";
+import { getArtistAvatarSrc, markAvatarFailed } from "@/utils/avatar";
 import { getNavBarMetrics } from "@/utils/system";
 import { goBackOrTab } from "@/utils/pages";
 import { openExternalUrl } from "@/utils/openExternal";
@@ -232,7 +232,7 @@ onLoad((options) => {
     return;
   }
   artistId.value = id;
-  artistStore.fetchDetail(id);
+  // 首次进入和返回统一由 onShow 按当前路由加载。
   // 不再请求全量活动列表 — 关联活动由 artistApi.detail 返回的 events 字段提供
 });
 
@@ -274,10 +274,10 @@ onShow(() => {
     // 等组合数据回来才跳变，看起来像 glitch。清空后走 v-else 的「加载中...」，
     // 是一段正常的加载态而不是错误内容。
     artistStore.detail = null;
-    artistStore.fetchDetail(artistId.value);
+    void artistStore.fetchDetail(artistId.value).catch(() => {
+      uni.showToast({ title: "加载失败，请稍后重试", icon: "none" });
+    });
   }
-  // 换人后要重置头像降级标记，否则上一位偶像的加载失败会污染当前页
-  avatarLoadFailed.value = false;
 });
 
 onMounted(() => {
@@ -286,16 +286,9 @@ onMounted(() => {
   navRightPadding.value = metrics.navRightPadding;
 });
 
-// ── 头像：优先用 avatar_url（忽略默认占位 URL），加载失败时降级为 type/gender 默认头像 ──
-const avatarLoadFailed = ref(false)
-const avatarSrc = computed(() =>
-  avatarLoadFailed.value
-    ? getDefaultAvatarSrc(store.detail?.type, store.detail?.gender)
-    : getArtistAvatarSrc(store.detail ?? undefined)
-)
-function onAvatarError() {
-  avatarLoadFailed.value = true
-}
+// ── 头像：优先用 avatar_url；取不到图（默认占位 URL / 非法地址 / 运行时加载失败）
+//    时由 getArtistAvatarSrc 自动降级为 type/gender 默认头像 ──
+const avatarSrc = computed(() => getArtistAvatarSrc(store.detail ?? undefined));
 
 // ── 相关演出：直接用后端 ArtistDetailResp.events（GetByArtist 直接查 DB 返回已发布活动）
 const relatedEvents = computed(() => {
@@ -401,7 +394,7 @@ const infoTags = computed(() => {
     list.push({
       key: "birthday",
       icon: "/static/detail_icon/date.svg",
-      label: formatBirthday(bday),
+      label: formatArtistDate(bday),
     });
   }
 
@@ -444,7 +437,7 @@ const infoTags = computed(() => {
     list.push({
       key: "debut",
       icon: "/static/detail_icon/date.svg",
-      label: formatBirthday(debutDate),
+      label: formatArtistDate(debutDate),
     });
   }
 
@@ -469,7 +462,15 @@ const infoTags = computed(() => {
 interface MemberEntry {
   id: string;
   name: string;
-  avatar: string;
+  /**
+   * 原始头像地址（可能为空串：库里没配头像）。
+   * 刻意存原始值而不是解析好的地址：解析放到模板里做，
+   * 这样运行时加载失败后能自动重渲染成默认头像（见 memberAvatar）。
+   */
+  avatar_url?: string;
+  /** 成员的类型 / 性别，默认头像按它选（女成员不能显示男头像） */
+  type?: string;
+  gender?: string;
   country: string;
 }
 
@@ -519,13 +520,25 @@ function membersFromRelations(detail: ArtistDetail | null): MemberEntry[] {
       name: r.related_name || r.related_id,
       // 库里配了真实头像就用配置图，没配（related_avatar_url 为空串）时
       // 由 getArtistAvatarSrc 按 type/gender 兜底，避免女成员显示男头像。
-      avatar: getArtistAvatarSrc({
-        avatar_url: r.related_avatar_url || undefined,
-        type: r.related_type,
-        gender: r.related_gender,
-      }),
+      avatar_url: r.related_avatar_url || undefined,
+      type: r.related_type,
+      gender: r.related_gender,
       country: r.related_country || "",
     }));
+}
+
+/**
+ * 成员头像。
+ *
+ * 在模板里现算而不是预先存好：这样 getArtistAvatarSrc 读的「已失败地址」
+ * 才会被当前渲染跟踪到，运行时加载失败后能自动换成默认头像重渲染。
+ */
+function memberAvatar(m: MemberEntry): string {
+  return getArtistAvatarSrc({
+    avatar_url: m.avatar_url,
+    type: m.type,
+    gender: m.gender,
+  });
 }
 
 /**
@@ -552,11 +565,9 @@ async function loadMembers(id: string, append = false) {
         name: m.name || m.id,
         // 库里没配头像时 avatar_url 为空串，按 type/gender 兜底，
         // 避免女成员显示男头像。
-        avatar: getArtistAvatarSrc({
-          avatar_url: m.avatar_url || undefined,
-          type: m.type,
-          gender: m.gender,
-        }),
+        avatar_url: m.avatar_url || undefined,
+        type: m.type,
+        gender: m.gender,
         country: m.country || "",
       }),
     );
@@ -620,7 +631,7 @@ function toMember(m: MemberEntry) {
   uni.navigateTo({ url: `/pages/artist/detail?id=${m.id}` });
 }
 
-function formatBirthday(d: string): string {
+function formatArtistDate(d: string): string {
   if (!d) return "";
   const parts = d.split("-");
   const y = parts[0];
@@ -735,20 +746,6 @@ function onSocialTap(s: SocialEntry) {
   openExternalUrl(s.url, s.label);
 }
 
-// ── 作品集:日期格式化 ──
-function formatWorkDate(d: string): string {
-  if (!d) return "";
-  const parts = d.split("-");
-  const y = parts[0];
-  const m = parts[1] ? parseInt(parts[1], 10) : 0;
-  const day = parts[2] ? parseInt(parts[2], 10) : 0;
-  if (y && m && day) return `${y}年${m}月${day}日`;
-  if (y && m) return `${y}年${m}月`;
-  if (y) return `${y}年`;
-  return d;
-}
-
-// ── 右上书签:订阅/退订 ──
 const isSubscribed = computed(() =>
   store.detail ? subscribeStore.isArtistSubscribed(store.detail.id) : false
 );
@@ -756,18 +753,6 @@ const isSubscribed = computed(() =>
 /**
  * App 端订阅：系统推送是长期订阅，订阅成功后确保本机已拿到系统通知权限并上报 cid。
  */
-async function ensurePushReady() {
-  const granted = await useNotificationStore().requestSystemNotifyPermission();
-  if (!granted) {
-    uni.showToast({
-      title: "已订阅，请到系统设置中允许通知",
-      icon: "none",
-      duration: 2500,
-    });
-    return;
-  }
-  await syncPushToken();
-}
 
 function onToggleSubscribe() {
   const d = store.detail;
@@ -780,7 +765,10 @@ function onToggleSubscribe() {
       try {
         const nowSubscribed = await subscribeStore.toggleArtist(d.id);
         if (nowSubscribed) {
-          await ensurePushReady();
+          if (!await enableSubscriptionPush()) {
+            uni.showToast({ title: "已订阅，请到系统设置中允许通知", icon: "none", duration: 2500 });
+            return;
+          }
         }
         uni.showToast({
           title: nowSubscribed ? "已订阅" : "已退订",
@@ -850,22 +838,9 @@ function toEventList() {
 .nav-circle-btn--hover {
   opacity: 0.7;
 }
-.nav-circle-btn--on {
-  background: #000;
-  border-color: #000;
-}
 .nav-subscribe-icon {
   width: 90%;
   height: 90%;
-}
-.nav-btn-text {
-  font-size: 32rpx;
-  font-weight: 600;
-  color: #333;
-  line-height: 1;
-}
-.nav-btn-text--on {
-  color: #fff;
 }
 
 .scroll-body {

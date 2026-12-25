@@ -58,7 +58,7 @@ export interface LocatedCity {
   codes: string[]
   /** 国家码（ISO 3166-1 alpha-2） */
   country: string
-  /** 站内 region.id（订阅城市时用它） */
+  /** 站内 region.id，用于按城市查询场馆 */
   regionId: string
 }
 

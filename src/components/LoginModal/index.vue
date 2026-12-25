@@ -26,9 +26,9 @@
         </view>
         <text class="agree-text">
           我已阅读并同意
-          <text class="link" @click="onAgreementTap('user_agreement')">《用户协议》</text>
+          <text class="link" @click="onAgreementTap($event, 'user_agreement')">《用户协议》</text>
           和
-          <text class="link" @click="onAgreementTap('privacy_policy')">《隐私政策》</text>
+          <text class="link" @click="onAgreementTap($event, 'privacy_policy')">《隐私政策》</text>
           <text v-if="showOneKeyLogin" class="agree-extra">
             ，并授权通过运营商认证获取本机号码用于登录
           </text>
@@ -116,11 +116,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { useSmsCountdown } from '@/composables/useSmsCountdown'
 import { storeToRefs } from 'pinia'
 import { useUserStore } from '@/stores/user'
 import { authApi } from '@/api/auth'
-import { getEffectiveAgreementVersion } from '@/utils/agreementContent'
+import { useLoginCompletion } from '@/composables/useLoginCompletion'
 import { isAppleIAPPlatform } from '@/utils/nativePay'
 import { APPLE_LOGIN_ENABLED } from '@/utils/env'
 import { hasPrivacyConsent } from '@/utils/privacy'
@@ -175,22 +176,24 @@ const oneKeyCancelled = ref(false)
  *   用户重发 → 后端返回「频繁/过快」，表现为「我明明刚发过，怎么又说频繁」。
  *   现在倒计时按真实时间跨实例恢复。
  */
-const countdown = ref(0)
+const { countdown, startCountdown, restoreCountdown, pauseCountdown } = useSmsCountdown()
 /** 频控 / 短信通道失败的提示文案 */
 const sendError = ref('')
 /** 登录失败提示文案（验证码错误 / 网络失败 / 未勾协议），内联展示在弹窗内 */
 const loginError = ref('')
 // 补签阶段标记:登录成功但后端要求补签协议时为 true,防止重复点击
-const signingAgreements = ref(false)
+const { signingAgreements, finishLogin } = useLoginCompletion(userStore, loginError)
+const loginBusy = computed(() =>
+  submitting.value || signingAgreements.value || appleSubmitting.value || oneKeySubmitting.value,
+)
 
-let timer: ReturnType<typeof setInterval> | null = null
 
 const dismissible = computed(() => !!loginModalOptions.value?.dismissible)
 const canSendCode = computed(
   () => !sending.value && countdown.value === 0 && /^1\d{10}$/.test(phone.value),
 )
 const canSubmit = computed(
-  () => agreed.value && !submitting.value && !signingAgreements.value
+  () => agreed.value && !loginBusy.value
     && /^1\d{10}$/.test(phone.value) && /^\d{4,6}$/.test(code.value),
 )
 const sendCodeText = computed(() => {
@@ -213,7 +216,7 @@ const buttonText = computed(() => {
  */
 const showAppleLogin = computed(() => APPLE_LOGIN_ENABLED && isAppleIAPPlatform())
 const canAppleLogin = computed(
-  () => agreed.value && !appleSubmitting.value && !submitting.value && !signingAgreements.value,
+  () => agreed.value && !loginBusy.value,
 )
 const appleButtonText = computed(() => (appleSubmitting.value ? '登录中...' : '使用 Apple 登录'))
 
@@ -237,8 +240,7 @@ const showOneKeyLogin = computed(
  * 这是合规底线，不能因为「少一步交互」而绕过。
  */
 const canOneKeyLogin = computed(
-  () => agreed.value && !oneKeySubmitting.value && !submitting.value
-    && !appleSubmitting.value && !signingAgreements.value,
+  () => agreed.value && !loginBusy.value,
 )
 
 /**
@@ -315,9 +317,6 @@ async function onOneKeyLogin() {
     await finishLogin(resp)
   } catch (e: any) {
     // 半登录态（token 已写但协议没签完）→ 清掉，避免留下脏会话
-    if (userStore.agreementRequired) {
-      userStore.clear()
-    }
     closeOneKeyAuthView()
 
     const code = Number(e?.code ?? 0)
@@ -354,7 +353,6 @@ async function onOneKeyLogin() {
     void probeOneKeyLogin()
   } finally {
     oneKeySubmitting.value = false
-    signingAgreements.value = false
   }
 }
 
@@ -406,65 +404,6 @@ function tryOpenPopup(retries = 5) {
   setTimeout(() => tryOpenPopup(retries - 1), 50)
 }
 
-function stopCountdown() {
-  if (timer) {
-    clearInterval(timer)
-    timer = null
-  }
-  countdown.value = 0
-}
-
-/**
- * 倒计时的跨实例真值：最近一次「占用发码窗口」的时间戳（模块级）。
- *
- * PageLayout 在每个页面都挂了一份 LoginModal，tab 页常驻内存 ⇒ 组件实例不止一个。
- * 倒计时必须以**时间戳**为准，否则切 tab 后新实例的 countdown 是 0，
- * 用户可以绕过冷却窗口重发短信（后端返回 40025 频控）。
- */
-const SMS_COOLDOWN_SEC = 60
-let lastSmsSentAt = 0
-/** 本次冷却窗口的总秒数（后端 retry_after 可能不是 60） */
-let lastSmsCooldownSec = SMS_COOLDOWN_SEC
-
-/** 按真实时间算出的剩余冷却秒数（0 = 可重发） */
-function remainingCooldown(): number {
-  if (!lastSmsSentAt) return 0
-  const elapsed = Math.floor((Date.now() - lastSmsSentAt) / 1000)
-  const left = lastSmsCooldownSec - elapsed
-  return left > 0 ? left : 0
-}
-
-function startCountdown(seconds: number) {
-  stopCountdown()
-  countdown.value = seconds
-  // 记录占用窗口的起点与长度：即使本实例随后被销毁（切 tab / 离页），
-  // 下一个实例也能按时间戳把剩余时间恢复出来。
-  lastSmsSentAt = Date.now()
-  lastSmsCooldownSec = seconds
-  timer = setInterval(() => {
-    countdown.value -= 1
-    if (countdown.value <= 0) stopCountdown()
-  }, 1000)
-}
-
-/**
- * 打开弹窗时把倒计时恢复到「真实剩余时间」。
- *
- * 场景：上一页发过码 → 切走 → 回来重新打开登录框 ⇒ 仍应显示剩余秒数。
- */
-function restoreCountdown() {
-  const left = remainingCooldown()
-  countdown.value = left
-  if (left > 0 && !timer) {
-    timer = setInterval(() => {
-      countdown.value -= 1
-      if (countdown.value <= 0) stopCountdown()
-    }, 1000)
-  }
-}
-
-// 同步 store 的 showLoginModal → uni-popup
-// immediate: true —— App.vue onLaunch 可能在本组件 mount 之前就已经把 showLoginModal 设成 true
 watch(showLoginModal, (show) => {
   if (show) {
     // 协议详情页期间抑制：PageLayout 在每个页面都挂了本组件，从登录弹窗跳去读协议时，
@@ -489,6 +428,7 @@ watch(showLoginModal, (show) => {
     // 注意探测本身**不会**弹授权页 —— 要等用户勾了协议才弹（见 probeOneKeyLogin）
     void probeOneKeyLogin()
   } else {
+    pauseCountdown()
     closeOneKeyAuthView()
     popupRef.value?.close?.()
   }
@@ -503,7 +443,7 @@ onMounted(() => {
   }
 })
 
-onUnmounted(() => stopCountdown())
+
 
 function onPopupChange(e: { show: boolean }) {
   // 兜底：如果用户通过系统返回/手势关闭，同步 store
@@ -546,12 +486,12 @@ function openAgreement(type: string) {
  * 模板上原来的 `@click.stop="openAgreement(...)"` 等于没写 stop。
  * 改用 stopProp 手动挡。详见 utils/event.ts。
  */
-const onAgreementTap = stopProp((type: string) => {
+const onAgreementTap = stopProp((_event: unknown, type: string) => {
   openAgreement(type)
 })
 
 function onClose() {
-  if (submitting.value || signingAgreements.value || appleSubmitting.value) return
+  if (loginBusy.value) return
   closeOneKeyAuthView()
   userStore.closeLoginModal()
 }
@@ -598,9 +538,6 @@ async function onLogin() {
     await finishLogin(resp)
   } catch (e: any) {
     // 半登录态(token 已写但协议没签完) → 清掉
-    if (userStore.agreementRequired) {
-      userStore.clear()
-    }
     // 把真实错误透给用户：内联展示，不走 toast（会被弹窗 mask 遮住）
     const msg = e?.message || e?.errMsg || '登录失败,请重试'
     loginError.value = msg
@@ -609,49 +546,7 @@ async function onLogin() {
     console.error('[LoginModal] loginWithPhone failed', e)
   } finally {
     submitting.value = false
-    signingAgreements.value = false
   }
-}
-
-/**
- * 登录成功后的收尾：补签协议 → 关弹窗 → 提示。
- * 短信登录与 Apple 登录共用，避免两条链路行为漂移。
- */
-async function finishLogin(resp: { agreement_required: boolean; missing_agreements?: string[] }) {
-  // 后端要求补签协议(首次进入 / 协议升级 / 上次进来没签完)
-  // 在 LoginModal 内同步补签，不 navigateTo 跳详情页
-  if (resp.agreement_required && resp.missing_agreements?.length) {
-    signingAgreements.value = true
-    let allSigned = true
-    for (const t of resp.missing_agreements) {
-      // 单条失败不阻断 —— 后端可能已记录过(协议升级时已自动 sign 过的)；继续走下一条
-      try {
-        await authApi.acceptAgreement(t, getEffectiveAgreementVersion(t), 'login')
-      } catch (e) {
-        allSigned = false
-        console.warn('[LoginModal] acceptAgreement failed', t, e)
-      }
-    }
-    signingAgreements.value = false
-    // ⚠️ 只有**全部补签成功**才置 agreementRequired=false。
-    //   早期实现无条件 setAgreementOK()，但服务端 user_agreements 里并没有那几行
-    //   ⇒ 下次登录 completeLogin 又会判定 missing ⇒ 用户每次登录都被要求重新补签
-    //   （CLAUDE.md 记录过的历史故障形态）。
-    if (allSigned) {
-      userStore.setAgreementOK()
-    } else {
-      loginError.value = '协议补签未完成，请检查网络后重试'
-    }
-  }
-
-  // 先关弹窗、再弹成功 toast —— 弹窗 mask 的 z-index 是 9999，
-  // 弹窗还开着时 toast 会被完全遮住。
-  // ⚠️ 400ms 而不是 350ms：uni-popup 关闭动画约 300ms，低端机 / 低配 WebView 上
-  //   可能拖到 350ms+ ⇒ 余量太小就又变成「登录成功但没有提示」。
-  userStore.notifyLoginSuccess().catch(() => {})
-  setTimeout(() => {
-    uni.showToast({ title: '登录成功', icon: 'success' })
-  }, 400)
 }
 
 /**
@@ -700,14 +595,10 @@ async function onAppleLogin() {
     const resp = await userStore.loginWithApple({ code: authCode })
     await finishLogin(resp)
   } catch (e: any) {
-    if (userStore.agreementRequired) {
-      userStore.clear()
-    }
     loginError.value = e?.message || e?.errMsg || 'Apple 登录失败，请重试'
     console.error('[LoginModal] loginWithApple failed', e)
   } finally {
     appleSubmitting.value = false
-    signingAgreements.value = false
   }
 }
 </script>

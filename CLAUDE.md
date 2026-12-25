@@ -858,6 +858,51 @@ Android 启动图是**原生层**资源（Activity 的 `windowBackground`），�
   ⚠️ 生产构建开了 `drop_console`，这段日志在正式包里会被摇掉
   ⇒ 要看日志得用 `VITE_KEEP_CONSOLE=true` 的构建。
 
+### 头像：统一入口 + 两级兜底
+
+**头像只有一条取值路径：`src/utils/avatar.ts` 的 `getArtistAvatarSrc()` / `getUserAvatarSrc()`。**
+模板里禁止写 `item.avatar_url || '...'`。
+
+⚠️ **库里有一批「看着是地址、实际不是图」的脏头像**（2026-12 实测）：
+
+| 脏数据 | 实际返回 | 后果 |
+|---|---|---|
+| `https://commons.wikimedia.org/wiki/File:X.jpg`（**维基百科文件说明页**） | HTML 页面 | `<image>` 加载失败 ⇒ **头像空白**（刘德华、TAEYEON、Bachman–Turner Overdrive 等都中招） |
+| `http://…`（明文） | — | Android 9+（targetSdk 34）默认禁止明文流量 ⇒ 必然失败 |
+| `/static/xxx.jpg`（相对路径） | — | 会被当成 App 包内资源解析，包里没有 ⇒ 失败 |
+| path 不带图片扩展名 | 网页/专辑页 | 不是图片 |
+
+⇒ `isRenderableImageUrl()` 判定「能不能直接渲染」，不通过的一律**按没录入头像处理**，
+交回 `kindByTypeGender(type, gender)` 选的**本地默认头像**
+（`boy / girl / group / virtual_persona` 四张，随包下发、零网络请求）。
+默认头像分类与后端 `model.ResolveAvatar` 同口径，但**以客户端的 type/gender 为准**
+（线上服务端版本更老，会把 `gender=Female` 填成 `boy.png`，客户端能纠正回来）。
+
+**两级兜底，缺一不可**：
+
+| 级 | 触发 | 实现 |
+|---|---|---|
+| ① 地址级 | 地址本身不可渲染 | `getArtistAvatarSrc()` 里 `isRenderableImageUrl()` 判定 ⇒ 直接给默认头像 |
+| ② 运行时级 | 地址合法但拉不到（404 / 弱网） | `<image>` 上绑 `@error="markAvatarFailed(数据)"` ⇒ 记住该地址，后续渲染换成默认头像 |
+
+⚠️ **② 是最容易漏的一环**：漏了 `@error` 就是一块空白（原来只有 3 处有，
+其余 10 处渲染点都是破图）。新增头像渲染点**必须**同时绑 `@error`。
+`markAvatarFailed` 用 `reactive(new Set())` 按 URL 精确追踪依赖，
+失败一个地址只重渲染用到它的那几个头像，不会刷新整屏。
+
+⚠️ **失败标记的 key 要去掉 query**（`avatarKey()`）：同一个图会以
+「原始地址」和「`?x-oss-process=…` 缩略图地址」两种形态出现，
+不去掉 query 两边对不上，运行时兜底会失效。
+
+⚠️ 组合成员（`pages/artist/detail.vue`）的头像要在**模板里现算**
+（`memberAvatar(m)`），不能预先存成解析好的字符串 ——
+预先解析就脱离了渲染作用域，`markAvatarFailed` 写入后不会触发重渲染。
+
+**服务端侧仍需治理**：`artist_urls` 里 `url_type='image'` 的行存着维基百科页面地址，
+覆盖了 `artists.avatar_url` 的默认值（`service/artist.go` 的 `batchArtistURLAvatars`）。
+根因在爬虫，客户端只是不再显示空白。真正的修法是把这些行清洗成
+可直接访问的图片地址（或删掉），否则后台与小程序端也会显示破图。
+
 ### 样式红线
 
 - **`input` / `textarea` 禁止设置 `box-sizing: border-box`**（H5 端会导致无法聚焦、无法输入）。

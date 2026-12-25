@@ -79,6 +79,21 @@ export default [
     },
 
     {
+      // uni-app 路由文件和按目录命名的组件由其路径区分。
+      files: ['src/pages/**/*.vue', 'src/components/**/index.vue'],
+      rules: { 'vue/multi-word-component-names': 'off' },
+    },
+
+    {
+      files: ['scripts/app-review-checks.cjs'],
+      languageOptions: {
+        sourceType: 'commonjs',
+        globals: { process: 'readonly', setImmediate: 'readonly', require: 'readonly' },
+      },
+      rules: { '@typescript-eslint/no-require-imports': 'off' },
+    },
+
+    {
       // 构建脚本跑在 Node 里，与浏览器源码的全局变量不同（process 等）。
       // 不引 globals 包也能覆盖：本项目脚本只用这三个。
       files: ['scripts/**/*.mjs'],

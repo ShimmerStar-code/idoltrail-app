@@ -150,6 +150,7 @@
                   class="ep-detail-avatar"
                   :src="detailAvatar(item)"
                   mode="aspectFill"
+                  @error="markAvatarFailed(detailCache[item.id])"
                 />
                 <view class="ep-detail-rows">
                   <view v-for="row in detailRows(item)" :key="row.label" class="ep-detail-row">
@@ -190,6 +191,7 @@ import { artistApi } from '@/api/artist'
 import { eventApi } from '@/api/event'
 import { venueApi } from '@/api/venue'
 import { preventOutsidePopup, stopPropagation } from '@/utils/event'
+import { getArtistAvatarSrc, markAvatarFailed } from '@/utils/avatar'
 import { formatCity } from '@/constants/cities'
 import {
   ARTIST_GENDER_OPTIONS,
@@ -506,10 +508,21 @@ function venueTypeLabel(value: string) {
   return hit ? t(hit.labelKey) : value
 }
 
-/** 详情面板的头像（只有偶像有） */
+/**
+ * 详情面板的头像（只有偶像有）。
+ *
+ * 偶像走 getArtistAvatarSrc 统一出口：库里没配头像、或地址取不到图
+ * （维基百科文件页 / 404 / 弱网）时自动换成按性别分的默认头像，
+ * 而不是像以前那样直接不渲染、留一块空白。
+ */
 function detailAvatar(item: PickerItem): string {
   const d = detailCache.value[item.id]
-  return (d && d.avatar_url) || ''
+  if (!d || props.kind !== 'artist') return ''
+  return getArtistAvatarSrc({
+    avatar_url: d.avatar_url,
+    type: d.type,
+    gender: d.gender,
+  })
 }
 
 /** 详情面板里要展示的「标签 - 值」行 */

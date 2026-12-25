@@ -78,6 +78,8 @@
 </template>
 
 <script setup lang="ts">
+import { todayYMD } from '@/constants/eventMeta'
+import { moveMonth } from '@/utils/calendarDates'
 import { computed, ref, watch } from "vue";
 import { isInsidePopup, preventOutsidePopup, stopPropagation } from "@/utils/event";
 
@@ -106,12 +108,6 @@ const emit = defineEmits<{
 /** 周一起始 */
 const weekLabels = ["一", "二", "三", "四", "五", "六", "日"];
 
-function todayYMD(): string {
-  const now = new Date();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${m}-${d}`;
-}
 
 /** 当前显示的月份（1-based） */
 const year = ref(new Date().getFullYear());
@@ -138,17 +134,9 @@ watch(
 );
 
 function shiftMonth(delta: number) {
-  let m = month.value + delta;
-  let y = year.value;
-  if (m < 1) {
-    m = 12;
-    y -= 1;
-  } else if (m > 12) {
-    m = 1;
-    y += 1;
-  }
-  year.value = y;
-  month.value = m;
+  const target = moveMonth(year.value, month.value, delta);
+  year.value = target.getFullYear();
+  month.value = target.getMonth() + 1;
 }
 
 interface Cell {
@@ -178,9 +166,7 @@ const cells = computed<Cell[]>(() => {
     });
   }
   for (let d = 1; d <= days; d++) {
-    const mm = String(month.value).padStart(2, "0");
-    const dd = String(d).padStart(2, "0");
-    const date = `${year.value}-${mm}-${dd}`;
+    const date = todayYMD(new Date(year.value, month.value - 1, d));
     out.push({
       key: date,
       day: d,

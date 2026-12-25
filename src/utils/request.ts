@@ -1,3 +1,4 @@
+import type { AuthTokens } from '@/types/auth'
 import type { ApiResponse } from '@/types'
 import { getApiBaseUrl, ensureApiBaseReady } from '@/utils/apiBase'
 import {
@@ -73,7 +74,7 @@ const REFRESH_RENEW_INTERVAL = 24 * 60 * 60 * 1000
 
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
-  data?: Record<string, any>
+  data?: object
   header?: Record<string, string>
   // 不走 401 拦截（用于登录 / refresh 本身）
   skipAuth?: boolean
@@ -114,7 +115,31 @@ interface RequestOptions {
 }
 
 // ─── 401 静默 refresh：并发去重 ───
+// 会话边界与令牌轮换分开。登录、退出、切环境会换代，同一账号正常续期不换代。
+let session = 0
+let sessionToken: string | undefined
 let refreshing: Promise<RefreshOutcome> | null = null
+
+export function changeSession() {
+  session++
+  sessionToken = undefined
+  refreshing = null
+}
+
+export function sessionVersion() {
+  return session
+}
+
+export function assertSession(version: number) {
+  if (version !== session) throw abortError()
+}
+
+// 存储初始化完成后再绑定首次读取的令牌，避免冷启动误判。
+function isCurrent(version: number) {
+  if (version !== session) return false
+  sessionToken ??= getRefreshToken()
+  return sessionToken === getRefreshToken()
+}
 
 /**
  * 「会话过期已通知」锁：并发 401 只处理一次，避免重复弹强制登录 / 重复写 returnTo。
@@ -137,11 +162,11 @@ type RefreshOutcome =
   | { ok: true; token: string }
   | { ok: false; reason: 'rejected' | 'transient' }
 
-async function doRefresh(): Promise<RefreshOutcome> {
+async function doRefresh(version: number): Promise<RefreshOutcome> {
   const rt = getRefreshToken()
   if (!rt) return { ok: false, reason: 'rejected' }
   try {
-    const res = await new Promise<{ status: number; data: any }>((resolve, reject) => {
+    const res = await new Promise<{ status: number; data: unknown }>((resolve, reject) => {
       uni.request({
         url: getApiBaseUrl() + '/auth/refresh',
         method: 'POST',
@@ -152,12 +177,17 @@ async function doRefresh(): Promise<RefreshOutcome> {
       })
     })
     // 5xx：服务端临时故障，不代表 refresh 失效
+    if (!isCurrent(version)) return { ok: false, reason: 'transient' }
     if (res.status >= 500) return { ok: false, reason: 'transient' }
-    const body = res.data
+    const body = res.data as ApiResponse<AuthTokens> | null
     // 响应体异常（网关截断 / HTML 错误页）同样按可重试故障处理
     if (!body || typeof body !== 'object') return { ok: false, reason: 'transient' }
     if (body.code === 0) {
       // 连同服务端下发的剩余有效期一起落盘，客户端才能判断「快过期了」并主动续期
+      if (typeof body.data?.access_token !== 'string' || !body.data.access_token ||
+          typeof body.data?.refresh_token !== 'string' || !body.data.refresh_token) {
+        return { ok: false, reason: 'transient' }
+      }
       setTokens(
         body.data.access_token,
         body.data.refresh_token,
@@ -166,6 +196,7 @@ async function doRefresh(): Promise<RefreshOutcome> {
       )
       // refresh 成功 = 会话已恢复,解除"会话过期已通知"锁,
       // 否则本次会话内后续真的过期时不会再弹强制登录。
+      sessionToken = getRefreshToken()
       sessionExpiredNotified = false
       // 通知 store：内存里的 token 副本已经过时，storage 里才是最新的
       tokenRefreshedHandler?.()
@@ -179,12 +210,14 @@ async function doRefresh(): Promise<RefreshOutcome> {
   }
 }
 
-function ensureFreshToken(): Promise<RefreshOutcome> {
+function ensureFreshToken(version: number): Promise<RefreshOutcome> {
+  if (!isCurrent(version)) return Promise.resolve({ ok: false, reason: 'transient' })
   if (refreshing) return refreshing
-  refreshing = doRefresh().finally(() => {
-    refreshing = null
+  const task = doRefresh(version).finally(() => {
+    if (refreshing === task) refreshing = null
   })
-  return refreshing
+  refreshing = task
+  return task
 }
 
 /**
@@ -223,19 +256,20 @@ function shouldRefreshNow(): boolean {
  *
  * @returns true=本次确实换了新 token
  */
-export async function refreshSessionIfStale(): Promise<boolean> {
+export async function refreshSessionIfStale(version = session): Promise<boolean> {
   // 可能被 request 之外的链路直接调用（upload.ts）：镜像未灌好时
   // getRefreshToken 等读到的是空镜像，会误判「未登录」。先等灌好。
   await ensureAuthStorageReady()
-  if (!shouldRefreshNow()) return false
-  const outcome = await ensureFreshToken()
+  if (!isCurrent(version) || !shouldRefreshNow()) return false
+  const outcome = await ensureFreshToken(version)
   return outcome.ok
 }
 
 /** 上传等独立通道收到 401 时强制刷新，并重放时使用新 token。 */
-export async function refreshSessionNow(): Promise<string> {
+export async function refreshSessionNow(version = session): Promise<string> {
   await ensureAuthStorageReady()
-  const outcome = await ensureFreshToken()
+  const outcome = await ensureFreshToken(version)
+  if (!isCurrent(version)) throw abortError()
   if (!outcome.ok) {
     // transient：服务端暂时不可用，不是登录过期 ⇒ 不挂 40102，避免上层误判登出
     throw outcome.reason === 'transient'
@@ -289,6 +323,7 @@ function notifySessionExpired() {
     authExpiredHandler()
   } else {
     // 兜底：handler 还没注入（早期 401 触发时）只清 token，不弹 modal
+    changeSession()
     clearTokens()
     clearCachedUser()
   }
@@ -312,8 +347,10 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
    *   不再进入 refresh 分支,直接走会话过期流程,否则会形成
    *   refresh → request → 401 → refresh 的无限循环打爆后端。
    */
+  const version = session
   const doRequest = (token?: string, retried = false): Promise<T> =>
     new Promise((resolve, reject) => {
+      if (!isCurrent(version)) return reject(abortError())
       const h: Record<string, string> = { 'Content-Type': 'application/json', ...header }
       if (!skipAuth) {
         const t = token || getAccessToken()
@@ -334,6 +371,7 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
         header: h,
         timeout,
         success: async (res) => {
+          if (!isCurrent(version)) return reject(abortError())
           // ── 1. HTTP 状态码优先 ──
           // 网关 / Nginx / 后端过滤器可能直接以 HTTP 401 返回（body 为空或 HTML），
           // 早期实现只认 body.code，这类响应会落进下面的空值分支直接 reject，
@@ -351,7 +389,7 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
             // 调用方 await 永久挂起、页面 loading 永不消失。这里必须先做空值保护。
             console.warn('[request] empty/invalid response body', path, res.statusCode)
             if (http401 && !skipAuth && !retried) {
-              await replayAfterRefresh(resolve, reject, doRequest, notifySessionExpired, skipAuthRedirect)
+              await replayAfterRefresh(resolve, reject, doRequest, notifySessionExpired, skipAuthRedirect, version)
               return
             }
             if (!silent) {
@@ -369,7 +407,7 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
           }
           // 401 → 静默 refresh + 重放（仅第一次 401 允许重放）
           if (!skipAuth && !retried && (AUTH_EXPIRED_CODES.includes(body.code) || http401)) {
-            await replayAfterRefresh(resolve, reject, doRequest, notifySessionExpired, skipAuthRedirect)
+            await replayAfterRefresh(resolve, reject, doRequest, notifySessionExpired, skipAuthRedirect, version)
             return
           }
           // 重放后仍是 401：不再 refresh,直接判定会话过期
@@ -386,6 +424,7 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
           reject(bizError(body.message, body.code))
         },
         fail: (err) => {
+          if (!isCurrent(version)) return reject(abortError())
           if (trackLatency) {
             latencyReporter?.(path, Date.now() - startedAt, false, 0)
           }
@@ -433,7 +472,7 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
     // "Cannot read property 'meta' of undefined"，详见 utils/storage.ts 文件头）。
     await ensureAuthStorageReady()
     if (!skipAuth) {
-      await refreshSessionIfStale()
+      await refreshSessionIfStale(version)
     }
     return doRequest()
   }
@@ -499,12 +538,14 @@ function bizError(message: string, code?: number): Error & { code?: number } {
 /** 静默 refresh 并重放一次的公共分支（HTTP 401 与业务 401xx 共用） */
 async function replayAfterRefresh<T>(
   resolve: (v: T) => void,
-  reject: (e: any) => void,
+  reject: (e: unknown) => void,
   doRequest: (token?: string, retried?: boolean) => Promise<T>,
   notify: () => void,
   skipAuthRedirect: boolean,
+  version: number,
 ) {
-  const outcome = await ensureFreshToken()
+  const outcome = await ensureFreshToken(version)
+  if (!isCurrent(version)) return reject(abortError())
   if (outcome.ok) {
     try {
       // 重放失败：已在重放请求内处理过 toast / 会话过期，这里不再重复

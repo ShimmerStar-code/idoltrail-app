@@ -106,6 +106,7 @@
                     :src="getArtistAvatarSrc(item)"
                     mode="aspectFill"
                     lazy-load
+                    @error="markAvatarFailed(item)"
                   />
                 </view>
                 <text class="artist-name">{{ item.name }}</text>
@@ -123,7 +124,7 @@
                       item.id,
                     ),
                   }"
-                  @click="onToggleSubscribeTap(item.id)"
+                  @click="onToggleSubscribeTap($event, item.id)"
                 >
                   <text class="subscribe-text">
                     {{
@@ -161,11 +162,10 @@
 <script setup lang="ts">
 import type { ArtistOrder, ArtistSort } from "@/api/artist";
 import { artistApi } from "@/api/artist";
-import { getArtistAvatarSrc } from "@/utils/avatar";
+import { getArtistAvatarSrc, markAvatarFailed } from "@/utils/avatar";
 import { stopProp } from "@/utils/event";
 import { artistGroupLabel } from "@/constants/artistCountries";
-import { useNotificationStore } from "@/stores/notification";
-import { syncPushToken } from "@/composables/usePush";
+import { enableSubscriptionPush } from "@/composables/useSubscriptionPush";
 import PageLayout from "@/components/PageLayout/index.vue";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
@@ -371,8 +371,8 @@ async function loadCatalogPage(index: number) {
     list.value = result.list;
     resetVirtual();
     scrollToTop();
-  } catch (e: any) {
-    uni.showToast({ title: e?.message || t("artists.loadFailed"), icon: "none" });
+  } catch (e) {
+    uni.showToast({ title: (e as Error)?.message || t("artists.loadFailed"), icon: "none" });
   } finally {
     loading.value = false;
   }
@@ -417,8 +417,8 @@ async function loadList(reset = false, targetPage?: number): Promise<boolean> {
     total.value = res.total;
     noMore.value = list.value.length >= total.value || list.value.length >= LIST_MAX;
     return true;
-  } catch (e: any) {
-    uni.showToast({ title: e?.message || "加载失败", icon: "none" });
+  } catch (e) {
+    uni.showToast({ title: (e as Error)?.message || "加载失败", icon: "none" });
     return false;
   } finally {
     loading.value = false;
@@ -551,18 +551,6 @@ function toDetail(id: string) {
 }
 
 /**
- * App 端订阅：系统推送是长期订阅，订阅成功后确保本机已拿到系统通知权限并上报 cid。
- */
-async function ensurePushReady() {
-  const granted = await useNotificationStore().requestSystemNotifyPermission()
-  if (!granted) {
-    uni.showToast({ title: "已订阅，请到系统设置中允许通知", icon: "none", duration: 2500 })
-    return
-  }
-  await syncPushToken()
-}
-
-/**
  * 订阅按钮:未登录 → 弹登录框;已登录 → 调 store 切换
  * 成功后本地 subscriber_count +1/-1，两种排序模式下均有效，无需刷新整个列表
  */
@@ -572,7 +560,7 @@ async function ensurePushReady() {
  * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
  * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
  */
-const onToggleSubscribeTap = stopProp((id: string) => toggleSubscribe(id));
+const onToggleSubscribeTap = stopProp((_event: unknown, id: string) => toggleSubscribe(id));
 
 function toggleSubscribe(id: string) {
   userStore.requireLogin({
@@ -583,16 +571,19 @@ function toggleSubscribe(id: string) {
       const wasSubscribed = subscribeStore.isArtistSubscribed(id)
       try {
         await subscribeStore.toggleArtist(id)
-        if (!wasSubscribed) {
-          await ensurePushReady()
-        }
         // 本地更新计数，两种排序模式均适用
         const item = list.value.find(a => a.id === id)
         if (item != null) {
           item.subscriber_count = Math.max(0, (item.subscriber_count ?? 0) + (wasSubscribed ? -1 : 1))
         }
-      } catch (e: any) {
-        uni.showToast({ title: e?.message || "订阅失败", icon: "none" });
+        if (!wasSubscribed) {
+          if (!await enableSubscriptionPush()) {
+            uni.showToast({ title: "已订阅，请到系统设置中允许通知", icon: "none", duration: 2500 });
+            return;
+          }
+        }
+      } catch (e) {
+        uni.showToast({ title: (e as Error)?.message || "订阅失败", icon: "none" });
       }
     },
   });

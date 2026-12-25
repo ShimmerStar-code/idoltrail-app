@@ -172,9 +172,17 @@ function refreshBaseUrl() {
   versionLabel.value = getVersionLabel()
 }
 
-function applyPreset(url: string) {
-  setApiBaseUrl(url)
+// API 地址与会话必须同时切换，禁止把旧账号的请求发往新环境。
+function switchEnvironment(url: string) {
+  const previous = getApiBaseUrl()
+  if (url) setApiBaseUrl(url)
+  else clearApiBaseUrl()
+  if (previous !== getApiBaseUrl()) userStore.clear()
   refreshBaseUrl()
+}
+
+function applyPreset(url: string) {
+  switchEnvironment(url)
   uni.showToast({ title: '已切换地址', icon: 'none' })
 }
 
@@ -188,14 +196,12 @@ function applyCustom() {
     uni.showToast({ title: '地址需以 http:// 或 https:// 开头', icon: 'none' })
     return
   }
-  setApiBaseUrl(value)
-  refreshBaseUrl()
+  switchEnvironment(value)
   uni.showToast({ title: '已应用', icon: 'none' })
 }
 
 function resetToDefault() {
-  clearApiBaseUrl()
-  refreshBaseUrl()
+  switchEnvironment('')
   uni.showToast({ title: '已恢复默认', icon: 'none' })
 }
 

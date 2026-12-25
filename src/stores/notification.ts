@@ -123,6 +123,9 @@ export const useNotificationStore = defineStore('notification', () => {
    * ⚠️ 未读数与列表必须各用一个计数器。refreshAfterPush() 用 Promise.all
    * 并发拉两者，共用单个序号会让其中一路恒被丢弃（角标不更新）。
    */
+  let generation = 0
+  let settingsSeq = 0
+  let pendingSettings: Promise<boolean> | null = null
   let _unreadSeq = 0
   let _listSeq = 0
   let _panelSeq = 0
@@ -247,6 +250,7 @@ export const useNotificationStore = defineStore('notification', () => {
       }
       return true
     } catch (e) {
+      if (seq !== _listSeq) return false
       console.error('[notification] fetchList failed', e)
       // ⚠️ 错误态要能被页面读到：否则断网时页面只会渲染「暂无消息」，
       //   用户以为是自己没有消息，而不是网络问题（且不会自动重试）。
@@ -285,6 +289,7 @@ export const useNotificationStore = defineStore('notification', () => {
    * 而 unreadCount 已经减过一次 —— 数字与列表显示直接对不上。
    */
   async function markRead(id: string) {
+    const owner = generation
     const targets = [
       ...list.value.filter(n => n.id === id),
       ...panelList.value.filter(n => n.id === id),
@@ -301,7 +306,9 @@ export const useNotificationStore = defineStore('notification', () => {
     })
     try {
       await notificationApi.markRead(id)
+      if (owner !== generation) return
     } catch {
+      if (owner !== generation) return
       // 回滚：把所有被改的实例一起改回去
       targets.forEach(n => { n.isRead = false })
       setUnreadCount(unreadCount.value + 1)
@@ -321,6 +328,7 @@ export const useNotificationStore = defineStore('notification', () => {
    * 否则 hasMore 会以为服务端还留着那些条目而多翻一页空页。
    */
   async function clearRead() {
+    const owner = generation
     const hasReadInList = list.value.some(n => n.isRead)
     const hasReadInPanel = panelList.value.some(n => n.isRead)
     if (!hasReadInList && !hasReadInPanel) return
@@ -337,8 +345,10 @@ export const useNotificationStore = defineStore('notification', () => {
     }
     try {
       await notificationApi.clearRead()
+      if (owner !== generation) return
       uni.showToast({ title: '已清空已读消息', icon: 'success' })
     } catch {
+      if (owner !== generation) return
       // 失败回滚
       list.value = prevList
       panelList.value = prevPanel
@@ -356,6 +366,7 @@ export const useNotificationStore = defineStore('notification', () => {
    * 用户在 App 里点「清空消息」时的直觉语义就是这条，所以 UI 走的是它。
    */
   async function clearAll() {
+    const owner = generation
     const prevList = [...list.value]
     const prevPanel = [...panelList.value]
     const prevTotal = total.value
@@ -374,11 +385,13 @@ export const useNotificationStore = defineStore('notification', () => {
     })
     try {
       await notificationApi.clearAll()
+      if (owner !== generation) return
       // ⚠️ 角标必须显式清零：watch 只在 unreadCount **变化**时触发，
       //   而这里可能本来就是 0（系统角标却被厂商 +1 攒到了 6）。
       syncAppBadge(0)
       uni.showToast({ title: '已清空全部消息', icon: 'success' })
     } catch {
+      if (owner !== generation) return
       // 失败回滚：清空是破坏性操作，不能只回滚一半
       list.value = prevList
       panelList.value = prevPanel
@@ -408,6 +421,7 @@ export const useNotificationStore = defineStore('notification', () => {
 
   /** 全部已读 */
   async function markAllRead() {
+    const owner = generation
     const unreadItems = list.value.filter(n => !n.isRead)
     const panelUnread = panelList.value.filter(n => !n.isRead)
     unreadItems.forEach(n => { n.isRead = true })
@@ -422,9 +436,11 @@ export const useNotificationStore = defineStore('notification', () => {
     })
     try {
       await notificationApi.markAllRead()
+      if (owner !== generation) return
       // 全部已读 ⇒ 未读数 0 ⇒ 角标必须清零（watch 在「本来就是 0」时不会触发）
       syncAppBadge(0)
     } catch {
+      if (owner !== generation) return
       unreadItems.forEach(n => { n.isRead = false })
       panelUnread.forEach(n => { n.isRead = false })
       setUnreadCount(prevCount)
@@ -439,11 +455,20 @@ export const useNotificationStore = defineStore('notification', () => {
    * @returns 是否成功拿到后端真值。失败时 settings 保持原样，
    *          调用方**不得**拿默认值当作用户的意愿去做决策。
    */
-  async function fetchSettings(): Promise<boolean> {
+  function fetchSettings(): Promise<boolean> {
+    if (pendingSettings) return pendingSettings
+    const task = readSettings(++settingsSeq).finally(() => {
+      if (pendingSettings === task) pendingSettings = null
+    })
+    pendingSettings = task
+    return task
+  }
+
+  async function readSettings(seq: number): Promise<boolean> {
     try {
       const res = await notificationApi.getSettings()
       // request 已拆包 data 字段，res 直接是 NotificationSettings
-      if (!res) return false
+      if (seq !== settingsSeq || !res) return false
       settings.value = {
         // 后端字段可能缺失，一律用兜底值补齐，避免 UI 读到 undefined
         pushEnabled: res.pushEnabled ?? true,
@@ -457,13 +482,18 @@ export const useNotificationStore = defineStore('notification', () => {
 
   /** 更新系统推送总开关 */
   async function updatePushEnabled(enabled: boolean) {
+    const owner = generation
+    settingsSeq++
+    pendingSettings = null
     const prev = settings.value.pushEnabled
     settings.value.pushEnabled = enabled
     try {
       await notificationApi.updatePushEnabled(enabled)
+      if (owner !== generation) return
       if (enabled) void syncTicketAlarms()
       else clearTicketAlarms()
     } catch {
+      if (owner !== generation) return
       settings.value.pushEnabled = prev
       throw new Error('更新失败，请重试')
     }
@@ -471,15 +501,20 @@ export const useNotificationStore = defineStore('notification', () => {
 
   /** 更新单个通知类型的开关 */
   async function updatePushType(type: NotificationType, enabled: boolean) {
+    const owner = generation
+    settingsSeq++
+    pendingSettings = null
     const prev = settings.value.pushTypes[type]
     settings.value.pushTypes[type] = enabled
     try {
       await notificationApi.updatePushTypes({ [type]: enabled } as NotificationTypeSettings)
+      if (owner !== generation) return
       if (type === 'ticket_sale_reminder') {
         if (enabled) void syncTicketAlarms()
         else clearTicketAlarms()
       }
     } catch {
+      if (owner !== generation) return
       settings.value.pushTypes[type] = prev
       throw new Error('更新失败，请重试')
     }
@@ -521,6 +556,9 @@ export const useNotificationStore = defineStore('notification', () => {
    * 通知设置页会显示别人的开关状态，用户改任何一项都是改在错的对象上。
    */
   function reset() {
+    generation++
+    settingsSeq++
+    pendingSettings = null
     _unreadSeq++
     _listSeq++
     _panelSeq++

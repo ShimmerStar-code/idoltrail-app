@@ -152,15 +152,11 @@ function goBack() { goBackOrTab('/pages/subscribe/index') }
 </script>
 
 <style scoped>
-/*
- * 分页失效修复：本页 .page 早前既不是 flex 容器、.scroll-body 的 flex:1 也因父级
- * 非 flex 完全无效，scroll-view 被内容撑开而没有内部滚动高度，
- * @scrolltolower 在内容不足一屏时永不触发 —— 第二页及以后的关联活动永远加载不出来。
- * 现与 city-events.vue 对齐：父级转 flex 列容器，子项用 flex:1 + height:0 锁定剩余高度。
- */
+/* 限制滚动容器高度，确保触底翻页由 scroll-view 触发。 */
 .page {
   background: #fff;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }

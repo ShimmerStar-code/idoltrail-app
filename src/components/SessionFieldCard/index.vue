@@ -108,7 +108,8 @@
 
     <view v-if="!fields.length" class="sc-field">
       <text class="sc-label">{{ t('submit.sessionTitle') }}</text>
-      <FieldEditor kind="text" :value="modelValue.session_name || ''" :maxlength="100"
+      <FieldEditor
+        kind="text" :value="modelValue.session_name || ''" :maxlength="100"
         :placeholder="modelValue.city_label || modelValue.city || t('submit.phOptional')"
         @update:value="set('session_name', $event)" />
     </view>
@@ -186,13 +187,15 @@
         <view v-if="!fields.length" class="time-point__split">
           <view class="sc-half">
             <text class="sc-label">{{ t('submit.doorsOpen') }}</text>
-            <FieldEditor kind="time" :value="tm.door_time || ''" :placeholder="t('submit.phOptional')"
+            <FieldEditor
+              kind="time" :value="tm.door_time || ''" :placeholder="t('submit.phOptional')"
               @update:value="setTime(ti, 'door_time', $event)" />
             <text v-if="tm.door_time" class="time-point__del" @tap="setTime(ti, 'door_time', '')">{{ t('submit.clearTime') }}</text>
           </view>
           <view class="sc-half">
             <text class="sc-label">{{ t('submit.endAt') }}</text>
-            <FieldEditor kind="time" :value="tm.end_override || endTimeFromDuration(tm.start_time, tm.duration) || ''"
+            <FieldEditor
+              kind="time" :value="tm.end_override || endTimeFromDuration(tm.start_time, tm.duration) || ''"
               :placeholder="t('submit.phOptional')" @update:value="setTime(ti, 'end_override', $event)" />
             <text v-if="tm.end_override" class="time-point__del" @tap="setTime(ti, 'end_override', '')">{{ t('submit.autoEnd') }}</text>
           </view>

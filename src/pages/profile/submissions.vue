@@ -50,6 +50,7 @@
           </view>
 
           <view v-if="loading && !list.length" class="state">{{ t('submissions.loading') }}</view>
+          <view v-else-if="failed" class="state" @click="refresh">{{ t('common.loadFailed') }} · {{ t('common.retry') }}</view>
           <view v-else-if="!list.length" class="state">{{ t('submissions.empty') }}</view>
 
           <view v-for="s in list" :key="s.id" class="item">
@@ -72,9 +73,11 @@
                   class="item-link item-link--muted"
                   @click="withdraw(s)"
                 >{{ t('submissions.withdraw') }}</text>
-                <text v-if="!s.target_type && ['REJECTED','CANCELLED'].includes(s.status)"
+                <text
+                  v-if="!s.target_type && ['REJECTED','CANCELLED'].includes(s.status)"
                   class="item-link" @click="retryQuick(s)">{{ t('submissions.resubmit') }}</text>
-                <text v-if="s.own_entry || ['PENDING','CANCELLED','REJECTED'].includes(s.status)"
+                <text
+                  v-if="s.own_entry || ['PENDING','CANCELLED','REJECTED'].includes(s.status)"
                   class="item-link item-link--muted" @click="removeOwn(s)">{{ t('submissions.remove') }}</text>
                 <text v-if="targetUrl(s)" class="item-link" @click="openTarget(s)">
                   {{ t('submissions.viewDetail') }} ›
@@ -139,13 +142,21 @@ const total = ref(0)
 const page = ref(1)
 const loading = ref(false)
 const loadingMore = ref(false)
+const failed = ref(false)
+let version = 0
+
+function resetList() {
+  version++
+  list.value = []
+  total.value = 0
+  page.value = 1
+  failed.value = loading.value = loadingMore.value = false
+}
 
 onShow(() => {
   if (!loggedIn.value) {
     // 未登录不要去打接口（必然 401），清空列表让模板走「登录后查看」分支
-    list.value = []
-    total.value = 0
-    page.value = 1
+    resetList()
     return
   }
   void load()
@@ -158,27 +169,27 @@ watch(loggedIn, (v) => {
   if (v) {
     void load()
   } else {
-    list.value = []
-    total.value = 0
-    page.value = 1
+    resetList()
   }
 })
 
 /** 重新拉第一页（进页面 / 点「刷新」） */
 async function load() {
   if (loading.value) return
+  const seq = ++version
+  failed.value = loadingMore.value = false
   loading.value = true
   try {
     const r = await submissionApi.mine(1, PAGE_SIZE)
+    if (seq !== version) return
     list.value = r?.list || []
     total.value = r?.total ?? list.value.length
     page.value = 1
   } catch (e) {
-    // 列表失败不打扰用户：这一页是「回执」，拉不到就展示空态
-    list.value = []
-    total.value = 0
+    // 失败时允许重试，保留上一次成功加载的记录。
+    if (seq === version) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === version) loading.value = false
   }
 }
 
@@ -195,10 +206,12 @@ function refresh() {
 async function loadMore() {
   if (loading.value || loadingMore.value) return
   if (list.value.length >= total.value) return
+  const seq = version
   loadingMore.value = true
   try {
     const next = page.value + 1
     const r = await submissionApi.mine(next, PAGE_SIZE)
+    if (seq !== version) return
     const more = r?.list || []
     if (more.length) {
       list.value = [...list.value, ...more]
@@ -208,7 +221,7 @@ async function loadMore() {
   } catch (e) {
     // 加载更多失败**不清空**已加载的列表：用户可以再点一次
   } finally {
-    loadingMore.value = false
+    if (seq === version) loadingMore.value = false
   }
 }
 
@@ -367,23 +380,8 @@ function goBack() {
 </script>
 
 <style scoped>
-.page {
-  /*
-    页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。
-    ⚠️ 为什么不能是 `min-height: 100vh`：
-      那样页面本身也能滚（内容超出视口时），内层 scroll-view 又是一个滚动容器
-      ⇒ 「页面 + scroll-view」双滚动，触摸手势被两套容器抢走
-      ⇒ 表现为「偶尔上下滑动失效、卡在半路」。
-      同款修法见 event/list.vue、home/index.vue。
-    ⚠️ border-box 只针对 view，不影响 input / textarea（本项目的禁令只在那两类）。
-  */
-  height: 100vh;
-  box-sizing: border-box;
-  overflow: hidden;
-  background: #f5f5f5;
-  display: flex;
-  flex-direction: column;
-}
+@import "../../styles/submission-page.css";
+
 
 .nav {
   flex-shrink: 0;

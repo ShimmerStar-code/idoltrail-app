@@ -13,14 +13,15 @@
         </view>
       </view>
       <view class="tabs">
-        <view v-for="tab in tabs" :key="tab.key" class="tab" :class="{ chosen: period === tab.key }"
+        <view
+          v-for="tab in tabs" :key="tab.key" class="tab" :class="{ chosen: period === tab.key }"
           @click="choose(tab.key)">{{ tab.label }}</view>
       </view>
       <scroll-view :key="period" class="list" scroll-y :lower-threshold="120" @scrolltolower="loadNext">
         <view v-if="me?.published_count" class="thanks">谢谢你分享了 {{ me.published_count }} 个活动</view>
         <view v-for="item in entries" :key="item.user_id" class="person">
           <view class="header" @click="openProfile(item.user_id)">
-            <image class="avatar" :src="getUserAvatarSrc(item)" mode="aspectFill" />
+            <image class="avatar" :src="getUserAvatarSrc(item)" mode="aspectFill" @error="markAvatarFailed(item)" />
             <view class="identity">
               <view class="name-row">
                 <text class="name">{{ item.nickname || '热心粉丝' }}</text>
@@ -54,7 +55,7 @@ import PageLayout from '@/components/PageLayout/index.vue'
 import { rankApi } from '@/api/rank'
 import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
-import { getUserAvatarSrc } from '@/utils/avatar'
+import { getUserAvatarSrc, markAvatarFailed } from '@/utils/avatar'
 import { switchTabPage } from '@/utils/pages'
 import type { RankingItem, RankingMe, RankingPeriod } from '@/types/rank'
 

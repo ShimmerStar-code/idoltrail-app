@@ -46,6 +46,7 @@
           :src="getArtistAvatarSrc(artists[0])"
           mode="aspectFill"
           lazy-load
+          @error="markAvatarFailed(artists[0])"
         />
         <image
           v-if="artists[1]"
@@ -53,6 +54,7 @@
           :src="getArtistAvatarSrc(artists[1])"
           mode="aspectFill"
           lazy-load
+          @error="markAvatarFailed(artists[1])"
         />
         <image
           v-if="artists[2]"
@@ -60,6 +62,7 @@
           :src="getArtistAvatarSrc(artists[2])"
           mode="aspectFill"
           lazy-load
+          @error="markAvatarFailed(artists[2])"
         />
       </view>
       <!-- 偶像名 + 场次徽标绑成一组：偶像名是 flex:1（省略号截断），
@@ -88,8 +91,8 @@
           v-if="subscribable || isSubscribed"
           class="bookmark"
           :class="{ 'bookmark--on': isSubscribed }"
-          @click="onBookmarkTap"
           hover-class="bookmark--hover"
+          @click="onBookmarkTap"
         >
           <image
             class="bookmark-icon-img"
@@ -136,7 +139,7 @@ import { useEventStatus } from "@/composables/useEventStatus";
 import { resolveArtistTheme, withAlpha } from "@/constants/artistTheme";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
-import { getArtistAvatarSrc } from "@/utils/avatar";
+import { getArtistAvatarSrc, markAvatarFailed } from "@/utils/avatar";
 import { stopProp } from "@/utils/event";
 
 const props = defineProps<{

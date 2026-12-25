@@ -36,19 +36,19 @@
 
         <!-- 顶部 5 胶囊 -->
         <EventFilters
-          :selectedCity="selectedCity"
-          :selectedType="selectedType"
-          :selectedGenre="selectedGenre"
-          :selectedStatus="selectedStatus"
-          :selectedDate="selectedDate"
-          :calendarExpanded="showCalendar"
-          :cityLabel="cityDisplayName"
-          @update:selectedCity="selectedCity = $event"
-          @update:selectedType="selectedType = $event"
-          @update:selectedGenre="selectedGenre = $event"
-          @update:selectedStatus="onStatusChange"
-          @update:selectedDate="selectedDate = $event"
-          @update:calendarExpanded="onCalendarExpanded"
+          :selected-city="selectedCity"
+          :selected-type="selectedType"
+          :selected-genre="selectedGenre"
+          :selected-status="selectedStatus"
+          :selected-date="selectedDate"
+          :calendar-expanded="showCalendar"
+          :city-label="cityDisplayName"
+          @update:selected-city="selectedCity = $event"
+          @update:selected-type="selectedType = $event"
+          @update:selected-genre="selectedGenre = $event"
+          @update:selected-status="onStatusChange"
+          @update:selected-date="selectedDate = $event"
+          @update:calendar-expanded="onCalendarExpanded"
           @open-city="cityPickerVisible = true"
           @picker-visible="filtersPickerVisible = $event"
         />
@@ -56,12 +56,12 @@
         <!-- 日历视图(展开态才渲染) -->
         <EventCalendar
           v-if="showCalendar"
-          :yearMonth="calendarMonth"
-          :selectedDate="selectedDate"
-          :dailyCounts="calCounts"
+          :year-month="calendarMonth"
+          :selected-date="selectedDate"
+          :daily-counts="calCounts"
           :collapsed="calCollapsed"
-          @update:yearMonth="calendarMonth = $event"
-          @update:selectedDate="onCalendarPickDate"
+          @update:year-month="calendarMonth = $event"
+          @update:selected-date="onCalendarPickDate"
           @update:collapsed="calCollapsed = $event"
         />
 
@@ -153,8 +153,8 @@
       <!-- 城市选择弹窗 -->
       <CityPicker
         :visible="cityPickerVisible"
-        :selectedCity="selectedCity"
-        :availableCities="availableCities"
+        :selected-city="selectedCity"
+        :available-cities="availableCities"
         @update:visible="cityPickerVisible = $event"
         @select="onCitySelected"
       />
@@ -313,7 +313,7 @@ async function onRefresh() {
 const cityPickerVisible  = ref(false)
 /** EventFilters 内部的类型/圈次/状态弹层是否可见（用于锁背景滚动） */
 const filtersPickerVisible = ref(false)
-const loading            = ref(false)
+const loading = computed(() => store.listLoading)
 /** 可用城市列表（英文），来自后端 /events/cities，随 type/genre/status 变化而更新 */
 const availableCities    = ref<string[]>([])
 
@@ -520,26 +520,9 @@ async function fetchCalendarCounts() {
 }
 
 async function fetchList() {
-  const params: EventListParams = {}
-  if (selectedStatus.value) params.status = selectedStatus.value
-  if (selectedGenre.value)  params.genre  = selectedGenre.value
-  if (selectedType.value)   params.type   = selectedType.value
-  if (selectedCity.value) {
-    // 该城市在库内的全部写法（逗号分隔多值）
-    const city = cityQueryValue(selectedCityCodes.value);
-    if (city) params.city = city;
-  }
-  if (selectedDate.value) params.date = selectedDate.value
-  params.order = selectedSort.value
-  // 换筛选 = 换一份列表，窗口化状态与滚动位置都必须归零
   resetVirtual()
   scrollToTop()
-  loading.value = true
-  try {
-    await store.fetchList(params)
-  } finally {
-    loading.value = false
-  }
+  await store.fetchList(buildFilterParams())
 }
 
 /** 错误态的「重新加载」：重拉当前筛选下的列表 */

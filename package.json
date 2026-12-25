@@ -28,6 +28,8 @@
     "mr:devices": "node scripts/mobilerun/cli.mjs devices",
     "mr:test": "node scripts/mobilerun/app-test.mjs",
     "type-check": "vue-tsc --noEmit",
+    "check:unused": "vue-tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "check:review": "node scripts/app-review-checks.cjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"src/**/*.{ts,vue,scss,css,json}\"",

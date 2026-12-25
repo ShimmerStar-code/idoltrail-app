@@ -16,6 +16,7 @@
             :src="getArtistAvatarSrc(vo.event.artist ?? undefined)"
             mode="aspectFill"
             lazy-load
+            @error="markAvatarFailed(vo.event.artist)"
           />
         </view>
         <text class="artist-name">{{ vo.event.artist?.name || '—' }}</text>
@@ -28,7 +29,7 @@
         <view v-if="vo.is_new" class="new-badge">
           <text class="new-text">NEW</text>
         </view>
-        <view v-if="props.showBookmark" class="bookmark" :class="{ 'bookmark--on': props.subscribed }" @click="onBookmarkTap(vo)">
+        <view v-if="props.showBookmark" class="bookmark" :class="{ 'bookmark--on': props.subscribed }" @click="onBookmarkTap($event, vo)">
           <image
             class="bookmark-icon-img"
             :src="props.subscribed ? '/static/icons/subscribed.svg' : '/static/icons/subscribe_icon.svg'"
@@ -64,7 +65,7 @@
 import { computed } from 'vue'
 import type { EventCardVO } from '@/types/subscription'
 import { formatCity } from '@/constants/cities'
-import { getArtistAvatarSrc } from '@/utils/avatar'
+import { getArtistAvatarSrc, markAvatarFailed } from '@/utils/avatar'
 import { stopProp } from '@/utils/event'
 
 const props = withDefaults(defineProps<{
@@ -81,7 +82,7 @@ const props = withDefaults(defineProps<{
  * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
  * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
  */
-const onBookmarkTap = stopProp((vo: any) => emit('bookmark', vo));
+const onBookmarkTap = stopProp((_event: unknown, vo: EventCardVO) => emit('bookmark', vo));
 
 const emit = defineEmits<{
   (e: 'bookmark', vo: EventCardVO): void

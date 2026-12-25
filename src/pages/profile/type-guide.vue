@@ -7,7 +7,7 @@
       </view>
       <scroll-view scroll-y class="scroll-body">
         <view class="list">
-          <view class="card" v-for="t in types" :key="t.name">
+          <view v-for="t in types" :key="t.name" class="card">
             <text class="card-title">{{ t.name }}</text>
             <text class="card-desc">{{ t.desc }}</text>
           </view>
@@ -18,15 +18,15 @@
 </template>
 
 <script setup lang="ts">
+import { getStatusBarHeight } from '@/utils/system'
 import PageLayout from '@/components/PageLayout/index.vue'
-import { ref, onMounted, computed } from 'vue'
+import { computed } from 'vue'
 import { EVENT_TYPE_OPTIONS } from '@/constants/eventMeta'
 import { goBackOrTab } from '@/utils/pages'
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
 function goBack() { goBackOrTab('/pages/profile/index'); }
-const statusBarHeight = ref(20)
-onMounted(() => { statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 20 })
+const statusBarHeight = getStatusBarHeight()
 
 // 类别清单直接取 EVENT_TYPE_OPTIONS，不再在本页另抄一份。
 // 之前这里硬编码 6 条，其中「线上活动」后端 event_type_ref 根本没有对应 code，

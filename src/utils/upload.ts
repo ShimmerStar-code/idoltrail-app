@@ -1,5 +1,5 @@
 import { getAccessToken } from '@/utils/storage'
-import { refreshSessionIfStale, refreshSessionNow } from '@/utils/request'
+import { assertSession, sessionVersion, refreshSessionIfStale, refreshSessionNow } from '@/utils/request'
 
 type UploadOptions = {
   url: string
@@ -45,18 +45,24 @@ function uploadRaw<T>(options: UploadOptions, token: string): Promise<UploadBody
 
 /** multipart 上传：续期 → 上传 → 401 强制刷新并重试一次。 */
 export async function uploadFileWithAuth<T>(options: UploadOptions): Promise<T> {
-  await refreshSessionIfStale()
+  const version = sessionVersion()
+  await refreshSessionIfStale(version)
+  assertSession(version)
   let token = getAccessToken()
   if (!token) throw new Error('请先登录')
 
   try {
     const body = await uploadRaw<T>(options, token)
+    assertSession(version)
     if (body.code !== 0) throw new Error(body.message || '上传失败')
     return body.data
   } catch (e) {
     if ((e as Error & { statusCode?: number })?.statusCode !== 401) throw e
-    token = await refreshSessionNow()
+    assertSession(version)
+    token = await refreshSessionNow(version)
+    assertSession(version)
     const body = await uploadRaw<T>(options, token)
+    assertSession(version)
     if (body.code !== 0) throw new Error(body.message || '上传失败')
     return body.data
   }

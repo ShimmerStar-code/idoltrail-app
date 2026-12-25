@@ -83,6 +83,8 @@
 </template>
 
 <script setup lang="ts">
+import { todayYMD } from '@/constants/eventMeta'
+import { monthDays, moveMonth } from '@/utils/calendarDates'
 import { computed } from "vue"
 import { stopProp } from "@/utils/event"
 
@@ -127,50 +129,18 @@ const selectedDateLabel = computed(() => {
   return d.length >= 10 ? d.slice(5, 10) : d
 })
 
-const todayStr = computed(() => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
-})
+const todayStr = computed(() => todayYMD())
 
 const cells = computed<DayCell[]>(() => {
-  const [y, m] = props.yearMonth.split("-").map(Number)
-  if (!y || !m) return []
-  const firstDay = new Date(y, m - 1, 1)
-  const startWeekday = firstDay.getDay() // 0=Sun
-  const daysInMonth = new Date(y, m, 0).getDate()
-  const prevMonthDays = new Date(y, m - 1, 0).getDate()
-
-  const out: DayCell[] = []
-  // 上月尾巴
-  for (let i = startWeekday - 1; i >= 0; i--) {
-    const d = prevMonthDays - i
-    const date = new Date(y, m - 2, d)
-    out.push(makeCell(date, false))
-  }
-  // 当月
-  for (let d = 1; d <= daysInMonth; d++) {
-    const date = new Date(y, m - 1, d)
-    out.push(makeCell(date, true))
-  }
-  // 补齐到当前行结束（最少 35 格），不强制第 6 行
-  // 如果最后一天恰好在行末（周六），就是 35 格；否则最多补到 42。
-  // 只补到当前行结束，避免末行全是下月灰色格浪费空间。
-  const minCells = Math.ceil((startWeekday + daysInMonth) / 7) * 7
-  while (out.length < minCells) {
-    const idx = out.length - (startWeekday + daysInMonth) + 1
-    const date = new Date(y, m, idx)
-    out.push(makeCell(date, false))
-  }
-  return out
+  const [year, month] = props.yearMonth.split("-").map(Number)
+  if (!year || !month) return []
+  return monthDays(year, month).map(date => makeCell(date, date.getMonth() + 1 === month))
 })
 
 function makeCell(date: Date, inMonth: boolean): DayCell {
-  const y = date.getFullYear()
-  const m = date.getMonth() + 1
-  const d = date.getDate()
-  const dateStr = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`
+  const dateStr = todayYMD(date)
   return {
-    day: inMonth ? d : date.getDate(),
+    day: date.getDate(),
     inMonth,
     isToday: dateStr === todayStr.value,
     isSelected: dateStr === props.selectedDate,
@@ -205,22 +175,12 @@ const onCollapse = stopProp(() => {
   emit("update:collapsed", true)
 })
 
-const prevMonth = stopProp(() => {
-  const [y, m] = props.yearMonth.split("-").map(Number)
-  const d = new Date(y, m - 2, 1)
-  emit(
-    "update:yearMonth",
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
-  )
-})
-const nextMonth = stopProp(() => {
-  const [y, m] = props.yearMonth.split("-").map(Number)
-  const d = new Date(y, m, 1)
-  emit(
-    "update:yearMonth",
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
-  )
-})
+function shiftMonth(delta: number) {
+  const [year, month] = props.yearMonth.split("-").map(Number)
+  emit("update:yearMonth", todayYMD(moveMonth(year, month, delta)).slice(0, 7))
+}
+const prevMonth = stopProp(() => shiftMonth(-1))
+const nextMonth = stopProp(() => shiftMonth(1))
 </script>
 
 <style scoped>

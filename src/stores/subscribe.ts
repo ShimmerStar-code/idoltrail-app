@@ -2,7 +2,7 @@ import { syncTicketAlarms } from '@/utils/ticketAlarms'
 // 订阅 Pinia store。
 // 后端 P0 已上线，去掉所有 mock；按"id 集合 + 富列表"双轨：
 //
-// 1) subscribedArtistIds / subscribedEventIds / subscribedVenueIds：Set 集合，
+// 1) 偶像、活动、场次、场馆的订阅 ID 分别存入 Set，
 //    给 artist/list / event/list / detail 页判断"是否已订阅"按钮反显用，O(1)。
 //
 // 2) myArtists / myEventsOngoing / myEventsExpired / artistRelatedEvents：
@@ -12,7 +12,7 @@ import { syncTicketAlarms } from '@/utils/ticketAlarms'
 // userStore.clear() 仍会调本 store 的 reset()，登出后状态干净。
 
 import { defineStore } from 'pinia'
-import { ref, shallowRef, type Ref } from 'vue'
+import { computed, ref, shallowRef, type Ref } from 'vue'
 import { subscriptionApi } from '@/api/subscription'
 import { track } from '@/utils/analytics'
 import { ANALYTICS_EVENTS } from '@/constants/analytics'
@@ -24,6 +24,8 @@ import {
 import type {
   ArtistCardVO,
   EventCardVO,
+  SessionSubscription,
+  SubTargetType,
   VenueCardVO,
 } from '@/types/subscription'
 
@@ -32,7 +34,7 @@ import type {
  *
  * 订阅是 App 最核心的转化动作（「订阅了才会收到通知，才会回访」），
  * 统一在 store 的 toggle 里记 —— 页面层有多处入口（首页个人订阅条、
- * 活动详情页、订阅页、偶像/城市卡片），在页面记会漏。
+ * 活动详情页、订阅页、偶像/场馆卡片），在页面记会漏。
  *
  * @param target 订阅对象类型
  * @param id     对象 id
@@ -40,7 +42,7 @@ import type {
  * @param ok     接口是否成功
  */
 function trackSubscribe(
-  target: 'artist' | 'event' | 'venue',
+  target: SubTargetType,
   id: string,
   action: 'subscribe' | 'unsubscribe',
   ok: boolean,
@@ -58,7 +60,7 @@ function trackSubscribe(
  *
  * ⚠️ 为什么在「用户点了订阅」这一刻申请：
  *   小米 2026 消息分类新规要求订阅类消息**必须由用户主动订阅后才可下发**，
- *   而「在 App 内点了订阅某个偶像/城市/场馆/活动」是**最明确的主动订阅意图** ——
+ *   而「在 App 内点了订阅某个偶像/场馆/活动」是**最明确的主动订阅意图** ——
  *   此刻弹授权窗转化最高，也不会被当成无缘无故的打扰。
  *
  * ⚠️ 为什么只在**新增**订阅时调、取消订阅时不调：
@@ -112,8 +114,23 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   //     因此只要原地增删，只有真正变化的那个 id 的卡片会重渲染。
   const subscribedArtistIds = ref<Set<string>>(new Set())
   const subscribedEventIds = ref<Set<number>>(new Set())
+  const subscribedSessionIds = ref<Set<number>>(new Set())
+  const pendingSessionIds = ref<Set<number>>(new Set())
+  const mySessions = shallowRef<SessionSubscription[]>([])
+  const loadingSessions = ref(false)
+  const sessionsTotal = ref(0)
+  let sessionsPage = 0
+  let sessionSeq = 0
+  // ids_only 查询期间成功写入的场次，合并回响应，保留其他场次的反显。
+  const sessionWrites = new Map<number, boolean>()
+  const eventWrites = new Map<number, boolean>()
+  const pendingEvents = new Set<number>()
   /** 已订阅场馆 id（places.id，UUID 字符串） */
   const subscribedVenueIds = ref<Set<string>>(new Set())
+  const subscriptionCount = computed(() =>
+    subscribedArtistIds.value.size + subscribedEventIds.value.size +
+    subscribedSessionIds.value.size + subscribedVenueIds.value.size,
+  )
 
   /**
    * 用「原地增删」把 current 同步成 next，保留按 ID 的精确失效粒度。
@@ -145,6 +162,19 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   const myVenues = shallowRef<VenueCardVO[]>([])
   const myEventsOngoing = shallowRef<EventCardVO[]>([])
   const myEventsExpired = shallowRef<EventCardVO[]>([])
+  // 日程的加载范围独立于活动列表的分页和排序。
+  const scheduleEvents = shallowRef<EventCardVO[]>([])
+  let scheduleSeq = 0
+  async function fetchSchedule() {
+    const seq = ++scheduleSeq
+    const [ongoing, expired] = await Promise.all([
+      subscriptionApi.myEvents('ongoing', 1, 100),
+      subscriptionApi.myEvents('expired', 1, 100),
+    ])
+    if (seq !== scheduleSeq) return
+    scheduleEvents.value = [...ongoing.list, ...expired.list]
+  }
+
   const artistRelatedEvents = shallowRef<EventCardVO[]>([])
 
   // myEventsOngoing / myEventsExpired 各自的服务端 total，用于触底加载的终止判断。
@@ -167,23 +197,11 @@ export const useSubscribeStore = defineStore('subscribe', () => {
 
   /**
    * 拉所有 type 的 id 集合，给 artist/list 等列表页判断订阅态用。
-   * 三路并发（活动含 ongoing + expired，否则已结束/已取消订阅的 id 缺失，
+   * 四路并发（活动含 ongoing + expired，否则已结束/已取消订阅的 id 缺失，
    * 已结束卡片上的书签退订会被误隐藏）；任一类失败不影响其他。
    */
-  /**
-   * 全局读序号。
-   *
-   * 每个读方法发出请求前 ++，响应回来后先校验 seq 是否仍是最新。
-   * reset() 也必须全部 ++（登出 / 切号），否则**登出前发出、登出后返回**的响应
-   * 会把 A 账号的订阅列表写回 store —— 用户切号后直接看到上一个账号的关注清单。
-   * fetchMyEvents 早就有自己的 _eventsSeq，这里补的是其余 3 个读方法。
-   *
-   * ⚠️ 必须每个数据域一个独立计数器，早前共用单个 _readSeq 会导致：
-   * 订阅页 loadAllTabs() 用 Promise.all 并发拉取，seq 被连续 +3，
-   * 于是除最后一个外全部 `seq !== _readSeq` 而被丢弃 —— myArtists / myVenues
-   * 永远写不进 store（对应 tab 恒空白），且 loading 也永远不复位。
-   * 序号的意义是"同一数据域内后发先到"的防护，跨域并发不应互相作废。
-   */
+  // 登出和切换账号使所有操作失效。并行查询按各自的序号写回，互不覆盖。
+  let generation = 0
   let _idsSeq = 0
   let _artistsSeq = 0
   let _relatedSeq = 0
@@ -192,10 +210,10 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   /**
    * 归一化 ids_only 响应。
    *
-   * 契约是 { ids: string[] }，但这里必须做防御：三路是 allSettled 并发，
+   * 契约是 { ids: string[] }，但这里必须做防御：各类订阅是 allSettled 并发，
    * 任一路的 ids 缺失 / 为 null（后端某版本未识别 ids_only 会退回 {list,total}，
    * 或 Go 的 nil slice 序列化成 null）都会抛 "xxx.ids is not iterable"，
-   * 而这个异常发生在 applyIdSetDiff 之前 —— 三个 id 集合一个都写不进去，
+   * 而这个异常发生在 applyIdSetDiff 之前 —— 各类 id 集合都写不进去，
    * 全 App 的订阅态反显（星标、已关注按钮）静默停更，只能靠重新登录恢复。
    *
    * 降级为空集合并打印原始响应：功能可用（最坏是星标全灭），
@@ -212,36 +230,65 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     _fetchingIds.value = true
     const seq = ++_idsSeq
     try {
-      // 三个都是 ids_only：只取 id 数组，不拉任何卡片 VO。
+      // 只取 id 数组，不拉任何卡片 VO。
       // 早前活动侧为了拿 id 集合，拉的是 ongoing + expired 各 100 条完整
       // EventCardVO（每条都带偶像/场次/时间等嵌套结构），为了几十个 id 传回
       // 几百 KB JSON —— 这是订阅态反显最大的开销来源，且在 App 端表现为进页卡顿。
-      const [a, e, v] = await Promise.allSettled([
+      sessionWrites.clear()
+      eventWrites.clear()
+      const [a, e, v, session] = await Promise.allSettled([
         subscriptionApi.myArtistIds(),
         subscriptionApi.myEventIds(),
         subscriptionApi.myVenueIds(),
+        subscriptionApi.mySessionIds(),
       ])
       // 已登出 / 已有更新的请求 → 丢弃本次响应
       if (seq !== _idsSeq) return
       if (a.status === 'fulfilled') applyIdSetDiff(subscribedArtistIds, readIdSet(a.value))
       if (v.status === 'fulfilled') applyIdSetDiff(subscribedVenueIds, readIdSet(v.value))
+      if (session.status === 'fulfilled') {
+        const ids = numericIds(session.value)
+        sessionWrites.forEach((active, id) => {
+          if (active) ids.add(id); else ids.delete(id)
+        })
+        applyIdSetDiff(subscribedSessionIds, ids)
+      }
       if (e.status === 'fulfilled') {
-        // 后端 user_subscriptions.target_id 是字符串列（artist 用 uuid），
-        // 活动 id 存进去也是字符串；而 subscribedEventIds 全 App 按 number 查
-        // （isEventSubscribed(ev.id) 传的是 number），所以这里必须转。
-        // Number('') === 0，脏数据会静默变成 id 0，用 isSafeInteger 挡掉。
-        const ids = new Set<number>()
-        for (const raw of readIdSet(e.value)) {
-          const n = Number(raw)
-          if (Number.isSafeInteger(n) && n > 0) ids.add(n)
-        }
+        const ids = numericIds(e.value)
+        eventWrites.forEach((active, id) => {
+          if (active) ids.add(id); else ids.delete(id)
+        })
         applyIdSetDiff(subscribedEventIds, ids)
       }
     } finally {
-      // 无条件解锁：本方法是 _fetchingIds 的唯一持有者，
-      // 若也加 seq 判断，一次跨域 bump 就会让这把锁永久卡住 true，
-      // 此后全 App 的订阅反显都停止更新，且只有 reset() 能救。
-      _fetchingIds.value = false
+      if (seq === _idsSeq) _fetchingIds.value = false
+    }
+  }
+
+  function numericIds(value: { ids: string[] }) {
+    // target_id 是字符串，活动和场次反显均按正整数查询。
+    const ids = new Set<number>()
+    for (const raw of readIdSet(value)) {
+      const n = Number(raw)
+      if (Number.isSafeInteger(n) && n > 0) ids.add(n)
+    }
+    return ids
+  }
+
+  async function fetchMySessions(more = false) {
+    if (more && (loadingSessions.value || mySessions.value.length >= sessionsTotal.value)) return
+    const seq = ++sessionSeq
+    const page = more ? sessionsPage + 1 : 1
+    loadingSessions.value = true
+    try {
+      const result = await subscriptionApi.mySessions(page)
+      if (seq !== sessionSeq) return
+      sessionsPage = page
+      sessionsTotal.value = result.total
+      mySessions.value = more ? mySessions.value.concat(result.list) : result.list
+      for (const row of result.list) subscribedSessionIds.value.add(row.session_id)
+    } finally {
+      if (seq === sessionSeq) loadingSessions.value = false
     }
   }
 
@@ -338,6 +385,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
 
   const isArtistSubscribed = (id: string): boolean => subscribedArtistIds.value.has(id)
   const isEventSubscribed = (id: number): boolean => subscribedEventIds.value.has(id)
+  const isSessionSubscribed = (id: number): boolean => subscribedSessionIds.value.has(id)
   const isVenueSubscribed = (id: string): boolean => subscribedVenueIds.value.has(id)
 
   // ─────────────────────── 写 ───────────────────────
@@ -348,6 +396,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
    * - 成功后同时同步 myArtists 列表（如果当前已加载）
    */
   async function toggleArtist(id: string): Promise<boolean> {
+    const owner = generation
     const had = subscribedArtistIds.value.has(id)
     // 乐观更新
     const next = new Set(subscribedArtistIds.value)
@@ -357,16 +406,19 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     try {
       if (had) {
         await subscriptionApi.unsubscribeArtist(id)
+        if (owner !== generation) throw new Error('会话已切换')
         // 同步移除 myArtists 项
         myArtists.value = myArtists.value.filter((x) => x.artist.id !== id)
       } else {
         await subscriptionApi.subscribeArtist(id)
+        if (owner !== generation) throw new Error('会话已切换')
         promptXiaomiSubscribe()
       }
       void syncTicketAlarms()
       trackSubscribe('artist', id, had ? 'unsubscribe' : 'subscribe', true)
       return !had
     } catch (e) {
+      if (owner !== generation) throw e
       // 回滚
       const rollback = new Set(subscribedArtistIds.value)
       if (had) rollback.add(id); else rollback.delete(id)
@@ -376,39 +428,85 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     }
   }
 
-  async function toggleEvent(id: number): Promise<boolean> {
-    const had = subscribedEventIds.value.has(id)
-    const next = new Set(subscribedEventIds.value)
-    if (had) next.delete(id); else next.add(id)
-    applyIdSetDiff(subscribedEventIds, next)
-
+  // 明确写入点击时的意图，避免登录完成或切换场次后反向操作。
+  async function setSessionSubscription(id: number, subscribe: boolean) {
+    if (pendingSessionIds.value.has(id)) return
+    const owner = generation
+    const action = subscribe ? 'subscribe' : 'unsubscribe'
+    pendingSessionIds.value.add(id)
     try {
-      if (had) {
-        await subscriptionApi.unsubscribeEvent(id)
-        myEventsOngoing.value = myEventsOngoing.value.filter((x) => x.event.id !== id)
-        myEventsExpired.value = myEventsExpired.value.filter((x) => x.event.id !== id)
+      const result = subscribe
+        ? await subscriptionApi.subscribeSession(id)
+        : await subscriptionApi.unsubscribeSession(id)
+      if (generation !== owner) throw new Error('会话已切换')
+      if (_fetchingIds.value) sessionWrites.set(id, result.subscribed)
+      sessionSeq++
+      loadingSessions.value = false
+      if (result.subscribed) {
+        subscribedSessionIds.value.add(id)
+        if (!result.already) promptXiaomiSubscribe()
       } else {
-        await subscriptionApi.subscribeEvent(id)
-        promptXiaomiSubscribe()
+        subscribedSessionIds.value.delete(id)
+        mySessions.value = mySessions.value.filter(row => row.session_id !== id)
       }
       void syncTicketAlarms()
-      trackSubscribe('event', String(id), had ? 'unsubscribe' : 'subscribe', true)
-      return !had
-    } catch (e) {
-      const rollback = new Set(subscribedEventIds.value)
-      if (had) rollback.add(id); else rollback.delete(id)
-      applyIdSetDiff(subscribedEventIds, rollback)
-      trackSubscribe('event', String(id), had ? 'unsubscribe' : 'subscribe', false)
-      throw e
+      trackSubscribe('session', String(id), action, true)
+      return result.subscribed
+    } catch (err) {
+      if (owner === generation) trackSubscribe('session', String(id), action, false)
+      throw err
+    } finally {
+      if (generation === owner) pendingSessionIds.value.delete(id)
     }
   }
 
+  async function setEventSubscription(id: number, subscribe: boolean) {
+    if (pendingEvents.has(id)) throw new Error('订阅操作进行中')
+    pendingEvents.add(id)
+    const owner = generation
+    try {
+      const result = subscribe
+        ? await subscriptionApi.subscribeEvent(id)
+        : await subscriptionApi.unsubscribeEvent(id)
+      if (owner !== generation) throw new Error('会话已切换')
+      if (_fetchingIds.value) eventWrites.set(id, result.subscribed)
+      const next = new Set(subscribedEventIds.value)
+      if (result.subscribed) {
+        next.add(id)
+        if (!result.already) promptXiaomiSubscribe()
+      } else {
+        next.delete(id)
+        _eventsSeq.ongoing++
+        _eventsSeq.expired++
+        loading.value.eventsOngoing = loading.value.eventsExpired = false
+        myEventsOngoing.value = myEventsOngoing.value.filter(x => x.event.id !== id)
+        myEventsExpired.value = myEventsExpired.value.filter(x => x.event.id !== id)
+        scheduleSeq++
+        scheduleEvents.value = scheduleEvents.value.filter(x => x.event.id !== id)
+      }
+      applyIdSetDiff(subscribedEventIds, next)
+      void syncTicketAlarms()
+      trackSubscribe('event', String(id), subscribe ? 'subscribe' : 'unsubscribe', true)
+      return result
+    } catch (e) {
+      if (owner === generation) trackSubscribe('event', String(id), subscribe ? 'subscribe' : 'unsubscribe', false)
+      throw e
+    } finally {
+      if (owner === generation) pendingEvents.delete(id)
+    }
+  }
+
+  async function toggleEvent(id: number): Promise<boolean> {
+    return (await setEventSubscription(id, !isEventSubscribed(id))).subscribed
+  }
+
   /**
-   * 切换场馆订阅状态（乐观更新 + 失败回滚，与偶像/城市/活动同一套）。
+   * 切换场馆订阅状态（乐观更新 + 失败回滚，与偶像/活动同一套）。
    *
    * 场馆订阅 = 「我盯的这个场馆有新活动时通知我」。
    */
   async function toggleVenue(id: string): Promise<boolean> {
+    const owner = generation
     const had = subscribedVenueIds.value.has(id)
     const next = new Set(subscribedVenueIds.value)
     if (had) next.delete(id); else next.add(id)
@@ -417,14 +515,17 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     try {
       if (had) {
         await subscriptionApi.unsubscribeVenue(id)
+        if (owner !== generation) throw new Error('会话已切换')
       } else {
         await subscriptionApi.subscribeVenue(id)
+        if (owner !== generation) throw new Error('会话已切换')
         promptXiaomiSubscribe()
       }
       void syncTicketAlarms()
       trackSubscribe('venue', id, had ? 'unsubscribe' : 'subscribe', true)
       return !had
     } catch (e) {
+      if (owner !== generation) throw e
       const rollback = new Set(subscribedVenueIds.value)
       if (had) rollback.add(id); else rollback.delete(id)
       applyIdSetDiff(subscribedVenueIds, rollback)
@@ -436,10 +537,23 @@ export const useSubscribeStore = defineStore('subscribe', () => {
   // ─────────────────────── 重置 ───────────────────────
 
   function reset(): void {
+    generation++
+    scheduleSeq++
+    scheduleEvents.value = []
     // 先让所有在途响应失效，再清 state —— 顺序不能反，
     // 否则登出/切号前发出的请求回来后会重新写回上一个账号的数据。
     // 各数据域的独立计数器必须全部 ++，漏掉任何一个都会留下串号窗口
     _idsSeq++
+    eventWrites.clear()
+    pendingEvents.clear()
+    sessionSeq++
+    sessionWrites.clear()
+    sessionsPage = 0
+    sessionsTotal.value = 0
+    loadingSessions.value = false
+    mySessions.value = []
+    pendingSessionIds.value.clear()
+    subscribedSessionIds.value.clear()
     _artistsSeq++
     _relatedSeq++
     _venuesSeq++
@@ -478,6 +592,15 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     // id 集合
     subscribedArtistIds,
     subscribedEventIds,
+    subscribedSessionIds,
+    subscriptionCount,
+    pendingSessionIds,
+    mySessions,
+    loadingSessions,
+    sessionsTotal,
+    isSessionSubscribed,
+    fetchMySessions,
+    setSessionSubscription,
     subscribedVenueIds,
     // 富列表
     myArtists,
@@ -487,6 +610,8 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     myEventsTotalOngoing,
     myEventsTotalExpired,
     artistRelatedEvents,
+    scheduleEvents,
+    fetchSchedule,
     loading,
     // 判定
     isArtistSubscribed,
@@ -502,6 +627,7 @@ export const useSubscribeStore = defineStore('subscribe', () => {
     // 写
     toggleArtist,
     toggleEvent,
+    setEventSubscription,
     toggleVenue,
     // 重置
     reset,

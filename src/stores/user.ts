@@ -1,5 +1,6 @@
 // Pinia store：用户登录态
 import { defineStore } from 'pinia'
+import { useHomeStore } from '@/stores/home'
 import { ref, computed } from 'vue'
 import type {
   User,
@@ -9,7 +10,7 @@ import type {
   AuthTokens
 } from '@/types/auth'
 import { authApi } from '@/api/auth'
-import { request, resetSessionExpiredNotice } from '@/utils/request'
+import { changeSession, request, resetSessionExpiredNotice, sessionVersion } from '@/utils/request'
 import { readPrivacyConsent, clearPrivacyConsent } from '@/utils/privacy'
 import { captureCurrentPage, restorePage, type PageSnapshot } from '@/utils/pages'
 import {
@@ -136,6 +137,15 @@ export const useUserStore = defineStore('user', () => {
     // 不写盘会导致 401。改为:token 总是写到 storage 和内存,
     // 但 isLoggedIn 仍为 false(因为 agreementRequired=true),业务页面会按未登录处理。
     // 协议签完后,setAgreementOK() 会把 agreementRequired 关掉,isLoggedIn 自然变 true。
+    if (user.value && user.value.id !== p.user.id) {
+      useSubscribeStore().reset()
+      useNotificationStore().reset()
+      useEventStore().invalidateUserScopedCache()
+      useHomeStore().invalidate()
+      resetPushTokenBinding()
+      clearAnalyticsQueue()
+    }
+    changeSession()
     setTokens(
       p.access_token,
       p.refresh_token,
@@ -155,6 +165,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function setTokensOnly(t: AuthTokens) {
+    changeSession()
     setTokens(
       t.access_token,
       t.refresh_token,
@@ -345,6 +356,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function clear() {
+    changeSession()
     clearTokens()
     clearCachedUser()
     accessToken.value = ''
@@ -366,6 +378,7 @@ export const useUserStore = defineStore('user', () => {
     useNotificationStore().reset()
     // 活动详情/列表缓存里带 is_liked 等**用户相关字段**，不清会串号
     useEventStore().invalidateUserScopedCache()
+    useHomeStore().invalidate()
     // 401 回跳快照也必须清：它记的是「上一个账号被踢出时想回的页面」。
     // 不清的话 A 账号 401 → 登出 → B 账号登录，仍会被带回 A 的页面。
     clearReturnTo()
@@ -532,23 +545,27 @@ export const useUserStore = defineStore('user', () => {
 
   async function logout() {
     // 先解绑推送，避免退出后仍收到该账号的通知
+    const version = sessionVersion()
     await unbindPushToken()
+    if (version !== sessionVersion()) return
     try {
       await authApi.logout()
     } catch (e) {
       // ignore
     }
-    clear()
+    if (version === sessionVersion()) clear()
   }
 
   async function logoutAll() {
+    const version = sessionVersion()
     await unbindPushToken()
+    if (version !== sessionVersion()) return
     try {
       await authApi.logoutAll()
     } catch (e) {
       // ignore
     }
-    clear()
+    if (version === sessionVersion()) clear()
   }
 
   return {

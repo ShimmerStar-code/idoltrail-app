@@ -29,6 +29,8 @@
 
 <script setup lang="ts">
 import Skeleton from "@/components/Skeleton/index.vue"
+
+defineOptions({ name: "EventCardSkeleton" })
 </script>
 
 <style scoped>

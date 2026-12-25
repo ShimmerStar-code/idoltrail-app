@@ -1,7 +1,6 @@
 // 业务代码统一用 withLogin 包裹"需要登录"的操作
 // 已登录 → 直接执行；未登录 → 弹全局 modal，等登录完成再执行
 // 用户在 modal 里点取消 → resolve(null)，由业务方决定怎么兜底
-import { computed } from 'vue'
 import { useUserStore } from '@/stores/user'
 
 export interface WithLoginOptions {
@@ -54,24 +53,4 @@ export function withLogin<T>(
       onCancel: () => done(null),
     })
   })
-}
-
-/**
- * 页面级守卫：进入页面前必须登录，否则弹 modal 并锁定页面（不渲染主体）。
- * 用法：在 setup 顶部
- *   const guard = useLoginGuard()
- *   if (!guard.ok.value) return guard.Render  // 占位
- *   // ... 渲染主体
- */
-export function useLoginGuard(opts: { dismissible?: boolean; reason?: string } = {}) {
-  const store = useUserStore()
-  const ok = computed(() => store.isLoggedIn)
-
-  function requireOrPrompt() {
-    if (!ok.value) {
-      store.requireLogin({ dismissible: opts.dismissible ?? false, reason: opts.reason })
-    }
-  }
-
-  return { ok, requireOrPrompt }
 }

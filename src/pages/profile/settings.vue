@@ -74,8 +74,9 @@
 </template>
 
 <script setup lang="ts">
+import { getStatusBarHeight } from '@/utils/system'
 import PageLayout from '@/components/PageLayout/index.vue'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
@@ -118,8 +119,7 @@ function chooseLanguage() {
 
 // 模板返回按钮：不能在模板里写 uni.navigateBack()，Vue 会把它解析成组件实例属性
 function goBack() { goBackOrTab('/pages/profile/index'); }
-const statusBarHeight = ref(20)
-onMounted(() => { statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 20 })
+const statusBarHeight = getStatusBarHeight()
 function nav(url: string) { navigateToPage(url) }
 
 // 协议版本取**当前生效版本**（服务端版本比包内新时以服务端为准），

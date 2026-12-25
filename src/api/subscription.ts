@@ -7,6 +7,7 @@ import type {
   EventCardVO,
   EventListEnvelope,
   PageEnvelope,
+  SessionSubscription,
   SubscribeResult,
   VenueCardVO,
 } from '@/types/subscription'
@@ -39,6 +40,16 @@ export const subscriptionApi = {
     request<SubscribeResult>('/subscriptions/events', { method: 'POST', data: { event_id } }),
   unsubscribeEvent: (id: number) =>
     request<SubscribeResult>(`/subscriptions/events/${id}`, { method: 'DELETE' }),
+
+  mySessionIds: () => request<{ ids: string[] }>('/subscriptions/sessions?ids_only=true'),
+  mySessions: (page = 1, page_size = 20) =>
+    request<PageEnvelope<SessionSubscription>>('/subscriptions/sessions', {
+      method: 'GET', data: { page, page_size },
+    }),
+  subscribeSession: (session_id: number) =>
+    request<SubscribeResult>('/subscriptions/sessions', { method: 'POST', data: { session_id } }),
+  unsubscribeSession: (id: number) =>
+    request<SubscribeResult>(`/subscriptions/sessions/${id}`, { method: 'DELETE' }),
 
   // ── 场馆 ──
   /** 只取已订阅场馆 id 数组（给场馆详情页的订阅按钮反显） */

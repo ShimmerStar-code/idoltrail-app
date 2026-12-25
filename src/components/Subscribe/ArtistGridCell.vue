@@ -15,10 +15,11 @@
         :src="getArtistAvatarSrc(item.artist)"
         mode="aspectFill"
         lazy-load
+        @error="markAvatarFailed(item.artist)"
       />
     </view>
     <text class="name" :title="item.artist.name" @click="$emit('tap', item)">{{ item.artist.name }}</text>
-    <view class="unsub" @click="onUnsubscribeTap(item)">
+    <view class="unsub" @click="onUnsubscribeTap($event, item)">
       <text class="unsub-text">退订</text>
     </view>
   </view>
@@ -26,7 +27,7 @@
 
 <script setup lang="ts">
 import type { ArtistCardVO } from '@/types/subscription'
-import { getArtistAvatarSrc } from '@/utils/avatar'
+import { getArtistAvatarSrc, markAvatarFailed } from '@/utils/avatar'
 import { stopProp } from '@/utils/event'
 
 defineProps<{ item: ArtistCardVO }>()
@@ -36,7 +37,7 @@ defineProps<{ item: ArtistCardVO }>()
  * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
  * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
  */
-const onUnsubscribeTap = stopProp((it: any) => emit('unsubscribe', it));
+const onUnsubscribeTap = stopProp((_event: unknown, it: ArtistCardVO) => emit('unsubscribe', it));
 
 const emit = defineEmits<{
   (e: 'unsubscribe', item: ArtistCardVO): void

@@ -19,6 +19,7 @@
               class="avatar"
               :src="avatarPreview || getUserAvatarSrc(user ?? undefined)"
               mode="aspectFill"
+              @error="markAvatarFailed(user ?? undefined)"
             />
             <view class="edit-icon">
               <uni-icons type="compose" size="14" color="#fff" />
@@ -31,8 +32,8 @@
           <view class="field-card">
             <text class="field-label">用户名：</text>
             <input
-              class="field-input"
               v-model="form.nickname"
+              class="field-input"
               placeholder="请输入用户名"
               placeholder-class="ph"
               maxlength="30"
@@ -60,8 +61,8 @@
           <view class="field-card">
             <text class="field-label">邮箱：</text>
             <input
-              class="field-input"
               v-model="form.email"
+              class="field-input"
               placeholder="请输入邮箱"
               placeholder-class="ph"
               maxlength="128"
@@ -72,8 +73,8 @@
           <view class="field-card">
             <text class="field-label">微信：</text>
             <input
-              class="field-input"
               v-model="form.wechat_id"
+              class="field-input"
               placeholder="请输入微信号"
               placeholder-class="ph"
               maxlength="64"
@@ -147,8 +148,8 @@
           <view class="field-card">
             <text class="field-label">其它：</text>
             <input
-              class="field-input"
               v-model="form.bio"
+              class="field-input"
               placeholder="选填"
               placeholder-class="ph"
               maxlength="200"
@@ -187,7 +188,7 @@ import { onLoad } from "@dcloudio/uni-app";
 import { useUserStore } from "@/stores/user";
 import { userApi } from "@/api/user";
 import { getNavBarMetrics } from "@/utils/system";
-import { getUserAvatarSrc } from "@/utils/avatar";
+import { getUserAvatarSrc, markAvatarFailed } from "@/utils/avatar";
 import { goBackOrTab } from "@/utils/pages";
 import PageLayout from "@/components/PageLayout/index.vue";
 import { INTEREST_TAGS, INTERESTS_MAX_COUNT } from "@/constants/interests";

@@ -3,7 +3,18 @@
 
 import type { Artist } from './artist'
 
-export type SubTargetType = 'artist' | 'city' | 'event' | 'venue'
+export type SubTargetType = 'artist' | 'event' | 'session' | 'venue'
+
+export interface SessionSubscription {
+  session_id: number
+  event_id: number
+  title: string
+  session_name: string
+  city: string
+  place_name: string
+  start_date?: string
+  live: boolean
+}
 
 /** 订阅/退订统一返回 */
 export interface SubscribeResult {

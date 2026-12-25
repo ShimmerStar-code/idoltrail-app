@@ -23,27 +23,19 @@
           <view class="header-row">
             <text class="title">{{ t("subs.title") }}</text>
           </view>
-          <!-- 三 tab -->
+          <!-- 四个页签 -->
           <view class="tab-switch">
             <view
-              v-for="(t, i) in tabs"
+              v-for="(label, i) in tabs"
               :key="i"
               class="tab-btn"
               :class="{ active: activeTab === i }"
               @click="onTabChange(i)"
             >
-              <text class="tab-text">{{ t }}</text>
+              <text class="tab-text">{{ label }}</text>
             </view>
           </view>
-          <!-- 新增订阅：放在 tab 正下方而不是标题栏。
-               原来标题右侧是一个 60rpx 的白底圆点，只有「+」，在真机上只有约 30px，
-               夹在大标题里几乎看不见，用户根本不知道能点。
-               现在改成整行、带图标的描边按钮，放在 tab 切换条下方常驻（不随列表滚动），
-               进入对应 tab 就能看到。
-
-               偶像与城市两种 tab 各有自己的新增入口：
-                 - 偶像 → 跳「偶像」页（那里有搜索框 + 每个偶像的订阅按钮）
-                 - 城市 → 直接弹 CityPicker（城市是有限枚举，本地选就行） -->
+          <!-- 偶像页签可直接前往搜索，场馆页签内按城市浏览。 -->
           <view v-if="activeTab === 0" class="add-btn" @click="onAddArtist">
             <uni-icons type="plus" size="17" color="#8A5600" />
             <text class="add-btn-text">{{ t("subs.addArtist") }}</text>
@@ -103,9 +95,6 @@
             <view v-if="store.artistRelatedEvents.length > 0" class="related-section">
               <view class="section-head">
                 <text class="section-title">{{ t("subs.linkedEvents") }}</text>
-                <!-- <text class="section-all" @click="gotoAllRelated"
-                  >查看所有</text
-                > -->
               </view>
               <EventCard
                 v-for="vo in store.artistRelatedEvents"
@@ -118,7 +107,7 @@
 
           <!-- ── Tab 1 活动 ── -->
           <template v-if="activeTab === 1">
-            <view class="tab-tip">{{ TAB_TIPS[1] }}</view>
+            <view class="tab-tip">{{ eventStatus === 'sessions' ? t('subs.tipSessions') : TAB_TIPS[1] }}</view>
             <!-- 二级 segment -->
             <view class="segment">
               <view
@@ -129,6 +118,11 @@
                 <text class="seg-text">{{ t("subs.ongoing") }}</text>
               </view>
               <view
+class="seg-btn" :class="{ 'seg-btn--active': eventStatus === 'sessions' }"
+                @click="onEventStatusChange('sessions')">
+                <text class="seg-text">{{ t("subs.sessions") }}</text>
+              </view>
+              <view
                 class="seg-btn"
                 :class="{ 'seg-btn--active': eventStatus === 'expired' }"
                 @click="onEventStatusChange('expired')"
@@ -136,14 +130,33 @@
                 <text class="seg-text">{{ t("subs.ended") }}</text>
               </view>
             </view>
+            <template v-if="eventStatus === 'sessions'">
+              <view v-if="!store.mySessions.length && !store.loadingSessions && !sessionLoadError" class="empty">
+                {{ t('subs.emptySessions') }}
+              </view>
+              <view v-for="row in store.mySessions" :key="row.session_id" class="session-sub">
+                <view class="session-sub-info" @tap="openSession(row)">
+                  <text class="session-sub-title">{{ row.title || t('subs.sessionUnavailable') }}</text>
+                  <text class="session-sub-name">
+                    {{ row.event_id ? sessionTitle(row.session_name, row.city) : '#' + row.session_id }}
+                    {{ row.start_date || '' }}
+                    {{ !row.live && row.event_id ? ' · ' + t('subs.ended') : '' }}
+                  </text>
+                  <text v-if="row.place_name" class="session-sub-place">{{ row.place_name }}</text>
+                </view>
+                <view class="session-sub-remove" @tap="unsubscribeSession(row.session_id)">
+                  {{ store.pendingSessionIds.has(row.session_id) ? '…' : t('artists.unsubscribe') }}
+                </view>
+              </view>
+              <view v-if="sessionLoadError" class="empty" @tap="loadSessions()">{{ t('subs.retrySessions') }}</view>
+            </template>
             <view
-              v-if="currentEventList.length === 0 && !isEventsLoading"
+              v-else-if="currentEventList.length === 0 && !isEventsLoading"
               class="empty"
             >
               {{ eventStatus === "ongoing" ? t("subs.emptyOngoing") : t("subs.emptyEnded") }}
             </view>
-            <!-- 窗口化：只渲染视口附近的卡片（三个 tab 共用同一个 scroll-view，
-                 非活动 tab 的 source 长度为 0，占位块自然是 0，不会互相干扰） -->
+            <!-- 只为活动列表渲染可视范围内的卡片。 -->
             <template v-else>
               <view :style="{ height: topSpacer + 'px' }" />
               <view v-for="row in visibleItems" :key="row.key" class="vl-item">
@@ -158,7 +171,7 @@
 
           <!-- ── Tab 2 场馆 ── -->
           <!--
-            按城市浏览场馆 → 点进场馆详情页 → 在那边决定要不要订阅。
+            按城市浏览场馆，点整行打开详情，点右侧按钮切换订阅。
             （城市订阅已下架，存量区块已移除。）
           -->
           <template v-if="activeTab === 2">
@@ -169,10 +182,10 @@
               :venues="store.myVenues"
               :loading="store.loading.venues"
               @open="onOpenVenue"
-              @unsubscribe="onUnsubscribeVenue"
+              @unsubscribe="changeVenueSubscription"
             />
 
-            <!-- 场馆浏览：选城市 → 看场馆 → 进详情页 -->
+            <!-- 场馆浏览与订阅操作 -->
             <VenueSubPanel
               :city-name="venueCity.name"
               :venues="venueList"
@@ -184,8 +197,8 @@
               :limit="VENUE_LIMIT"
               @pick-city="onPickVenueCity"
               @open="onOpenVenue"
-              @subscribe="onSubscribeVenue"
-              @unsubscribe="onUnsubscribeVenue"
+              @subscribe="changeVenueSubscription"
+              @unsubscribe="changeVenueSubscription"
             />
 
           </template>
@@ -256,7 +269,8 @@ import { venueApi } from "@/api/venue";
 import { useUserStore } from "@/stores/user";
 import { todayYMD } from "@/constants/eventMeta";
 import { formatCity } from "@/constants/cities";
-import type { ArtistCardVO, EventCardVO, VenuePlace } from "@/types/subscription";
+import type { ArtistCardVO, EventCardVO, VenuePlace, SessionSubscription } from "@/types/subscription";
+import { sessionTitle } from "@/utils/sessionLabel";
 import { voToEvent } from "@/utils/subscriptionVo";
 import { onShow } from "@dcloudio/uni-app";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
@@ -279,7 +293,9 @@ const isLoggedIn = computed(() => userStore.isLoggedIn);
 
 const statusBarHeight = ref(20);
 const activeTab = ref(0); // 0 偶像 / 1 活动 / 2 场馆 / 3 日程
-const eventStatus = ref<"ongoing" | "expired">("ongoing");
+type EventSegment = "ongoing" | "expired" | "sessions";
+const eventStatus = ref<EventSegment>("ongoing");
+const sessionLoadError = ref(false);
 
 // 活动列表分页尺寸，与下方 loadAllTabs / onScrollLower 保持一致
 const EVENT_PAGE_SIZE = 20;
@@ -307,7 +323,7 @@ const TAB_TIPS = computed(() => [
 
 // 当前展示的活动列表（按 status 切）
 const currentEventList = computed<EventCardVO[]>(() =>
-  eventStatus.value === "ongoing" ? store.myEventsOngoing : store.myEventsExpired
+  eventStatus.value === "sessions" ? [] : eventStatus.value === "ongoing" ? store.myEventsOngoing : store.myEventsExpired
 );
 const isEventsLoading = computed(() =>
   eventStatus.value === "ongoing"
@@ -316,8 +332,7 @@ const isEventsLoading = computed(() =>
 );
 
 // ── 活动 tab 窗口化渲染 ──
-// 三个 tab 共用一个 scroll-view，只有活动 tab 是分页无限加载的（偶像/城市数量有界），
-// 靠下面的 scrollAnchorId 在切 tab 时把滚动位置归零。
+// 四个页签共用滚动容器，切换页签时重置虚拟列表的测量结果。
 const {
   visibleItems,
   topSpacer,
@@ -400,12 +415,21 @@ watch(
   () => userStore.isLoggedIn,
   async (v) => {
     if (v) await loadAllTabs();
+    else {
+      venueQuery++;
+      venueLoading.value = venueLoadingMore.value = false;
+      venueCity.value = { id: "", name: "" };
+      venueList.value = [];
+      venueTotal.value = 0;
+    }
   }
 );
 
 /** 拉取各 tab 需要的全部数据。onShow 与「登录后补拉」共用，避免两处复制同一段请求清单。 */
 async function loadAllTabs() {
-  await Promise.all([
+  await Promise.allSettled([
+    ...(activeTab.value === 3 ? [loadScheduleData()] : []),
+    ...(activeTab.value === 1 && eventStatus.value === "sessions" ? [loadSessions()] : []),
     store.fetchMyArtists(),
     store.fetchMyEvents("ongoing", 1, EVENT_PAGE_SIZE),
     store.fetchMyEvents("expired", 1, EVENT_PAGE_SIZE),
@@ -416,11 +440,12 @@ async function loadAllTabs() {
 
 function onTabChange(i: number) {
   activeTab.value = i;
-  // 三个 tab 内容完全不同，共用滚动位置会让窗口化按错误的起点渲染
+  // 四个页签内容完全不同，共用滚动位置会让窗口化按错误的起点渲染
   scrollListToTop();
   // 日程 tab 需要更完整的历史（默认每页只有 20 条，日历要覆盖整月），
   // 进这个 tab 时再单独拉一次，不在进页面时就多打两个请求。
   if (i === 3) void loadScheduleData();
+  if (i === 1 && eventStatus.value === "sessions") void loadSessions();
 }
 
 // ── 日程（tab 3）─────────────────────────────────────────────────
@@ -437,7 +462,7 @@ const scheduleDate = ref(todayYmdStr); // YYYY-MM-DD
  * 缺失时退回 start_date（旧数据兜底）。
  */
 const scheduleItems = computed<ScheduleItem[]>(() => {
-  const all = [...store.myEventsOngoing, ...store.myEventsExpired];
+  const all = store.scheduleEvents;
   const out: ScheduleItem[] = [];
   for (const vo of all) {
     const start = vo.event.first_event_date || vo.event.start_date;
@@ -483,13 +508,10 @@ function onPickDay(date: string) {
   scheduleDate.value = date;
 }
 
-/** 日程数据：进行中 + 已失效各 100 条（覆盖一整年的排期足够） */
+// 每个状态最多 100 条，单独刷新，活动页翻页不能覆盖日历。
 async function loadScheduleData() {
   try {
-    await Promise.all([
-      store.fetchMyEvents("ongoing", 1, 100),
-      store.fetchMyEvents("expired", 1, 100),
-    ]);
+    await store.fetchSchedule();
   } catch (e) {
     console.warn("[subscribe] loadScheduleData failed", e);
   }
@@ -514,21 +536,47 @@ async function onAddToCalendar(item: ScheduleItem) {
       icon: outcome.status === 'saved' ? 'success' : 'none',
       duration: 2500,
     });
-  } catch (e: any) {
+  } catch (e) {
     track(ANALYTICS_EVENTS.AGENDA_ADD, { event_id: item.id, ok: 0 });
     uni.showToast({
-      title: e?.message || t("subs.calendarFailed"),
+      title: (e as Error)?.message || t("subs.calendarFailed"),
       icon: "none",
       duration: 2500,
     });
   }
 }
 
-// 二级 segment（进行中 / 已失效）切换：列表整体替换，同样要归零
-function onEventStatusChange(s: "ongoing" | "expired") {
+function onEventStatusChange(s: EventSegment) {
   if (eventStatus.value === s) return;
   eventStatus.value = s;
+  if (s === "sessions") void loadSessions();
   scrollListToTop();
+}
+
+async function loadSessions(more = false) {
+  if (!userStore.isLoggedIn) return;
+  sessionLoadError.value = false;
+  try {
+    await store.fetchMySessions(more);
+  } catch {
+    sessionLoadError.value = true;
+  }
+}
+
+function openSession(row: SessionSubscription) {
+  if (!row.event_id) return;
+  uni.navigateTo({ url: `/pages/event/detail?id=${row.event_id}&sessionId=${row.session_id}` });
+}
+
+async function unsubscribeSession(id: number) {
+  try {
+    const active = await store.setSessionSubscription(id, false);
+    if (active !== false) return;
+    uni.showToast({ title: t("artists.unsubscribed"), icon: "success" });
+    await loadSessions();
+  } catch (err) {
+    uni.showToast({ title: (err as Error)?.message || t("subs.opFailed"), icon: "none" });
+  }
 }
 
 // ── 添加偶像 ──
@@ -548,7 +596,7 @@ function onAddArtist() {
   switchTabPage("/pages/artist/list");
 }
 
-// ── 添加城市 ──
+// ── 按城市浏览场馆 ──
 const cityPickerVisible = ref(false);
 
 /**
@@ -560,6 +608,7 @@ const cityPickerVisible = ref(false);
  */
 const venueCity = ref<{ id: string; name: string }>({ id: "", name: "" });
 const venueList = ref<VenuePlace[]>([]);
+let venueQuery = 0;
 const venueLoading = ref(false);
 /** 场馆列表分页：城市级场馆数量可达数十个（北京 76 个），必须能翻页 */
 const venuePage = ref(1);
@@ -575,13 +624,7 @@ function onPickVenueCity() {
   cityPickerVisible.value = true;
 }
 
-/**
- * 点场馆行 → 进场馆详情页。
- *
- * 订阅的决定权交给详情页：那里能看到该场馆的活动、地址、别名，
- * 也能看到「订阅场馆」的明确按钮（列表里的按钮只有一个小图标，
- * 用户分不清是收藏还是订阅）。
- */
+// 点整行进入场馆详情，右侧按钮单独处理订阅。
 function onOpenVenue({ venue }: { venue: VenuePlace }) {
   uni.navigateTo({ url: `/pages/place/detail?id=${venue.id}` });
 }
@@ -593,6 +636,9 @@ async function onCityPickedForVenue(city: { name: string; id: string }) {
     uni.showToast({ title: t("subs.cityNotFound"), icon: "none" });
     return;
   }
+  venueQuery++;
+  venueLoading.value = false;
+  venueLoadingMore.value = false;
   venueCity.value = { id: city.id, name: city.name };
   // 换城市要重置分页：否则上一座城市的 page 会接着往下翻
   venuePage.value = 1;
@@ -613,23 +659,28 @@ async function loadVenuePage(p: number) {
   //   翻页请求（第 2 页及以后）期间 venueLoading 恒为 false ⇒ 原来只看它等于没守卫，
   //   @scrolltolower 连触两次就会请求同一页并把结果 concat 两次 ⇒ **列表出现重复行**。
   if (venueLoading.value || venueLoadingMore.value) return;
+  const query = venueQuery;
   if (p === 1) venueLoading.value = true;
   else venueLoadingMore.value = true;
   try {
     const res = await venueApi.listByCity(venueCity.value.id, p, VENUE_PAGE_SIZE);
+    if (query !== venueQuery) return;
     const list = res?.list || [];
     venueList.value = p === 1 ? list : venueList.value.concat(list);
     venueTotal.value = res?.total ?? venueList.value.length;
     venuePage.value = p;
   } catch (e) {
+    if (query !== venueQuery) return;
     if (p === 1) venueList.value = [];
     uni.showToast({
       title: (e as Error)?.message || t("subs.venueLoadFailed"),
       icon: "none",
     });
   } finally {
-    venueLoading.value = false;
-    venueLoadingMore.value = false;
+    if (query === venueQuery) {
+      venueLoading.value = false;
+      venueLoadingMore.value = false;
+    }
   }
 }
 
@@ -641,35 +692,17 @@ function loadMoreVenues() {
   void loadVenuePage(venuePage.value + 1);
 }
 
-/** 订阅场馆 */
-function onSubscribeVenue({ venue }: { venue: VenuePlace }) {
+function changeVenueSubscription({ venue }: { venue: VenuePlace }) {
   userStore.requireLogin({
     dismissible: true,
     reason: "subscribe_venue",
     onSuccess: async () => {
       try {
-        await store.toggleVenue(venue.id);
-        uni.showToast({ title: t("artists.subscribed"), icon: "success" });
+        const subscribed = await store.toggleVenue(venue.id);
+        uni.showToast({ title: t(subscribed ? "artists.subscribed" : "artists.unsubscribed"), icon: "success" });
         await store.fetchMyVenues();
-      } catch (e: any) {
-        uni.showToast({ title: e?.message || t("artists.subscribeFailed"), icon: "none" });
-      }
-    },
-  });
-}
-
-/** 退订场馆 */
-function onUnsubscribeVenue({ venue }: { venue: VenuePlace }) {
-  userStore.requireLogin({
-    dismissible: true,
-    reason: "subscribe_venue",
-    onSuccess: async () => {
-      try {
-        await store.toggleVenue(venue.id);
-        uni.showToast({ title: t("artists.unsubscribed"), icon: "success" });
-        await store.fetchMyVenues();
-      } catch (e: any) {
-        uni.showToast({ title: e?.message || t("subs.opFailed"), icon: "none" });
+      } catch (e) {
+        uni.showToast({ title: (e as Error)?.message || t("subs.opFailed"), icon: "none" });
       }
     },
   });
@@ -681,8 +714,12 @@ function onScrollLower() {
     loadMoreVenues();
     return;
   }
-  // 活动 tab 触底翻页（仅活动需要翻页，偶像/城市都是一次性列表）
+  // 活动 tab 触底翻页
   if (activeTab.value !== 1) return;
+  if (eventStatus.value === "sessions") {
+    void loadSessions(true);
+    return;
+  }
   const lk = eventStatus.value === "ongoing" ? "eventsOngoing" : "eventsExpired";
   if (store.loading[lk]) return;
   // 已取完 total → 停止翻页，避免每次触底都打一次注定为空的请求
@@ -691,7 +728,7 @@ function onScrollLower() {
   // 原实现用 floor(len/20)+1，而 store 是"替换"语义，len 恒为 20 → nextPage 恒为 2，
   // 导致第 1 页数据被覆盖且无限重复请求第 2 页。
   const nextPage = Math.floor(currentEventList.value.length / EVENT_PAGE_SIZE) + 1;
-  store.fetchMyEvents(eventStatus.value, nextPage, EVENT_PAGE_SIZE);
+  void store.fetchMyEvents(eventStatus.value, nextPage, EVENT_PAGE_SIZE).catch(() => {});
 }
 
 // ── 交互 ──
@@ -704,8 +741,8 @@ function onUnsubArtist(item: ArtistCardVO) {
       try {
         await store.toggleArtist(item.artist.id);
         uni.showToast({ title: t("artists.unsubscribed"), icon: "success" });
-      } catch (e: any) {
-        uni.showToast({ title: e?.message || t("subs.opFailed"), icon: "none" });
+      } catch (e) {
+        uni.showToast({ title: (e as Error)?.message || t("subs.opFailed"), icon: "none" });
       }
     },
   });
@@ -713,13 +750,6 @@ function onUnsubArtist(item: ArtistCardVO) {
 
 function onTapArtist(item: ArtistCardVO) {
   uni.navigateTo({ url: `/pages/artist/detail?id=${item.artist.id}` });
-}
-
-// 模板里的调用点目前是注释状态（"已关联的活动 → 查看全部"入口还没上线），
-// 函数先留着，等入口开放时把模板里的注释解开即可。
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function gotoAllRelated() {
-  uni.navigateTo({ url: "/pages/subscribe/artist-events" });
 }
 
 function onTapEvent(id: number) {
@@ -742,10 +772,6 @@ function onTapEvent(id: number) {
   min-height: 60vh;
   padding: 0 60rpx;
 }
-.guard-text {
-  font-size: 28rpx;
-  color: #999;
-}
 
 .header {
   padding: 18rpx 30rpx 24rpx;
@@ -762,7 +788,7 @@ function onTapEvent(id: number) {
   color: rgba(51, 51, 51, 1);
 }
 
-/* 新增订阅（偶像 / 城市两个 tab 共用）：整行描边按钮，挂在 tab 下方。
+/* 新增偶像订阅：整行描边按钮，挂在 tab 下方。
    高度 88rpx（约 44pt），满足移动端可点区域下限。
    原来用实心 #fea500 配 30rpx 白字，反馈是「颜色太浓、字看不清」。
    改成浅橙底 + 同色系描边 + 深棕字：
@@ -858,7 +884,40 @@ function onTapEvent(id: number) {
   /* padding: 10rpx 15rpx; */
 }
 
-/* 二级 segment（进行中/已失效） */
+.session-sub {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 24rpx;
+  margin-bottom: 16rpx;
+  border-radius: 24rpx;
+  background: #fff;
+}
+.session-sub-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 8rpx;
+}
+.session-sub-title {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: #303039;
+}
+.session-sub-name, .session-sub-place {
+  font-size: 25rpx;
+  color: #666;
+}
+.session-sub-remove {
+  padding: 20rpx 28rpx;
+  border-radius: 999rpx;
+  background: #f5f3ef;
+  color: #705f49;
+  font-size: 26rpx;
+}
+
+/* 二级 segment */
 .segment {
   display: flex;
   gap: 16rpx;
@@ -914,10 +973,6 @@ function onTapEvent(id: number) {
   background: rgba(254, 165, 0, 0.45);
   border-radius: 4rpx;
   z-index: -1;
-}
-.section-all {
-  font-size: 26rpx;
-  color: rgba(35, 34, 39, 1);
 }
 
 .empty {

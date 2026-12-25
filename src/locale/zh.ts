@@ -1,3 +1,4 @@
+import type { MessageContext } from 'vue-i18n'
 export default {
   common: {
     confirm: '确定',
@@ -74,7 +75,7 @@ export default {
     copy: '复制',
     qqCopied: 'QQ群号已复制',
     copyFailed: '复制失败',
-    version: ({ named }: any) => `版本 v${named('version')}`,
+    version: ({ named }: MessageContext) => `版本 v${named('version')}`,
   },
   home: {
     ranking: '星火录',
@@ -94,7 +95,7 @@ export default {
     emptyNoCity: '还没有定位到城市',
     emptyNoEvents: '这个范围暂时没有活动',
     subTitleLogin: '订阅您喜欢的演出',
-    subTitleCount: ({ named }: any) => `你已订阅 ${named('n')} 项`,
+    subTitleCount: ({ named }: MessageContext) => `你已订阅 ${named('n')} 项`,
     subTitleDefault: '订阅偶像与城市，有变动第一时间通知',
     subDescLogin: '开演、改期、阵容变更，消息与推送都不漏',
     subDescView: '查看你的订阅与日程',
@@ -131,6 +132,11 @@ export default {
     emptyArtists: '还没有订阅的偶像',
     linkedEvents: '已关联的活动',
     ongoing: '进行中',
+    sessions: '场次订阅',
+    emptySessions: '暂无单独订阅的场次',
+    tipSessions: '这里仅展示单独订阅的场次，订阅整个活动已包含所有场次。',
+    sessionUnavailable: '场次已下架',
+    retrySessions: '加载失败，点击重试',
     ended: '已失效',
     emptyOngoing: '暂无进行中的活动',
     emptyEnded: '暂无已失效的活动',
@@ -144,8 +150,8 @@ export default {
     tipEvents: '已订阅的活动有变动时将通知你',
     tipVenues: '按城市浏览场馆，点进场馆可以查看详情与活动，再决定要不要订阅',
     tipSchedule: '订阅过的演出在这里排成日历，可一键加入系统日历',
-    cityCountOnly: ({ named }: any) => `${named('count')}城`,
-    cityWithName: ({ named }: any) => `${named('name')}·${named('count')}城`,
+    cityCountOnly: ({ named }: MessageContext) => `${named('count')}城`,
+    cityWithName: ({ named }: MessageContext) => `${named('name')}·${named('count')}城`,
     calendarDesc: '来自 idoltrail App 的演出日程',
     calendarFailed: '加入日历失败',
     cityNotFound: '未找到该城市',
@@ -154,7 +160,7 @@ export default {
     saveFailed: '保存失败',
   },
   card: {
-    sessions: ({ named }: any) => `共${named('n')}场`,
+    sessions: ({ named }: MessageContext) => `共${named('n')}场`,
   },
   cityPicker: {
     title: '选择城市',
@@ -168,15 +174,15 @@ export default {
     empty: '没有匹配的城市',
     loadMore: '下滑加载更多',
     locateFailed: '定位失败，请手动选择',
-    located: ({ named }: any) => `已定位到${named('name')}`,
+    located: ({ named }: MessageContext) => `已定位到${named('name')}`,
   },
   search: {
     searching: '搜索中...',
     noMatchArtist: '暂无匹配偶像，试试其他名字',
     noResult: '暂无结果',
-    matchedArtists: ({ named }: any) => `匹配 ${named('n')} 位偶像`,
+    matchedArtists: ({ named }: MessageContext) => `匹配 ${named('n')} 位偶像`,
     tapForDetail: '点击卡片查看详情',
-    topResults: ({ named }: any) => `已优先展示最相关的 ${named('n')} 位，输入更完整的名字可缩小范围`,
+    topResults: ({ named }: MessageContext) => `已优先展示最相关的 ${named('n')} 位，输入更完整的名字可缩小范围`,
   },
   suggest: {
     history: '搜索历史',
@@ -191,8 +197,8 @@ export default {
     permApp: 'App 内推送开关',
     xiaomi: '小米订阅提醒',
     xiaomiUnsupported: '小米订阅提醒（当前版本暂不支持开启，请更新 App）',
-    xiaomiExhausted: ({ named }: any) => `小米订阅提醒（本月 ${named('limit')} 次申请机会已用完）`,
-    missingSuffix: ({ named }: any) => `${named('list')}未开启，活动变更可能收不到提醒`,
+    xiaomiExhausted: ({ named }: MessageContext) => `小米订阅提醒（本月 ${named('limit')} 次申请机会已用完）`,
+    missingSuffix: ({ named }: MessageContext) => `${named('list')}未开启，活动变更可能收不到提醒`,
     manage: '管理提醒',
     goSettings: '去设置',
     unavailable: '不可用',
@@ -211,6 +217,7 @@ export default {
   },
   // 详细上报（结构化情报）：pages/event/submit-detail.vue 及其组件
   submit: {
+    sessionChanged: '登录状态已变更，请重新打开投稿页',
     existingHint: '可能已经收录，点开核对后再添加',
     switchQuick: '日期或场馆未公布？先快速分享',
     topics: { new: '新活动', session: '加场', change: '时间变更', ticket: '开票', cancel: '取消或延期', other: '其他' },
@@ -503,7 +510,6 @@ export default {
     requiredSessions: '至少要有一个场次',
     // 偶像/场馆没有关联到库里的记录时，挡住下一步
     chooseExistingEntities: '请先在「活动基础信息」里选择库里的已有偶像',
-    chooseAgain: '重新选择',
     sessionNeedCity: '每个场次都要选城市',
     sessionNeedDate: '每个场次都要选演出日期',
     sessionNeedPlace: '每个场次都要从清单里选一个场馆',

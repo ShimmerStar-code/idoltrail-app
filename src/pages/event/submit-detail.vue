@@ -216,17 +216,11 @@
                 <view v-if="draft.event.artists.length" class="chip-list">
                   <view v-for="(a, i) in draft.event.artists" :key="i" class="chip">
                     <text class="chip-text">{{ a.artist_name }}</text>
-                    <picker mode="selector" :range="roleLabels" :value="Math.max(0, roleCodes.indexOf(a.role_type))"
+                    <picker
+                      mode="selector" :range="roleLabels" :value="Math.max(0, roleCodes.indexOf(a.role_type))"
                       @change="a.role_type = roleCodes[Number($event.detail.value)]">
                       <text class="chip-tag">{{ roleLabels[Math.max(0, roleCodes.indexOf(a.role_type))] }} ▾</text>
                     </picker>
-                    <!--
-                      「重新选择」只在**老草稿**里出现（老版本允许在向导里
-                      本地新建偶像，库里没有对应记录 ⇒ artist_id 为空）。
-                      新流程里偶像只能从库里选（搜不到就去个人中心新建），
-                      所以这条分支平时不会命中 —— 留着是为了让老草稿能救回来。
-                    -->
-                    <text v-if="!a.artist_id" class="chip-tag" @tap="openArtistPicker(i)">{{ t('submit.chooseAgain') }}</text>
                     <text class="chip-del" @click="removeArtist(i)">✕</text>
                   </view>
                 </view>
@@ -483,7 +477,8 @@
             </view>
             <view class="card">
               <text class="card-title">{{ t('submit.noteTitle') }}</text>
-              <FieldEditor kind="textarea" :value="draft.note" :placeholder="t('submit.notePlaceholder')"
+              <FieldEditor
+                kind="textarea" :value="draft.note" :placeholder="t('submit.notePlaceholder')"
                 :maxlength="500" @update:value="draft.note = $event" />
             </view>
             <view class="card">
@@ -572,12 +567,16 @@
 </template>
 
 <script setup lang="ts">
+import type { EventSearchHit } from '@/types/search'
+import type { EventDetail } from '@/types/event'
+import { useSubmissionRedirect } from '@/composables/useSubmissionRedirect'
 import { computed, reactive, ref, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBackPress, onLoad, onHide } from '@dcloudio/uni-app'
 import PageLayout from '@/components/PageLayout/index.vue'
 import SubmitSteps from '@/components/SubmitSteps/index.vue'
-import { saleIssue, saleMinutes, toPayloadSession } from '@/utils/submissionSession'
+import { hasDraftContent, hasUnlinkedEntities, validateSubmissionStep, buildPayload } from '@/utils/submissionDraft'
+import { saleMinutes } from '@/utils/submissionSession'
 import SessionFieldCard from '@/components/SessionFieldCard/index.vue'
 import VenueFieldCard from '@/components/VenueFieldCard/index.vue'
 import ArtistFieldCard from '@/components/ArtistFieldCard/index.vue'
@@ -591,11 +590,12 @@ import { searchApi } from '@/api/search'
 import { useUserStore } from '@/stores/user'
 import { getNavBarMetrics } from '@/utils/system'
 import { goBackOrTab } from '@/utils/pages'
-import { getKv, setKv, removeKv } from '@/utils/kv'
+import { setKv } from '@/utils/kv'
+import { createSubmissionDraftStorage } from '@/utils/submissionDraftStorage'
+import { sessionVersion } from '@/utils/request'
 import { savePreviewSnapshot } from '@/utils/submissionPreview'
 import {
   DEFAULT_SESSION_DURATION,
-  durationFromTimes,
 } from '@/utils/sessionTime'
 import { EVENT_TYPE_OPTIONS } from '@/constants/eventMeta'
 import { GENRES } from '@/constants/genres'
@@ -610,7 +610,6 @@ import type {
   DraftSubmission,
   DraftVenue,
   DraftVenueRef,
-  SubmissionPayload,
   SubmissionTargetType,
 } from '@/types/submission'
 
@@ -620,24 +619,13 @@ const userStore = useUserStore()
 const roleCodes = ['PERFORMER', 'SPECIAL_GUEST', 'HOST']
 const roleLabels = computed(() => [t('submit.performer'), t('submit.specialGuest'), t('submit.hostRole')])
 
-const DRAFT_KEY_PREFIX = 'submission:draft:v2'
-/** 分区改造之前的老 key（只用于一次性搬迁） */
-const LEGACY_DRAFT_KEY = 'submission:draft:v2'
-/**
- * 草稿 key **按用户分区**。
- *
- * ⚠️ 为什么：草稿里存着用户填的偶像/场馆/场次与**已上传的证据图**。
- *    不分区的话，同一台设备换了账号就能看到上一个人的情报内容。
- *    （快速上报那边一直按 userId 分区，这里之前漏了。）
- */
+let draftStorage: ReturnType<typeof createSubmissionDraftStorage> | undefined
+let draftSession = -1
+// 草稿按用户和目标活动隔离，禁止从其他账号或未分区的存储恢复。
 const entryEventId = ref('')
 const targetReady = ref(false)
 const targetLoading = ref(false)
 const draftReady = ref(false)
-const generalDraftKey = computed(() => `${DRAFT_KEY_PREFIX}:${userStore.user?.id || 0}`)
-const DRAFT_KEY = computed(() => entryEventId.value
-  ? `${generalDraftKey.value}:event_session:${entryEventId.value}`
-  : generalDraftKey.value)
 /** 结构化情报最多 9 张证据图（与服务端 model.SubmissionMaxStructuredImages 对齐） */
 const MAX_IMAGES = 9
 /** 单条情报最多 10 个场次（与服务端 model.SubmissionMaxStructuredSessions 对齐） */
@@ -795,9 +783,9 @@ const draft = reactive<DraftSubmission>({
 
 const step = ref(0)
 const submitting = ref(false)
+const { submitted, finishSubmission } = useSubmissionRedirect()
 /** 提交成功后锁住按钮：防止用户连点重复提交（服务端也会拒，但体验差） */
 const isDirectEntity = computed(() => draft.target_type === 'artist' || draft.target_type === 'venue')
-const submitted = ref(false)
 const publishedOnSubmit = ref(false)
 const submissionSuccess = computed(() => t(publishedOnSubmit.value ? 'submit.directSuccess' : 'submit.submitSuccess'))
 /** 滚动区位置：出错时拉回顶部（否则错误横幅在屏幕外） */
@@ -889,7 +877,7 @@ async function searchSimilarEvents(title: string) {
   }
   try {
     const res = await searchApi.events({ q })
-    const hits = (Array.isArray(res) ? res : res?.hits || []) as any[]
+    const hits: EventSearchHit[] = Array.isArray(res) ? res : res?.hits || []
     similarEvents.value = hits
       .filter((h) => h?.title)
       .slice(0, 3)
@@ -901,7 +889,7 @@ async function searchSimilarEvents(title: string) {
 }
 
 /** 已有场次的日期范围（副标题） */
-function eventDatesLabel(h: any): string {
+function eventDatesLabel(h: EventSearchHit): string {
   const dates: string[] = []
   for (const s of h.sessions || []) {
     for (const tm of s.times || []) {
@@ -1001,62 +989,13 @@ async function initPage(query?: Record<string, string | undefined>) {
   const requestedId = String(query?.eventId || '')
   entryEventId.value = type === 'event_session' && /^[1-9]\d*$/.test(requestedId) ? requestedId : ''
 
-  let saved = await getKv<DraftSubmission>(DRAFT_KEY.value)
-  if (entryEventId.value) {
-    const matchesEntry = (item?: DraftSubmission | null) =>
-      item?.target_type === 'event_session' && String(item.target?.id) === entryEventId.value
-    if (!matchesEntry(saved)) {
-      saved = null
-      const general = await getKv<DraftSubmission>(generalDraftKey.value)
-      if (general && matchesEntry(general)) {
-        // Migrate only a draft for this same activity. Other drafts stay at their existing key.
-        await setKv(DRAFT_KEY.value, general)
-        await removeKv(generalDraftKey.value)
-        saved = general
-      }
-    }
-  } else if (!saved) {
-    const legacy = await getKv<DraftSubmission>(LEGACY_DRAFT_KEY)
-    if (legacy?.target_type) {
-      saved = legacy
-      await setKv(DRAFT_KEY.value, legacy)
-      await removeKv(LEGACY_DRAFT_KEY)
-    }
-  }
-  if (saved && saved.target_type) {
+  if (!userStore.user) return
+  draftSession = sessionVersion()
+  draftStorage = createSubmissionDraftStorage(userStore.user.id, entryEventId.value)
+  const saved = await draftStorage.restore()
+  if (draftSession !== sessionVersion()) return
+  if (saved?.target_type) {
     Object.assign(draft, saved)
-    // 旧草稿没有 venues 字段 ⇒ 补一个空数组，避免后续 .push 报错
-    if (!Array.isArray(draft.venues)) draft.venues = []
-    if (!Array.isArray(draft.images)) draft.images = []
-    if (!Array.isArray(draft.artist.aliases)) draft.artist.aliases = []
-    if (!Array.isArray(draft.artist.member_ids)) draft.artist.member_ids = []
-    if (!Array.isArray(draft.artist.member_names)) draft.artist.member_names = []
-    // 旧草稿没有主题色 / 风格字段 ⇒ 补默认
-    if (typeof draft.artist.theme_color !== 'string') draft.artist.theme_color = ''
-    if (!Array.isArray(draft.artist.genres)) draft.artist.genres = []
-    // 旧草稿没有活动的风格标签 / 购票入口 ⇒ 补默认
-    if (!Array.isArray(draft.event.genres)) draft.event.genres = []
-    if (!Array.isArray(draft.tickets)) draft.tickets = []
-    if (!Array.isArray(draft.venue.aliases)) draft.venue.aliases = []
-    if (typeof draft.venue.official_url !== 'string') draft.venue.official_url = ''
-    if (typeof draft.source_url !== 'string') draft.source_url = ''
-    // 旧草稿的场馆/场次没有 city_label ⇒ 补上（否则显示会空）
-    for (const v of draft.venues) {
-      if (typeof v.city_label !== 'string') v.city_label = ''
-    }
-    for (const s of draft.sessions) {
-      if (typeof s.city_label !== 'string') s.city_label = ''
-      // ⚠️ 老草稿存的是 start_time + end_time，新版本存 duration。
-      //    用两者差值换算时长，换算不出来（只填了开始时间）就用默认值。
-      for (const tm of s.times || []) {
-        const legacyEnd = tm.end_time
-        if (typeof tm.duration !== 'number' || !Number.isFinite(tm.duration)) {
-          tm.duration =
-            durationFromTimes(tm.start_time, legacyEnd) ?? DEFAULT_SESSION_DURATION
-        }
-        delete tm.end_time
-      }
-    }
     step.value = Math.min(saved.step || 0, Math.max(0, (STEPS[saved.target_type] || []).length - 1))
     restored.value = true
   }
@@ -1083,33 +1022,14 @@ onHide(() => {
 
 /* ── 草稿 ──────────────────────────────────────────────────────────── */
 
-function hasDraftContent() {
-  return Boolean(
-    draft.event.title ||
-    draft.event.artists.length ||
-    draft.event.genres.length ||
-    draft.venues.length ||
-    draft.sessions.length ||
-    draft.tickets.length ||
-    draft.artist.name ||
-    draft.venue.name ||
-    draft.venue.city ||
-    draft.venue.type ||
-    draft.venue.address ||
-    draft.note ||
-    draft.source_url ||
-    draft.images.length,
-  )
-}
-
 async function saveDraft() {
-  if (!draftReady.value || !draft.target_type || submitted.value || submitting.value || !hasDraftContent()) return
-  draft.step = step.value
-  await setKv(DRAFT_KEY.value, JSON.parse(JSON.stringify(draft)))
+  if (!draftReady.value || !draft.target_type || submitted.value || submitting.value || !hasDraftContent(draft)) return
+  if (draftSession !== sessionVersion()) return
+  await draftStorage?.save(draft, step.value)
 }
 
 async function discardDraft() {
-  await removeKv(DRAFT_KEY.value)
+  await draftStorage?.remove()
   restored.value = false
   resetDraft()
   if (entryEventId.value) {
@@ -1167,7 +1087,7 @@ function chooseType(value: SubmissionTargetType) {
     content: t('submit.replaceDraftHint'),
     success: async ({ confirm }) => {
       if (!confirm) return
-      await removeKv(DRAFT_KEY.value)
+      await draftStorage?.remove()
       start()
     },
   })
@@ -1209,138 +1129,12 @@ function clearErrors() {
  *    场馆改为在场次里直接选，选中的都是库里已有的（place_id 必填），
  *    所以场馆这一侧不再有「未关联」的中间态。
  */
-function hasUnlinkedEntities() {
-  return draft.target_type === 'event' && draft.event.artists.some((artist) => !artist.artist_id)
-}
-
-function validateStep(): boolean {
-  switch (stepKey.value) {
-    case 'event':
-      if (!draft.event.title.trim()) {
-        errors.title = t('submit.requiredTitle')
-        errors.step = t('submit.requiredTitle')
-      }
-      if (!draft.event.type) {
-        errors.eventType = t('submit.requiredEventType')
-        errors.step = errors.eventType
-      }
-      // 偶像必须是库里的记录（否则运营无从核对）
-      if (hasUnlinkedEntities()) {
-        errors.artists = t('submit.chooseExistingEntities')
-        errors.step = errors.artists
-      }
-      break
-    case 'target':
-      if (targetLoading.value) {
-        errors.target = t('submit.loadingTarget')
-      } else if (!targetReady.value) {
-        errors.target = t(draft.target.id || entryEventId.value ? 'submit.targetLoadFailed' : 'submit.requiredTarget')
-      }
-      if (errors.target) errors.step = errors.target
-      break
-    case 'sessions': {
-      if (!draft.sessions.length) {
-        errors.sessions = t('submit.requiredSessions')
-        errors.step = errors.sessions
-        break
-      }
-      // ⚠️ 逐场定位：多场时只说「场次缺少城市」用户根本不知道是哪一场
-      //    ⇒ 带上场次序号，并在那张卡片上标红。
-      for (let i = 0; i < draft.sessions.length; i++) {
-        const s = draft.sessions[i]
-        const no = i + 1
-        if (!s.city) {
-          errors.sessions = t('submit.sessionCityMissing', { n: no })
-          errors.step = errors.sessions
-          errors.sessionIndex = String(i)
-          break
-        }
-        // ⚠️ 每个时间点都要有日期（一个场次可以多个时间点，但每个都得填日期）
-        if (!s.times.length || s.times.some((tm) => !tm.date)) {
-          errors.sessions = t('submit.sessionDateMissing', { n: no })
-          errors.step = errors.sessions
-          errors.sessionIndex = String(i)
-          break
-        }
-        const issue = saleIssue(s)
-        if (issue) {
-          errors.sessions = t('submit.' + issue, { n: no })
-          errors.step = errors.sessions
-          errors.sessionIndex = String(i)
-          break
-        }
-        if (s.venue_index < 0 || s.venue_index >= draft.venues.length) {
-          errors.sessions = t('submit.sessionVenueMissing', { n: no })
-          errors.step = errors.sessions
-          errors.sessionIndex = String(i)
-          break
-        }
-      }
-      // 购票入口（选填，但填了就要成对且合法）
-      for (let i = 0; i < draft.tickets.length; i++) {
-        const tk = draft.tickets[i]
-        const no = i + 1
-        const name = tk.name.trim()
-        const url = tk.url.trim()
-        if (!name && !url) continue
-        if (!name || !url) {
-          errors.tickets = t('submit.ticketIncomplete', { n: no })
-          errors.step = errors.tickets
-          errors.ticketIndex = String(i)
-          break
-        }
-        if (!/^https?:\/\//i.test(url)) {
-          errors.tickets = t('submit.ticketUrlInvalid', { n: no })
-          errors.step = errors.tickets
-          errors.ticketIndex = String(i)
-          break
-        }
-      }
-      break
-    }
-    case 'artist':
-      // ⚠️ 校验顺序与表单顺序一致（名称 → 国籍 → 类型 → 性别），
-      //    否则用户填完性别被拦在「名称没填」上。
-      if (avatarUploading.value) {
-        errors.step = t('submit.uploading')
-      } else if (draft.artist.theme_color && !/^#?[0-9a-f]{6}$/i.test(draft.artist.theme_color)) {
-        errors.step = t('submit.hexError')
-      } else if (!draft.artist.name.trim()) {
-        errors.artistName = t('submit.requiredArtistName')
-        errors.step = errors.artistName
-      } else if (!draft.artist.country.trim()) {
-        errors.artistCountry = t('submit.requiredArtistCountry')
-        errors.step = errors.artistCountry
-      } else if (!draft.artist.type) {
-        errors.artistType = t('submit.requiredArtistType')
-        errors.step = errors.artistType
-      } else if (!draft.artist.gender) {
-        errors.artistGender = t('submit.requiredArtistGender')
-        errors.step = errors.artistGender
-      }
-      break
-    case 'venue':
-      // ⚠️ 校验顺序与表单顺序一致（城市 → 名称 → 地址），
-      //    否则用户填完地址被拦在「城市没选」上，会不知道下一步该动哪个。
-      if (!draft.venue.city) {
-        errors.venueCity = t('submit.requiredVenueCity')
-        errors.step = errors.venueCity
-      } else if (!draft.venue.name.trim()) {
-        errors.venueName = t('submit.requiredVenueName')
-        errors.step = errors.venueName
-      } else if (!draft.venue.address.trim()) {
-        errors.venueAddress = t('submit.requiredVenueAddress')
-        errors.step = errors.venueAddress
-      }
-      break
-    case 'preview':
-      // 详细表单已经包含情报，图片和链接可以按手头资料补充。
-      if (evidenceUploading.value) errors.step = t('submit.uploading')
-      break
-    default:
-      break
-  }
-  return Object.keys(errors).length === 0
+function validateStep() {
+  return validateSubmissionStep(draft, stepKey.value, errors, t, {
+    targetLoading: targetLoading.value, targetReady: targetReady.value,
+    entryEventId: entryEventId.value, avatarUploading: avatarUploading.value,
+    evidenceUploading: evidenceUploading.value,
+  })
 }
 
 /* ── 海报 / 头像 ──────────────────────────────────────────────────── */
@@ -1362,14 +1156,14 @@ function pickPoster() {
           void saveDraft()
         })
         .catch((e) => {
-          errors.poster = e?.message || t('submit.uploadFailed')
+          errors.poster = (e as Error)?.message || t('submit.uploadFailed')
         })
         .finally(() => {
           uploading.value = false
         })
     },
     fail(err) {
-      const msg = String((err as any)?.errMsg || '')
+      const msg = String((err as { errMsg?: string })?.errMsg || '')
       if (/cancel/i.test(msg)) return
       errors.poster = t('submit.albumDenied')
     },
@@ -1396,14 +1190,14 @@ function pickAvatar() {
           void saveDraft()
         })
         .catch((e) => {
-          errors.avatar = e?.message || t('submit.uploadFailed')
+          errors.avatar = (e as Error)?.message || t('submit.uploadFailed')
         })
         .finally(() => {
           avatarUploading.value = false
         })
     },
     fail(err) {
-      const msg = String((err as any)?.errMsg || '')
+      const msg = String((err as { errMsg?: string })?.errMsg || '')
       if (/cancel/i.test(msg)) return
       errors.avatar = t('submit.albumDenied')
     },
@@ -1426,8 +1220,7 @@ function openGroupMemberPicker() {
   pickerVisible.value = true
 }
 
-function openArtistPicker(index = -1) {
-  replaceEntityIndex = index
+function openArtistPicker() {
   pickerKind.value = 'artist'
   pickerTarget.value = 'artist'
   pickerExcludeIds.value = draft.event.artists.map((a) => a.artist_id).filter(Boolean)
@@ -1516,7 +1309,7 @@ async function loadTargetEvent(id: string) {
   }
 }
 
-function collectDates(detail: any): string[] {
+function collectDates(detail: EventDetail): string[] {
   const out: string[] = []
   for (const s of detail?.sessions || []) {
     for (const t of s.times || []) {
@@ -1653,8 +1446,7 @@ function onEntityPick(payload: { id: string; name: string; subtitle: string; raw
       is_new: false,
       new_artist: emptyArtist(),
     }
-    if (replaceEntityIndex >= 0) draft.event.artists.splice(replaceEntityIndex, 1, artist)
-    else draft.event.artists.push(artist)
+    draft.event.artists.push(artist)
   } else if (pickerTarget.value === 'session-venue') {
     // 库里的场馆：id + 名字 + **城市**。
     //
@@ -1707,7 +1499,7 @@ async function openPreview() {
     await savePreviewSnapshot(draft)
     uni.navigateTo({ url: '/pages/event/detail?preview=1' })
   } catch (e) {
-    errors.step = (e as any)?.message || t('submit.previewFailed')
+    errors.step = (e as Error)?.message || t('submit.previewFailed')
   } finally {
     previewOpening.value = false
   }
@@ -1715,93 +1507,13 @@ async function openPreview() {
 
 /* ── 提交 ──────────────────────────────────────────────────────────── */
 
-/** 已备场馆 → 载荷里的 venues 清单（下标与场次的 venue_index 一一对应） */
-function toPayloadVenues() {
-  return draft.venues.map((v) => ({
-    place_id: v.place_id || undefined,
-    name: v.name.trim(),
-    city_id: v.city_id || undefined,
-    city: v.city || undefined,
-    country: v.country || undefined,
-    type: v.type || undefined,
-    address: v.address || undefined,
-    latitude: v.latitude || undefined,
-    longitude: v.longitude || undefined,
-  }))
-}
-
-function toArtistPayload(artist: DraftArtist) {
-  return {
-    name: artist.name.trim(),
-    sort_name: artist.sort_name.trim(),
-    type: artist.type,
-    gender: artist.gender,
-    country: artist.country.trim().toUpperCase(),
-    description: artist.description.trim(),
-    avatar_url: artist.avatar_url,
-    aliases: artist.aliases.map((alias) => alias.trim()).filter(Boolean),
-    member_ids: artist.type === 'Group' ? artist.member_ids : [],
-    // 主题色：空串 = 不指定，服务端按 artist_id 自动分配浅色板
-    theme_color: artist.theme_color ? '#' + artist.theme_color.replace(/^#/, '').toUpperCase() : '',
-    // 风格（tag）：与活动的风格同一套 code
-    genres: (artist.genres || []).map((code) => code.trim().toUpperCase()).filter(Boolean),
-  }
-}
-
-function buildPayload(): SubmissionPayload {
-  const payload: SubmissionPayload = { version: 1, type: draft.target_type }
-
-  if (draft.target_type === 'event') {
-    payload.event = {
-      title: draft.event.title.trim(),
-      type: draft.event.type,
-      description: draft.event.description.trim(),
-      organizer: draft.event.organizer.trim(),
-      official_url: draft.event.official_url.trim(),
-      poster_url: draft.event.poster_url,
-      artists: draft.event.artists.map((a) => ({
-        artist_id: a.artist_id || undefined,
-        artist_name: a.artist_name,
-        role_type: a.role_type || 'PERFORMER',
-      })),
-    }
-    payload.venues = toPayloadVenues()
-    payload.sessions = draft.sessions.map(toPayloadSession)
-    // 风格标签：与服务端 admin-web 的「流派标签」同一套 code（event_genres）
-    // 手选标签可留空，服务端创建时统一合并参演偶像的标签。
-    payload.genre_codes = draft.event.genres.map((code) => code.trim().toUpperCase()).filter(Boolean)
-    // 购票入口（活动级）：只送填全了的（名称 + 链接都要有）
-    payload.tickets = draft.tickets
-      .filter((tk) => tk.name.trim() && tk.url.trim())
-      .map((tk) => ({ name: tk.name.trim(), url: tk.url.trim() }))
-  } else if (draft.target_type === 'event_session') {
-    payload.target = { type: 'event', id: draft.target.id, title: draft.target.title }
-    payload.venues = toPayloadVenues()
-    payload.sessions = draft.sessions.map(toPayloadSession)
-  } else if (draft.target_type === 'artist') {
-    payload.artist = toArtistPayload(draft.artist)
-  } else if (draft.target_type === 'venue') {
-    payload.venue = {
-      name: draft.venue.name.trim(),
-      city_id: draft.venue.city_id,
-      city: draft.venue.city,
-      country: draft.venue.country.trim().toUpperCase(),
-      type: draft.venue.type,
-      address: draft.venue.address.trim(),
-      official_url: draft.venue.official_url.trim(),
-      latitude: draft.venue.latitude || 0,
-      longitude: draft.venue.longitude || 0,
-      aliases: draft.venue.aliases.map((alias) => alias.trim()).filter(Boolean),
-    }
-  }
-  payload.note = draft.note.trim()
-  payload.source_url = draft.source_url.trim()
-  return payload
-}
-
 async function submit() {
-  if (submitting.value || submitted.value) return
-  if (hasUnlinkedEntities()) {
+  if (submitting.value || submitted.value || !draftReady.value) return
+  if (draftSession !== sessionVersion()) {
+    errors.step = t('submit.sessionChanged')
+    return
+  }
+  if (hasUnlinkedEntities(draft)) {
     // ⚠️ 偶像没关联到库里记录 ⇒ 回到「活动基础信息」那一步让它补
     step.value = Math.max(0, steps.value.findIndex(({ key }) => key === 'event'))
     errors.step = t('submit.chooseExistingEntities')
@@ -1815,7 +1527,7 @@ async function submit() {
   clearErrors()
   submitting.value = true
   try {
-    const payload = buildPayload()
+    const payload = buildPayload(draft)
     const result = await submissionApi.create({
       target_type: draft.target_type,
       target_id: draft.target_type === 'event_session' ? draft.target.id : undefined,
@@ -1824,24 +1536,17 @@ async function submit() {
       images: draft.images.slice(),
       payload,
     })
-    await removeKv(DRAFT_KEY.value)
+    await draftStorage?.remove()
     // ⚠️ 不要在这里 resetDraft()：那会把页面切回「选类型」的首屏，
     // 用户会看到界面闪一下变成另一个页面，像是出错了。
     publishedOnSubmit.value = result.status === 'CONVERTED'
-    submitted.value = true
-    uni.showToast({ title: submissionSuccess.value, icon: 'success' })
-    setTimeout(() => {
-      // ⚠️ 必须 redirectTo 到回执页，**不能**用 goBackOrTab：它的语义是
-      //    「页面栈 >1 就 navigateBack」，而用户几乎总是从个人中心 / 详情页
-      //    navigateTo 进来的（栈 ≥2）⇒ 提交后只会退回上一页，永远看不到回执。
-      uni.redirectTo({ url: '/pages/profile/submissions' })
-    }, 800)
-  } catch (e: any) {
+    finishSubmission(submissionSuccess.value)
+  } catch (e) {
     // ⚠️ 失败提示必须**看得见**：
     //    错误横幅在滚动区顶部，而预览步内容很长 ⇒ 用户停在底部时横幅在屏幕外
     //    ⇒ 表现为「点了没反应」。
     // ⇒ 同时给一个 toast（这里没有弹层，toast 不会被遮住）+ 把滚动区拉回顶部。
-    const msg = e?.message || t('submit.submitFailed')
+    const msg = (e as Error)?.message || t('submit.submitFailed')
     errors.step = msg
     scrollToTop()
     uni.showToast({ title: msg, icon: 'none' })
@@ -1885,7 +1590,7 @@ function goBackWithinForm(): boolean {
   }
   if (!canChooseType.value) return false
 
-  if (hasDraftContent()) {
+  if (hasDraftContent(draft)) {
     offerResume.value = true
     void saveDraft()
   } else {
@@ -1945,25 +1650,8 @@ function goQuickSubmit() {
 </script>
 
 <style scoped>
-.page {
-  /*
-    页面**锁定为视口高**，滚动只发生在内部 scroll-view 里。
+@import "../../styles/submission-page.css";
 
-    ⚠️ 为什么不能是 `min-height: 100vh`：
-      那样页面本身也能滚（内容超出视口时），内层 scroll-view 又是一个滚动容器
-      ⇒ 「页面 + scroll-view」双滚动，触摸手势被两套容器抢走
-      ⇒ 表现为「偶尔上下滑动失效、卡在半路」。
-      这是本工程的老坑，event/list.vue、home/index.vue、artist/by-country.vue
-      都改成同样的写法（height + overflow hidden）。
-    ⚠️ border-box 只针对 view，不影响 input / textarea（本项目的禁令只在那两类）。
-  */
-  height: 100vh;
-  box-sizing: border-box;
-  overflow: hidden;
-  background: #f5f5f5;
-  display: flex;
-  flex-direction: column;
-}
 
 .nav {
   flex-shrink: 0;
@@ -1984,9 +1672,6 @@ function goQuickSubmit() {
 .nav-link {
   color: #854f00;
   font-size: 24rpx;
-}
-.nav-placeholder {
-  width: 40rpx;
 }
 
 .scroll-body {
@@ -2091,32 +1776,10 @@ function goQuickSubmit() {
   color: #f36c6c;
 }
 
-.inline-warn {
-  margin-top: 8rpx;
-  padding: 14rpx 16rpx;
-  border-radius: 12rpx;
-  background: rgba(254, 165, 0, 0.1);
-}
 
-.inline-warn-text {
-  font-size: 22rpx;
-  color: #b8791a;
-  line-height: 1.5;
-}
 
 /* 新建表单上方的引导提示（先确认库里有没有） */
-.inline-hint {
-  margin-bottom: 20rpx;
-  padding: 16rpx 18rpx;
-  border-radius: 14rpx;
-  background: rgba(79, 172, 254, 0.08);
-}
 
-.inline-hint-text {
-  font-size: 22rpx;
-  color: #3d8fd6;
-  line-height: 1.6;
-}
 
 .type-list {
   display: flex;
@@ -2342,11 +2005,6 @@ function goQuickSubmit() {
   font-weight: 600;
 }
 
-.new-block {
-  margin-top: 24rpx;
-  padding-top: 24rpx;
-  border-top: 1rpx dashed #eee;
-}
 
 .img-grid {
   display: flex;
@@ -2466,10 +2124,6 @@ function goQuickSubmit() {
   margin-left: 20rpx;
 }
 
-.review-sub {
-  font-size: 22rpx;
-  color: #999;
-}
 
 .bottom-spacer {
   height: 180rpx;

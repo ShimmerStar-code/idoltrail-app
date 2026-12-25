@@ -11,7 +11,7 @@ export const venueApi = {
   /**
    * 某城市下的场馆列表（按活动数降序）。
    *
-   * cityId 是 regions.id（与城市订阅的 target_id 同一 id 空间）——
+   * cityId 使用 regions.id。
    * 用城市名定位会踩「regions.name 是中文、event_sessions.city 是英文」的坑。
    */
   listByCity: (cityId: string, page = 1, pageSize = 50) =>

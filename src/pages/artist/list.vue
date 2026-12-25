@@ -76,17 +76,17 @@
                   <view class="avatar-wrap">
                     <image
                       class="avatar"
-                      :src="getArtistAvatar(item)"
+                      :src="getArtistAvatarSrc(item)"
                       mode="aspectFill"
                       lazy-load
-                      @error="onAvatarError(item)"
+                      @error="markAvatarFailed(item)"
                     />
                   </view>
                   <text class="artist-name">{{ item.name }}</text>
                   <view
                     class="subscribe-btn"
                     :class="{ 'subscribe-btn--active': subscribeStore.isArtistSubscribed(item.id) }"
-                    @click="onToggleSubscribeTap(item.id)"
+                    @click="onToggleSubscribeTap($event, item.id)"
                   >
                     <text class="subscribe-text">
                       {{ subscribeStore.isArtistSubscribed(item.id) ? t('artists.unsubscribe') : t('artists.subscribe') }}
@@ -160,17 +160,17 @@ import PageLayout from "@/components/PageLayout/index.vue";
 import SearchInput from "@/components/SearchInput/index.vue";
 import SearchOverlay from "@/components/SearchOverlay/index.vue";
 import SearchSuggest from "@/components/SearchSuggest/index.vue";
-import { getArtistAvatarSrc } from "@/utils/avatar";
+import { getArtistAvatarSrc, markAvatarFailed } from "@/utils/avatar";
 import { stopProp, preventOutsidePopup, stopPropagation } from "@/utils/event";
 import { useArtistStore } from "@/stores/artist";
 import { artistGroupLabel, artistGroupOrder } from "@/constants/artistCountries";
 import type { Artist } from "@/types/artist";
+import { useSearchInput } from "@/composables/useSearchInput";
 import { useSearchStore } from "@/stores/search";
 import { useSubscribeStore } from "@/stores/subscribe";
 import { useUserStore } from "@/stores/user";
-import { useNotificationStore } from "@/stores/notification";
+import { enableSubscriptionPush } from "@/composables/useSubscriptionPush";
 import { useHotStore } from "@/stores/hot";
-import { syncPushToken } from "@/composables/usePush";
 import { getTopSafeAreaHeight } from "@/utils/system";
 import { HOT_ARTIST_FALLBACK } from "@/constants/hotArtists";
 import {
@@ -179,7 +179,7 @@ import {
   clearArtistSearchHistory,
   type ArtistSearchHistoryItem,
 } from "@/utils/artistSearchHistory";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { onShow, onHide, onUnload } from "@dcloudio/uni-app";
 import { useI18n } from "vue-i18n";
 const { t } = useI18n();
@@ -197,15 +197,8 @@ const hotStore = useHotStore();
  */
 const topInset = ref(32);
 
-// 加载失败的头像 id 集合，失败后降级为 type/gender 默认头像
-const failedAvatarIds = reactive(new Set<string>());
-function getArtistAvatar(item: { id: string; avatar_url?: string; type?: string; gender?: string }) {
-  if (failedAvatarIds.has(item.id)) return getArtistAvatarSrc({ type: item.type, gender: item.gender });
-  return getArtistAvatarSrc(item);
-}
-function onAvatarError(item: { id: string }) {
-  failedAvatarIds.add(item.id);
-}
+// 头像加载失败（404 / 弱网）时由 @error 记下地址，
+// 之后 getArtistAvatarSrc 会自动换成按 type/gender 分的默认头像。
 const searchActive = ref(false);
 const searchKeyword = ref("");
 const searchQuery = computed(() => searchKeyword.value.trim());
@@ -216,19 +209,15 @@ const hotArtists = computed(() =>
   hotStore.artistNames.length ? hotStore.artistNames : HOT_ARTIST_FALLBACK,
 );
 const headerBottom = ref(0);
-let searchTimer: ReturnType<typeof setTimeout> | null = null;
+const { clearSearchTimer, onSearchInput } = useSearchInput(
+  searchKeyword, runArtistSearch, () => searchStore.clear(),
+);
 let headerMeasureTimer: ReturnType<typeof setTimeout> | null = null;
 
 function loadSearchHistory() {
   searchHistory.value = getArtistSearchHistory();
 }
 
-function clearSearchTimer() {
-  if (searchTimer) {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-  }
-}
 
 function runArtistSearch(keyword: string) {
   void searchStore.searchArtists(keyword).catch((error) => {
@@ -237,18 +226,6 @@ function runArtistSearch(keyword: string) {
   });
 }
 
-function onSearchInput() {
-  clearSearchTimer();
-  const kw = searchQuery.value;
-  if (!kw) {
-    searchStore.clear();
-    return;
-  }
-  searchTimer = setTimeout(() => {
-    searchTimer = null;
-    runArtistSearch(kw);
-  }, 500);
-}
 
 /** 回车、历史与热门偶像共用一条立即搜索路径，并记录有效搜索词。 */
 function submitSearch(keyword: string) {
@@ -440,25 +417,12 @@ function buildGroups(artists: Artist[]) {
 const groupedArtists = computed(() => buildGroups(store.groupedList));
 
 /**
- * App 端订阅：系统推送是长期订阅，没有"授权一次消耗一次"的配额语义，
- * 首次订阅成功后确保本机已拿到系统通知权限并上报 cid 即可。
- */
-async function ensurePushReady() {
-  const granted = await useNotificationStore().requestSystemNotifyPermission()
-  if (!granted) {
-    uni.showToast({ title: t("artists.subscribedEnableNotify"), icon: "none", duration: 2500 });
-    return;
-  }
-  await syncPushToken();
-}
-
-/**
  * 订阅按钮：点它不能同时触发卡片点击（跳详情）。
  *
  * ⚠️ uni-app App 端不支持 `.stop` 修饰符（编译产物里 `withModifiers` 0 次），
  * 模板上原来的 `@click.stop` 等于没写 stop。详见 utils/event.ts。
  */
-const onToggleSubscribeTap = stopProp((id: string) => toggleSubscribe(id));
+const onToggleSubscribeTap = stopProp((_event: unknown, id: string) => toggleSubscribe(id));
 
 function toggleSubscribe(id: string) {
   userStore.requireLogin({
@@ -468,11 +432,14 @@ function toggleSubscribe(id: string) {
       try {
         const nowSubscribed = await subscribeStore.toggleArtist(id);
         if (nowSubscribed) {
-          await ensurePushReady();
+          if (!await enableSubscriptionPush()) {
+            uni.showToast({ title: t("artists.subscribedEnableNotify"), icon: "none", duration: 2500 });
+            return;
+          }
         }
         uni.showToast({ title: nowSubscribed ? t("artists.subscribed") : t("artists.unsubscribed"), icon: "success" });
-      } catch (e: any) {
-        uni.showToast({ title: e?.message || t("artists.subscribeFailed"), icon: "none" });
+      } catch (e) {
+        uni.showToast({ title: (e as Error)?.message || t("artists.subscribeFailed"), icon: "none" });
       }
     },
   });
